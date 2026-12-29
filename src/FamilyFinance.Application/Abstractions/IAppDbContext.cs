@@ -17,6 +17,10 @@ public interface IAppDbContext
     DbSet<ImportedDocument> ImportedDocuments { get; }
     DbSet<ImportRecord> ImportRecords { get; }
     DbSet<Transaction> Transactions { get; }
+    DbSet<Category> Categories { get; }
+    DbSet<CategorizationRule> CategorizationRules { get; }
+    DbSet<Merchant> Merchants { get; }
+    DbSet<TransactionReconciliation> TransactionReconciliations { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

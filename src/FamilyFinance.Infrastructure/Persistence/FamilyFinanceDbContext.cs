@@ -31,6 +31,10 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
     public DbSet<ImportedDocument> ImportedDocuments => Set<ImportedDocument>();
     public DbSet<ImportRecord> ImportRecords => Set<ImportRecord>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
+    public DbSet<Category> Categories => Set<Category>();
+    public DbSet<CategorizationRule> CategorizationRules => Set<CategorizationRule>();
+    public DbSet<Merchant> Merchants => Set<Merchant>();
+    public DbSet<TransactionReconciliation> TransactionReconciliations => Set<TransactionReconciliation>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -68,6 +72,18 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<Transaction>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<Category>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<CategorizationRule>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<Merchant>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<TransactionReconciliation>().HasQueryFilter(x =>
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
     }
 

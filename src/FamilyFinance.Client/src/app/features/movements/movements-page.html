@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Movimentações</h1>
-      <p class="muted">Lançamentos persistidos após confirmação da importação. Caixa usa a data da transação; competência fica registrada para as próximas fases.</p>
+      <p class="muted">Cada lançamento confirmado mantém o documento de origem, o registro extraído e a categoria.</p>
     </div>
     <a class="btn btn-primary" routerLink="/importacoes">Nova importação</a>
   </header>
@@ -10,7 +10,7 @@
   @if (transactions().length === 0) {
     <article class="card empty-state">
       <h2>Nenhuma movimentação confirmada</h2>
-      <p class="muted">Importe um OFX ou CSV, revise a prévia e confirme para ver os lançamentos reais aqui.</p>
+      <p class="muted">Importe um OFX, CSV ou PDF, revise a prévia e confirme para ver os lançamentos reais aqui.</p>
     </article>
   } @else {
     <article class="card table-wrap">
@@ -20,7 +20,8 @@
             <th>Data</th>
             <th>Descrição</th>
             <th>Origem</th>
-            <th>Competência</th>
+            <th>Categoria</th>
+            <th>Documento</th>
             <th>Valor</th>
           </tr>
         </thead>
@@ -28,14 +29,30 @@
           @for (item of transactions(); track item.id) {
             <tr>
               <td>{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
-              <td>{{ item.originalDescription }}</td>
+              <td>
+                <button class="btn btn-ghost" type="button" (click)="showTrace(item)">{{ item.originalDescription }}</button>
+              </td>
               <td>{{ item.accountName || item.creditCardName || '—' }}</td>
-              <td>{{ item.competenceMonth }}</td>
+              <td>{{ item.categoryName || (item.reviewStatus === 'Pending' ? 'Pendente' : '—') }}</td>
+              <td>{{ item.originalFileName || '—' }}</td>
               <td>{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
             </tr>
           }
         </tbody>
       </table>
+    </article>
+  }
+
+  @if (trace(); as item) {
+    <article class="card stack">
+      <h2>Rastreabilidade</h2>
+      <p>Documento: {{ item.originalFileName || 'não informado' }}</p>
+      <p>Parser: {{ item.parserId || 'não informado' }}</p>
+      <p>Categoria: {{ item.categoryName || 'pendente' }}</p>
+      <p>Origem da categoria: {{ item.categorizationSource }}</p>
+      @if (item.importBatchId) {
+        <a [routerLink]="['/importacoes', item.importBatchId]">Abrir importação</a>
+      }
     </article>
   }
 </section>

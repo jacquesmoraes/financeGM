@@ -1,0 +1,56 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Conciliação</h1>
+      <p class="muted">Pagamentos de fatura e transferências internas são sugeridos. Nada é confirmado automaticamente.</p>
+    </div>
+    <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="suggest()">Buscar sugestões</button>
+  </header>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (items().length === 0) {
+    <article class="card empty-state">
+      <h2>Nenhuma conciliação</h2>
+      <p class="muted">Confirme importações de conta e cartão para o sistema sugerir os pares.</p>
+    </article>
+  } @else {
+    <article class="card table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Tipo</th>
+            <th>Saída</th>
+            <th>Entrada</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of items(); track item.id) {
+            <tr>
+              <td>{{ kindLabel(item.kind) }}</td>
+              <td>
+                {{ item.leftDate | date:'dd/MM/yyyy' }} · {{ item.leftDescription }}
+                <div class="muted">{{ item.leftAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</div>
+              </td>
+              <td>
+                {{ item.rightDate | date:'dd/MM/yyyy' }} · {{ item.rightDescription }}
+                <div class="muted">{{ item.rightAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</div>
+              </td>
+              <td><span class="pill">{{ statusLabel(item.status) }}</span></td>
+              <td>
+                @if (item.status === 'Suggested') {
+                  <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="confirm(item)">Confirmar</button>
+                  <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="reject(item)">Rejeitar</button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </article>
+  }
+</section>

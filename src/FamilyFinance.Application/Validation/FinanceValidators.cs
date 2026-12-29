@@ -4,6 +4,25 @@ using FluentValidation;
 
 namespace FamilyFinance.Application.Validation;
 
+public sealed class UpsertCategoryRequestValidator : AbstractValidator<UpsertCategoryRequest>
+{
+    public UpsertCategoryRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(120);
+    }
+}
+
+public sealed class UpsertCategorizationRuleRequestValidator : AbstractValidator<UpsertCategorizationRuleRequest>
+{
+    public UpsertCategorizationRuleRequestValidator()
+    {
+        RuleFor(x => x.CategoryId).NotEmpty();
+        RuleFor(x => x.Pattern).NotEmpty().MaximumLength(240);
+        RuleFor(x => x.MatchType).IsInEnum();
+        RuleFor(x => x.Priority).InclusiveBetween(0, 1000);
+    }
+}
+
 public sealed class UpsertInstitutionRequestValidator : AbstractValidator<UpsertInstitutionRequest>
 {
     public UpsertInstitutionRequestValidator()

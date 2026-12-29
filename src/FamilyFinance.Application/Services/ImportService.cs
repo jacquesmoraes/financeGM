@@ -24,7 +24,10 @@ public sealed class ImportService
     private readonly IAuditService _audit;
     private readonly IFileStorage _storage;
     private readonly IDocumentFormatDetector _detector;
+    private readonly IPdfTextExtractor _pdfTextExtractor;
     private readonly IReadOnlyList<IDocumentParser> _parsers;
+    private readonly CategorizationService _categorization;
+    private readonly ReconciliationService _reconciliation;
 
     public ImportService(
         IAppDbContext db,
@@ -32,14 +35,20 @@ public sealed class ImportService
         IAuditService audit,
         IFileStorage storage,
         IDocumentFormatDetector detector,
-        IEnumerable<IDocumentParser> parsers)
+        IPdfTextExtractor pdfTextExtractor,
+        IEnumerable<IDocumentParser> parsers,
+        CategorizationService categorization,
+        ReconciliationService reconciliation)
     {
         _db = db;
         _currentUser = currentUser;
         _audit = audit;
         _storage = storage;
         _detector = detector;
+        _pdfTextExtractor = pdfTextExtractor;
         _parsers = parsers.ToList();
+        _categorization = categorization;
+        _reconciliation = reconciliation;
     }
 
     public async Task<IReadOnlyList<ImportBatchSummaryDto>> ListAsync(CancellationToken cancellationToken)
@@ -57,7 +66,15 @@ public sealed class ImportService
     public async Task<ImportPreviewDto> GetAsync(Guid id, CancellationToken cancellationToken)
     {
         EnsureWorkspace();
-        return ToPreview(await LoadBatchAsync(id, cancellationToken));
+        var batch = await LoadBatchAsync(id, cancellationToken);
+        if (batch.Status == ImportBatchStatus.Preview)
+        {
+            await CategorizeBatchAsync(batch, cancellationToken);
+            await _db.SaveChangesAsync(cancellationToken);
+            batch = await LoadBatchAsync(id, cancellationToken);
+        }
+
+        return ToPreview(batch);
     }
 
     public async Task<ImportPreviewDto> UploadAsync(
@@ -135,6 +152,7 @@ public sealed class ImportService
         await ReparseAsync(document, cancellationToken);
         await ApplyTargetToRecordsAsync(document, cancellationToken);
         await FlagDuplicatesAsync(document.ImportBatch, cancellationToken);
+        await CategorizeBatchAsync(document.ImportBatch, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         return await GetAsync(batchId, cancellationToken);
     }
@@ -152,6 +170,7 @@ public sealed class ImportService
         await ReparseAsync(document, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await FlagDuplicatesAsync(document.ImportBatch, cancellationToken);
+        await CategorizeBatchAsync(document.ImportBatch, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         return await GetAsync(batchId, cancellationToken);
     }
@@ -207,7 +226,7 @@ public sealed class ImportService
 
             if (document.Format == DocumentFormat.Pdf && document.Records.Count == 0)
             {
-                throw new ConflictException($"{document.OriginalFileName} ainda não possui parser institucional. Use OFX/CSV ou envie a amostra anonimizada.");
+                throw new ConflictException($"{document.OriginalFileName} ainda não possui parser institucional. Use OFX/CSV ou um PDF com layout reconhecido.");
             }
 
             if (document.BalanceValidationStatus == BalanceValidationStatus.Divergent)
@@ -252,9 +271,13 @@ public sealed class ImportService
                 InstallmentNumber = record.InstallmentNumber,
                 InstallmentTotal = record.InstallmentTotal,
                 ImportedDocumentId = record.ImportedDocumentId,
+                ImportRecordId = record.Id,
                 SourcePage = record.SourcePage,
                 ImportBatchId = batch.Id,
-                ReviewStatus = ReviewStatus.Pending,
+                ReviewStatus = record.NeedsCategoryReview ? ReviewStatus.Pending : ReviewStatus.Confirmed,
+                CategoryId = record.CategoryId,
+                CategoryConfidence = record.CategoryConfidence,
+                CategorizationSource = record.CategorizationSource,
                 Fingerprint = record.Fingerprint,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -280,6 +303,7 @@ public sealed class ImportService
         }
 
         await _audit.WriteAsync("import.confirmed", nameof(ImportBatch), batch.Id, cancellationToken);
+        await _reconciliation.SuggestAsync(cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }
 
@@ -384,7 +408,42 @@ public sealed class ImportService
         await ReparseAsync(document, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await FlagDuplicatesAsync(batch, cancellationToken);
+        await CategorizeBatchAsync(batch, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<ImportPreviewDto> AssignRecordCategoryAsync(
+        Guid batchId,
+        Guid recordId,
+        AssignCategoryRequest request,
+        CancellationToken cancellationToken)
+    {
+        EnsureWorkspace();
+        var record = await _db.ImportRecords.FirstOrDefaultAsync(x => x.Id == recordId, cancellationToken)
+            ?? throw new NotFoundException("Registro não encontrado.");
+        var document = await LoadDocumentAsync(batchId, record.ImportedDocumentId, cancellationToken);
+        EnsurePreview(document.ImportBatch);
+        if (!await _db.Categories.AnyAsync(x => x.Id == request.CategoryId, cancellationToken))
+        {
+            throw new NotFoundException("Categoria não encontrada.");
+        }
+
+        await _categorization.AssignRecordAsync(record, request.CategoryId, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        return await GetAsync(batchId, cancellationToken);
+    }
+
+    private async Task CategorizeBatchAsync(ImportBatch batch, CancellationToken cancellationToken)
+    {
+        if (_currentUser.WorkspaceId is Guid workspaceId)
+        {
+            await CategoryCatalogSeeder.EnsureAsync(_db, workspaceId, cancellationToken);
+        }
+
+        var loaded = batch.Documents.Count > 0 && batch.Documents.All(x => x.Records is not null)
+            ? batch
+            : await LoadBatchAsync(batch.Id, cancellationToken);
+        await _categorization.ApplyToBatchAsync(loaded, cancellationToken);
     }
 
     private async Task ReparseAsync(ImportedDocument document, CancellationToken cancellationToken)
@@ -393,7 +452,9 @@ public sealed class ImportService
         await using var buffer = new MemoryStream();
         await stored.CopyToAsync(buffer, cancellationToken);
         buffer.Position = 0;
-        var sample = document.Format == DocumentFormat.Pdf ? null : ReadSample(buffer);
+        var sample = document.Format == DocumentFormat.Pdf
+            ? _pdfTextExtractor.Extract(buffer).Text
+            : ReadSample(buffer);
         buffer.Position = 0;
 
         var parser = _parsers
@@ -745,8 +806,8 @@ public sealed class ImportService
             records.Count,
             records.Count(x => x.Status == ImportRecordStatus.Ready),
             records.Count(x => x.Status == ImportRecordStatus.DuplicateSuspect),
-            records.Count(x => x.Kind is not TransactionKind.Other and not TransactionKind.Refund),
-            records.Count(x => x.Kind is TransactionKind.Other or TransactionKind.Refund),
+            records.Count(x => x.CategoryId is not null && !x.NeedsCategoryReview),
+            records.Count(x => x.NeedsCategoryReview),
             included.Where(x => x.Kind == TransactionKind.Income).Sum(x => x.Amount ?? 0),
             included.Where(x => x.Kind is TransactionKind.Expense or TransactionKind.Fee).Sum(x => x.Amount ?? 0),
             included.Where(x => x.Kind is TransactionKind.Transfer or TransactionKind.InvoicePayment).Sum(x => x.Amount ?? 0),
@@ -815,7 +876,11 @@ public sealed class ImportService
                 record.Direction,
                 record.Status,
                 record.Inconsistency,
-                record.IncludeOnConfirm)).ToList());
+                record.IncludeOnConfirm,
+                record.CategoryId,
+                record.CategoryConfidence,
+                record.CategorizationSource,
+                record.NeedsCategoryReview)).ToList());
     }
 
     private static void ApplyDeclaredBalances(ImportedDocument document, ParseResult result)

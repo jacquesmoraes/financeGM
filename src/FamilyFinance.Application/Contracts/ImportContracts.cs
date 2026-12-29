@@ -79,7 +79,11 @@ public sealed record ImportRecordDto(
     CashDirection Direction,
     ImportRecordStatus Status,
     string? Inconsistency,
-    bool IncludeOnConfirm);
+    bool IncludeOnConfirm,
+    Guid? CategoryId,
+    decimal? CategoryConfidence,
+    CategorizationSource CategorizationSource,
+    bool NeedsCategoryReview);
 
 public sealed record CsvColumnMappingDto(
     string DateColumn,
@@ -111,11 +115,18 @@ public sealed record TransactionDto(
     TransactionKind Kind,
     CashDirection Direction,
     ReviewStatus ReviewStatus,
-    Guid? ImportBatchId);
+    Guid? ImportBatchId,
+    Guid? CategoryId,
+    string? CategoryName,
+    CategorizationSource CategorizationSource,
+    decimal? CategoryConfidence,
+    Guid? ImportedDocumentId,
+    string? OriginalFileName);
 
 public sealed record TransactionFilter(
     DateOnly? From,
     DateOnly? To,
     Guid? AccountId,
     Guid? CreditCardId,
-    TransactionKind? Kind);
+    TransactionKind? Kind,
+    bool? PendingOnly = null);

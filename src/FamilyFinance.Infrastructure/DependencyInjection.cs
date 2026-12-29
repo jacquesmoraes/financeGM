@@ -35,6 +35,13 @@ public static class DependencyInjection
         services.AddScoped<IDocumentParser, GenericOfxParser>();
         services.AddScoped<IDocumentParser, GenericCsvParser>();
         services.AddScoped<IDocumentParser, GenericPdfParser>();
+        services.AddScoped<IDocumentParser, InterCheckingOfxParser>();
+        services.AddScoped<IDocumentParser, InterCheckingCsvParser>();
+        services.AddScoped<IDocumentParser, InterInvoiceCsvParser>();
+        services.AddScoped<IDocumentParser, XpMovementsOfxParser>();
+        services.AddScoped<IDocumentParser, XpMovementsCsvParser>();
+        services.AddScoped<IDocumentParser, BradescoAmexInvoicePdfParser>();
+        services.AddScoped<FamilyFinance.Core.Categorization.ITransactionCategorizationProvider, NullTransactionCategorizationProvider>();
 
         services.AddIdentityCore<ApplicationUser>(options =>
             {

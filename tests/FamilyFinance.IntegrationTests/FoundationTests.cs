@@ -52,7 +52,8 @@ public sealed class FoundationTests : IClassFixture<ApiFactory>, IAsyncLifetime
 
         var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
         Assert.NotNull(institutions);
-        Assert.Equal(3, institutions!.Count);
+        Assert.Equal(4, institutions!.Count);
+        Assert.Contains(institutions, x => x.Code == "INTER");
 
         var createAccount = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
             institutions.First(x => x.Code == "BB").Id,

@@ -6,6 +6,7 @@ public static class PersonalInstitutionCatalog
     [
         ("Banco do Brasil", "BB"),
         ("Bradesco", "BRADESCO"),
-        ("XP Investimentos", "XP")
+        ("XP Investimentos", "XP"),
+        ("Banco Inter", "INTER")
     ];
 }

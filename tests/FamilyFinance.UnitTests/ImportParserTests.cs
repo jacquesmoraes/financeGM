@@ -408,6 +408,178 @@ public sealed class ImportParserTests
     }
 
     [Fact]
+    public async Task Inter_invoice_csv_parser_reads_signed_rows()
+    {
+        const string csv = """
+            "Descricao","Data","Cartao","Lançamento","Categoria","Tipo","Valor"
+            "Cartão Principal","","","","","",""
+            "Vencimento","10/11","","","","",""
+            "","","","","","",""
+            "","15/01/2026","","PAGAMENTO ON LINE","OUTROS","","R$ 200,00"
+            "","16/01/2026","","Padaria","COMPRAS","Compra à vista","-R$ 10,50"
+            "Total","","","","","","R$ 10,50"
+            """;
+
+        var parser = new InterInvoiceCsvParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-inter.csv", DocumentFormat.Csv, null),
+            CancellationToken.None);
+
+        Assert.Equal(2, result.Transactions.Count);
+        Assert.Equal(200.00m, result.Transactions[0].SignedAmount);
+        Assert.Equal(-10.50m, result.Transactions[1].SignedAmount);
+        Assert.Equal("Padaria", result.Transactions[1].Description);
+        Assert.Empty(result.RejectedLines ?? []);
+        Assert.Equal(10.50m, result.Balances?.ClosingBalance);
+    }
+
+    [Fact]
+    public async Task Inter_checking_ofx_parser_treats_payment_as_statement_outflow()
+    {
+        const string ofx = """
+            OFXHEADER:100
+            DATA:OFXSGML
+            VERSION:102
+            SECURITY:NONE
+            ENCODING:UTF-8
+            CHARSET:NONE
+            COMPRESSION:NONE
+            OLDFILEUID:NONE
+            NEWFILEUID:NONE
+
+            <OFX>
+            <SIGNONMSGSRSV1>
+            <SONRS>
+            <STATUS><CODE>0<SEVERITY>INFO</STATUS>
+            <DTSERVER>20260131120000
+            <LANGUAGE>POR
+            </SONRS>
+            </SIGNONMSGSRSV1>
+            <BANKMSGSRSV1>
+            <STMTTRNRS>
+            <TRNUID>1
+            <STATUS><CODE>0<SEVERITY>INFO</STATUS>
+            <STMTRS>
+            <CURDEF>BRL
+            <BANKACCTFROM>
+            <BANKID>077
+            <ACCTID>12345
+            <ACCTTYPE>CHECKING
+            </BANKACCTFROM>
+            <BANKTRANLIST>
+            <DTSTART>20260101
+            <DTEND>20260131
+            <STMTTRN>
+            <TRNTYPE>PAYMENT
+            <DTPOSTED>20260115
+            <TRNAMT>-10.50
+            <FITID>PIX1
+            <MEMO>Pix enviado
+            </STMTTRN>
+            </BANKTRANLIST>
+            <LEDGERBAL>
+            <BALAMT>89.50
+            <DTASOF>20260131
+            </LEDGERBAL>
+            </STMTRS>
+            </STMTTRNRS>
+            </BANKMSGSRSV1>
+            </OFX>
+            """;
+
+        var parser = new InterCheckingOfxParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato-inter.ofx", DocumentFormat.Ofx, null),
+            CancellationToken.None);
+
+        Assert.Equal("INTER", result.InstitutionCode);
+        Assert.Equal(FinancialDocumentType.BankStatement, result.DocumentType);
+        Assert.Single(result.Transactions);
+        Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
+        Assert.Equal("DEBIT", result.Transactions[0].SourceType);
+        Assert.Equal(TransactionKind.Expense, result.Transactions[0].Kind);
+    }
+
+    [Fact]
+    public async Task Xp_movements_csv_parser_reads_reverse_order_balances()
+    {
+        const string csv = """
+            Data;Hora;Descricao;Valor;Saldo
+            23/09/26;07:00:53;Resgate;80,00;80,00
+            22/09/26;19:56:24;Aplicacao;-10,00;0,00
+            """;
+
+        var parser = new XpMovementsCsvParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "xp.csv", DocumentFormat.Csv, null),
+            CancellationToken.None);
+
+        Assert.Equal("XP", result.InstitutionCode);
+        Assert.Equal(FinancialDocumentType.InvestmentMovements, result.DocumentType);
+        Assert.Equal(2, result.Transactions.Count);
+        Assert.Equal(10.00m, result.Balances?.OpeningBalance);
+        Assert.Equal(80.00m, result.Balances?.ClosingBalance);
+    }
+
+    [Fact]
+    public async Task Inter_checking_csv_parser_skips_preamble_and_reads_balances()
+    {
+        const string csv = """
+            Extrato Conta Corrente
+            Conta ;000
+            Periodo ;01/01/2026 a 31/01/2026
+            Saldo: ;89,50
+
+            Data Lançamento;Descrição;Valor;Saldo
+            15/01/2026;Padaria;-10,50;89,50
+            """;
+
+        var parser = new InterCheckingCsvParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato-inter.csv", DocumentFormat.Csv, null),
+            CancellationToken.None);
+
+        Assert.Single(result.Transactions);
+        Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
+        Assert.Equal(100.00m, result.Balances?.OpeningBalance);
+        Assert.Equal(89.50m, result.Balances?.ClosingBalance);
+    }
+
+    [Fact]
+    public async Task Bradesco_amex_pdf_parser_reads_invoice_lines()
+    {
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+        var page = builder.AddPage(PageSize.A4);
+        page.AddText("Banco Bradesco American Express", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 800), font);
+        page.AddText("Vencimento 10/01/2026", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 780), font);
+        page.AddText("Lancamentos", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 740), font);
+        page.AddText("Historico de Lancamentos", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 720), font);
+        page.AddText("15/01 Padaria 10,50", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 700), font);
+        page.AddText("TAXA 1,99%", 12, new UglyToad.PdfPig.Core.PdfPoint(400, 700), font);
+        page.AddText("16/01 Pagamento 200,00 -", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 680), font);
+        page.AddText("Total da fatura em Real 10,50", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 640), font);
+        var bytes = builder.Build();
+
+        var parser = new BradescoAmexInvoicePdfParser(new PdfPigTextExtractor());
+        await using var stream = new MemoryStream(bytes);
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-amex.pdf", DocumentFormat.Pdf, null),
+            CancellationToken.None);
+
+        Assert.Equal(2, result.Transactions.Count);
+        Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
+        Assert.Equal(200.00m, result.Transactions[1].SignedAmount);
+        Assert.Equal(new DateOnly(2026, 1, 15), result.Transactions[0].Date);
+        Assert.Equal("Padaria", result.Transactions[0].Description);
+        Assert.Equal(10.50m, result.Balances?.ClosingBalance);
+    }
+
+    [Fact]
     public void Pdf_extractor_flags_image_only_document()
     {
         var builder = new PdfDocumentBuilder();

@@ -83,6 +83,14 @@ public sealed class ImportsController : ControllerBase
         CancellationToken cancellationToken)
         => Ok(await _imports.UpdateRecordAsync(id, recordId, request, cancellationToken));
 
+    [HttpPatch("{id:guid}/records/{recordId:guid}/category")]
+    public async Task<ActionResult<ImportPreviewDto>> AssignCategory(
+        Guid id,
+        Guid recordId,
+        AssignCategoryRequest request,
+        CancellationToken cancellationToken)
+        => Ok(await _imports.AssignRecordCategoryAsync(id, recordId, request, cancellationToken));
+
     [HttpPost("{id:guid}/confirm")]
     public async Task<ActionResult<ImportPreviewDto>> Confirm(Guid id, CancellationToken cancellationToken)
         => Ok(await _imports.ConfirmAsync(id, cancellationToken));

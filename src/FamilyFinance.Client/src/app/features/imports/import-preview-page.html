@@ -18,7 +18,7 @@
       <article class="card"><p class="muted">Duplicidades</p><h2>{{ batch.summary.duplicates }}</h2></article>
       <article class="card"><p class="muted">Receitas classificadas</p><h2>{{ batch.summary.incomeTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
       <article class="card"><p class="muted">Despesas classificadas</p><h2>{{ batch.summary.expenseTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
-      <article class="card"><p class="muted">Pendentes de classificação</p><h2>{{ batch.summary.pendingTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
+      <article class="card"><p class="muted">Pendentes de categoria</p><h2>{{ batch.summary.pendingReview }}</h2></article>
       <article class="card"><p class="muted">Transferências e faturas</p><h2>{{ batch.summary.transferTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
       <article class="card"><p class="muted">Inconsistências</p><h2>{{ batch.summary.inconsistencies }}</h2></article>
       <article class="card"><p class="muted">Destino pendente</p><h2>{{ batch.summary.pendingDestinations }}</h2></article>
@@ -179,6 +179,7 @@
                   <th>Data</th>
                   <th>Descrição</th>
                   <th>Valor</th>
+                  <th>Categoria</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -195,6 +196,18 @@
                     <td>{{ record.transactionDate | date:'dd/MM/yyyy' }}</td>
                     <td>{{ record.originalDescription }}</td>
                     <td>{{ (record.direction === 'Outflow' ? -1 : 1) * (record.amount || 0) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+                    <td>
+                      @if (batch.status === 'Preview') {
+                        <select [value]="record.categoryId || ''" (change)="assignCategory(record.id, $any($event.target).value)">
+                          <option value="">Pendente</option>
+                          @for (category of categories(); track category.id) {
+                            <option [value]="category.id">{{ category.displayName }}</option>
+                          }
+                        </select>
+                      } @else {
+                        {{ categoryLabel(record.categoryId) }}
+                      }
+                    </td>
                     <td>
                       <span class="pill">{{ recordStatusLabel(record.status) }}</span>
                       @if (record.inconsistency) {

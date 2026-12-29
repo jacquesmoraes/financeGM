@@ -271,9 +271,14 @@ public sealed partial class GenericOfxParser : IDocumentParser
             return "BRADESCO";
         }
 
-        if (org.Contains("XP", StringComparison.OrdinalIgnoreCase))
+        if (bankId is "348" || org.Contains("XP", StringComparison.OrdinalIgnoreCase))
         {
             return "XP";
+        }
+
+        if (bankId is "077" || org.Contains("INTER", StringComparison.OrdinalIgnoreCase))
+        {
+            return "INTER";
         }
 
         return null;

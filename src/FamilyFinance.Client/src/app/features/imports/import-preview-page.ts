@@ -12,6 +12,7 @@ import {
   ImportedDocumentDto,
   ImportPreviewDto,
   InstitutionDto,
+  CategoryDto,
 } from '../../core/models';
 
 @Component({
@@ -31,6 +32,7 @@ export class ImportPreviewPage implements OnInit {
   readonly accounts = signal<AccountDto[]>([]);
   readonly cards = signal<CreditCardDto[]>([]);
   readonly institutions = signal<InstitutionDto[]>([]);
+  readonly categories = signal<CategoryDto[]>([]);
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
 
@@ -58,16 +60,18 @@ export class ImportPreviewPage implements OnInit {
       return;
     }
 
-    const [preview, accounts, cards, institutions] = await Promise.all([
+    const [preview, accounts, cards, institutions, categories] = await Promise.all([
       firstValueFrom(this.api.importPreview(id)),
       firstValueFrom(this.api.accounts()),
       firstValueFrom(this.api.creditCards()),
       firstValueFrom(this.api.institutions()),
+      firstValueFrom(this.api.categories()),
     ]);
     this.preview.set(preview);
     this.accounts.set(accounts);
     this.cards.set(cards);
     this.institutions.set(institutions);
+    this.categories.set(categories);
 
     const pendingTarget = preview.documents.find((document) => document.requiresManualSelection);
     if (pendingTarget) {
@@ -190,6 +194,27 @@ export class ImportPreviewPage implements OnInit {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  async assignCategory(recordId: string, categoryId: string): Promise<void> {
+    const preview = this.preview();
+    if (!preview || preview.status !== 'Preview' || !categoryId) {
+      return;
+    }
+
+    this.busy.set(true);
+    try {
+      this.preview.set(await firstValueFrom(this.api.assignImportRecordCategory(preview.id, recordId, categoryId)));
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(this.readError(err, 'Não foi possível atualizar a categoria.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  categoryLabel(categoryId: string | null): string {
+    return this.categories().find((item) => item.id === categoryId)?.displayName ?? 'Pendente';
   }
 
   async confirm(): Promise<void> {

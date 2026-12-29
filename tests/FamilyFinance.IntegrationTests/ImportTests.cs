@@ -61,6 +61,10 @@ public sealed class ImportTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(10.50m, preview.Summary.ExpenseTotal);
         Assert.Equal(1000.00m, preview.Summary.IncomeTotal);
         Assert.Equal(0m, preview.Summary.PendingTotal);
+        Assert.True(preview.Summary.PendingReview >= 1);
+
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        Assert.Contains(categories!, x => x.Name == "Alimentação");
 
         var confirm = await client.PostAsync($"/api/imports/{preview.Id}/confirm", null);
         Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
@@ -72,6 +76,34 @@ public sealed class ImportTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, reverse.StatusCode);
         transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
         Assert.Empty(transactions!);
+    }
+
+    [Fact]
+    public async Task Seeded_rule_categorizes_known_merchant_on_preview()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+
+        using var content = new MultipartFormDataContent();
+        var csv = "data;descricao;valor\n15/01/2026;SMART MERCADO;-32,10\n";
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+        content.Add(file, "files", "extrato.csv");
+        content.Add(new StringContent(account!.Id.ToString()), "accountId");
+
+        var upload = await client.PostAsync("/api/imports", content);
+        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
+        var record = preview!.Documents[0].Records.Single();
+        Assert.NotNull(record.CategoryId);
+        Assert.False(record.NeedsCategoryReview);
+        Assert.Equal(CategorizationSource.UserRule, record.CategorizationSource);
     }
 
     [Fact]

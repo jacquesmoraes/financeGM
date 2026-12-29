@@ -22,9 +22,13 @@ public class Transaction
     public int? InstallmentNumber { get; set; }
     public int? InstallmentTotal { get; set; }
     public Guid? ImportedDocumentId { get; set; }
+    public Guid? ImportRecordId { get; set; }
     public int? SourcePage { get; set; }
     public Guid? ImportBatchId { get; set; }
     public ReviewStatus ReviewStatus { get; set; } = ReviewStatus.Pending;
+    public Guid? CategoryId { get; set; }
+    public decimal? CategoryConfidence { get; set; }
+    public CategorizationSource CategorizationSource { get; set; } = CategorizationSource.None;
     public string Fingerprint { get; set; } = string.Empty;
     public bool IsReversed { get; set; }
     public DateTimeOffset? ReversedAt { get; set; }

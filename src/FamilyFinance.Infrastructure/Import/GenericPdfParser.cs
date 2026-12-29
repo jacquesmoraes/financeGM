@@ -34,7 +34,7 @@ public sealed class GenericPdfParser : IDocumentParser
         }
         else
         {
-            warnings.Add("O texto do PDF foi extraído, mas o parser institucional só será ativado após amostras anonimizadas. Envie OFX ou CSV quando o banco disponibilizar.");
+            warnings.Add("O texto do PDF foi extraído, mas este layout ainda não possui parser institucional.");
         }
 
         return Task.FromResult(new ParseResult(

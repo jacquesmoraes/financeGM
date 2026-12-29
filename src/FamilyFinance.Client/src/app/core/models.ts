@@ -87,6 +87,60 @@ export type TransactionKind = 'Income' | 'Expense' | 'Transfer' | 'InvoicePaymen
 export type CashDirection = 'Inflow' | 'Outflow';
 export type ReviewStatus = 'Pending' | 'Confirmed';
 export type BalanceValidationStatus = 'NotProvided' | 'DeclaredOnly' | 'Matched' | 'Divergent';
+export type RuleMatchType = 'Exact' | 'Contains' | 'StartsWith' | 'Regex';
+export type CategorizationSource = 'None' | 'UserRule' | 'Merchant' | 'ExactDescription' | 'Keyword' | 'FuzzyMerchant' | 'ExternalProvider' | 'Manual';
+export type ReconciliationKind = 'InvoicePayment' | 'InternalTransfer';
+export type ReconciliationStatus = 'Suggested' | 'Confirmed' | 'Rejected';
+
+export interface CategoryDto {
+  id: string;
+  parentId: string | null;
+  name: string;
+  displayName: string;
+  isActive: boolean;
+}
+
+export interface CategorizationRuleDto {
+  id: string;
+  categoryId: string;
+  categoryName: string;
+  pattern: string;
+  matchType: RuleMatchType;
+  priority: number;
+  isActive: boolean;
+  institutionId: string | null;
+  accountId: string | null;
+  creditCardId: string | null;
+  kindOverride: TransactionKind | null;
+}
+
+export interface ReconciliationDto {
+  id: string;
+  kind: ReconciliationKind;
+  status: ReconciliationStatus;
+  confidence: number;
+  leftTransactionId: string;
+  leftDescription: string;
+  leftDate: string;
+  leftAmount: number;
+  rightTransactionId: string;
+  rightDescription: string;
+  rightDate: string;
+  rightAmount: number;
+}
+
+export interface TransactionTraceDto {
+  transactionId: string;
+  importBatchId: string | null;
+  importedDocumentId: string | null;
+  importRecordId: string | null;
+  originalFileName: string | null;
+  parserId: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  categorizationSource: CategorizationSource;
+  categoryConfidence: number | null;
+}
 
 export interface ImportBatchSummaryDto {
   id: string;
@@ -139,6 +193,10 @@ export interface ImportRecordDto {
   status: ImportRecordStatus;
   inconsistency: string | null;
   includeOnConfirm: boolean;
+  categoryId: string | null;
+  categoryConfidence: number | null;
+  categorizationSource: CategorizationSource;
+  needsCategoryReview: boolean;
 }
 
 export interface ImportedDocumentDto {
@@ -196,6 +254,12 @@ export interface TransactionDto {
   direction: CashDirection;
   reviewStatus: ReviewStatus;
   importBatchId: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  categorizationSource: CategorizationSource;
+  categoryConfidence: number | null;
+  importedDocumentId: string | null;
+  originalFileName: string | null;
 }
 
 export interface ApiError {

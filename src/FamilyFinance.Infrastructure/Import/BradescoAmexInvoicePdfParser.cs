@@ -1,0 +1,294 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using FamilyFinance.Application.Import;
+using FamilyFinance.Core.Enums;
+using FamilyFinance.Core.Import;
+using UglyToad.PdfPig;
+
+namespace FamilyFinance.Infrastructure.Import;
+
+public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
+{
+    private const double EntryColumnMaxX = 358;
+    private readonly IPdfTextExtractor _extractor;
+
+    public BradescoAmexInvoicePdfParser(IPdfTextExtractor extractor)
+    {
+        _extractor = extractor;
+    }
+
+    public string ParserId => "bradesco-amex-pdf";
+    public string? InstitutionCode => "BRADESCO";
+    public FinancialDocumentType DocumentType => FinancialDocumentType.CreditCardInvoice;
+    public DocumentFormat Format => DocumentFormat.Pdf;
+    public string LayoutVersion => "bradesco-amex-1";
+
+    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
+    {
+        if (format != DocumentFormat.Pdf)
+        {
+            return 0m;
+        }
+
+        var haystack = $"{fileName} {sampleText}";
+        var bradesco = haystack.Contains("BRADESCO", StringComparison.OrdinalIgnoreCase);
+        var amex = haystack.Contains("AMEX", StringComparison.OrdinalIgnoreCase)
+            || haystack.Contains("AMERICAN EXPRESS", StringComparison.OrdinalIgnoreCase);
+        return bradesco && amex ? 0.97m : 0m;
+    }
+
+    public Task<ParseResult> ParseAsync(ParseRequest request, CancellationToken cancellationToken)
+    {
+        request.Content.Position = 0;
+        var extraction = _extractor.Extract(request.Content);
+        if (extraction.RequiresOcr)
+        {
+            return Task.FromResult(new ParseResult(
+                FinancialDocumentType.CreditCardInvoice,
+                InstitutionCode,
+                null,
+                [],
+                ["O PDF parece conter apenas imagens. É necessário OCR antes de extrair lançamentos."],
+                true,
+                false,
+                null,
+                null));
+        }
+
+        request.Content.Position = 0;
+        var lines = ReadEntryColumnLines(request.Content);
+        var referenceDate = FindReferenceDate(lines) ?? DateOnly.FromDateTime(DateTime.Today);
+        var records = new List<ParsedTransaction>();
+        var inEntries = false;
+
+        foreach (var line in lines)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var normalized = DescriptionNormalizer.Normalize(line);
+            if (normalized.Contains("LANCAMENTOS", StringComparison.Ordinal)
+                || normalized.Contains("HISTORICO DE LANCAMENTOS", StringComparison.Ordinal))
+            {
+                inEntries = true;
+                continue;
+            }
+
+            if (!inEntries)
+            {
+                continue;
+            }
+
+            if (normalized.Contains("TOTAL DA FATURA", StringComparison.Ordinal)
+                || normalized.Contains("TOTAL PARA", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            if (line.Contains('%'))
+            {
+                continue;
+            }
+
+            if (!TryParseEntry(line, referenceDate, out var parsed))
+            {
+                continue;
+            }
+
+            records.Add(parsed);
+        }
+
+        var preview = extraction.Text.Length > 1500 ? extraction.Text[..1500] : extraction.Text;
+        var warnings = records.Count == 0
+            ? new[] { "Nenhum lançamento da fatura Amex foi reconhecido neste PDF." }
+            : Array.Empty<string>();
+        var total = FindInvoiceTotal(lines);
+
+        return Task.FromResult(new ParseResult(
+            FinancialDocumentType.CreditCardInvoice,
+            InstitutionCode,
+            null,
+            records,
+            warnings,
+            false,
+            false,
+            null,
+            preview,
+            null,
+            total is null ? null : new DeclaredBalances(null, total, referenceDate, null)));
+    }
+
+    private static IReadOnlyList<string> ReadEntryColumnLines(Stream content)
+    {
+        if (content.CanSeek)
+        {
+            content.Position = 0;
+        }
+
+        using var document = PdfDocument.Open(content);
+        var lines = new List<string>();
+        foreach (var page in document.GetPages())
+        {
+            var pageLines = page.GetWords()
+                .Where(word => word.BoundingBox.Left < EntryColumnMaxX)
+                .GroupBy(word => Math.Round(word.BoundingBox.Bottom, 0))
+                .OrderByDescending(group => group.Key)
+                .Select(group => string.Join(" ", group.OrderBy(word => word.BoundingBox.Left).Select(word => word.Text)));
+            lines.AddRange(pageLines);
+        }
+
+        if (content.CanSeek)
+        {
+            content.Position = 0;
+        }
+
+        return lines;
+    }
+
+    private static bool TryParseEntry(string line, DateOnly referenceDate, out ParsedTransaction parsed)
+    {
+        parsed = null!;
+        var match = EntryRegex().Match(line);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        if (!TryParseDayMonth(match.Groups["date"].Value, referenceDate, out var date))
+        {
+            return false;
+        }
+
+        var amounts = AmountRegex().Matches(line)
+            .Select(item => BrazilianMoneyParser.TryParse(item.Value, out var amount) ? amount : (decimal?)null)
+            .Where(amount => amount.HasValue)
+            .Select(amount => amount!.Value)
+            .ToList();
+        if (amounts.Count == 0)
+        {
+            return false;
+        }
+
+        var amount = amounts[^1];
+        var credit = line.TrimEnd().EndsWith('-') || amount < 0;
+        var signed = credit ? Math.Abs(amount) : -Math.Abs(amount);
+        var description = CleanDescription(match.Groups["body"].Value);
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            return false;
+        }
+
+        parsed = new ParsedTransaction(
+            null,
+            date,
+            date,
+            description,
+            signed,
+            "BRL",
+            TransactionKind.Other,
+            null,
+            null,
+            null);
+        return true;
+    }
+
+    private static string CleanDescription(string body)
+    {
+        var withoutAmounts = AmountRegex().Replace(body, " ");
+        withoutAmounts = withoutAmounts
+            .Replace("US$", " ", StringComparison.OrdinalIgnoreCase)
+            .Replace("R$", " ", StringComparison.OrdinalIgnoreCase)
+            .Trim()
+            .TrimEnd('-')
+            .Trim();
+        return DescriptionRegex().Replace(withoutAmounts, " ").Trim();
+    }
+
+    private static DateOnly? FindReferenceDate(IReadOnlyList<string> lines)
+    {
+        for (var index = 0; index < lines.Count; index++)
+        {
+            if (!lines[index].Contains("VENCIMENTO", StringComparison.OrdinalIgnoreCase)
+                && !DescriptionNormalizer.Normalize(lines[index]).Contains("VENCIMENTO", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            for (var offset = 0; offset <= 2 && index + offset < lines.Count; offset++)
+            {
+                var match = FullDateRegex().Match(lines[index + offset]);
+                if (match.Success && BrazilianDateParser.TryParse(match.Value, out var dueDate))
+                {
+                    return dueDate;
+                }
+            }
+        }
+
+        foreach (var line in lines)
+        {
+            var match = FullDateRegex().Match(line);
+            if (match.Success && BrazilianDateParser.TryParse(match.Value, out var date))
+            {
+                return date;
+            }
+        }
+
+        return null;
+    }
+
+    private static decimal? FindInvoiceTotal(IReadOnlyList<string> lines)
+    {
+        decimal? fallback = null;
+        foreach (var line in lines)
+        {
+            var normalized = DescriptionNormalizer.Normalize(line);
+            var amounts = AmountRegex().Matches(line);
+            if (amounts.Count == 0 || !BrazilianMoneyParser.TryParse(amounts[^1].Value, out var total))
+            {
+                continue;
+            }
+
+            if (normalized.Contains("TOTAL DA FATURA EM REAL", StringComparison.Ordinal))
+            {
+                return total;
+            }
+
+            if (fallback is null
+                && normalized.Contains("TOTAL", StringComparison.Ordinal)
+                && normalized.Contains("FATURA", StringComparison.Ordinal))
+            {
+                fallback = total;
+            }
+        }
+
+        return fallback;
+    }
+
+    private static bool TryParseDayMonth(string raw, DateOnly referenceDate, out DateOnly date)
+    {
+        date = default;
+        if (!DateOnly.TryParseExact(raw, "dd/MM", CultureInfo.GetCultureInfo("pt-BR"), DateTimeStyles.None, out var dayMonth))
+        {
+            return false;
+        }
+
+        var year = referenceDate.Year;
+        if (dayMonth.Month > referenceDate.Month)
+        {
+            year--;
+        }
+
+        date = new DateOnly(year, dayMonth.Month, dayMonth.Day);
+        return true;
+    }
+
+    [GeneratedRegex(@"^(?<date>\d{2}/\d{2})\s+(?<body>.+)$")]
+    private static partial Regex EntryRegex();
+
+    [GeneratedRegex(@"-?\d{1,3}(?:\.\d{3})*,\d{2}")]
+    private static partial Regex AmountRegex();
+
+    [GeneratedRegex(@"\d{2}/\d{2}/\d{4}")]
+    private static partial Regex FullDateRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex DescriptionRegex();
+}

@@ -1,0 +1,60 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Pendências de revisão</h1>
+      <p class="muted">Lançamentos com baixa confiança ficam aqui até a categoria ser confirmada.</p>
+    </div>
+  </header>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (transactions().length === 0) {
+    <article class="card empty-state">
+      <h2>Nenhuma pendência</h2>
+      <p class="muted">Quando a categorização automática não tiver confiança suficiente, o lançamento aparece nesta lista.</p>
+    </article>
+  } @else {
+    <article class="card table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Descrição</th>
+            <th>Valor</th>
+            <th>Categoria</th>
+            <th>Regra</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of transactions(); track item.id) {
+            <tr>
+              <td>{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
+              <td>{{ item.originalDescription }}</td>
+              <td>{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+              <td>
+                <select [ngModel]="selected()[item.id] || item.categoryId || ''" (ngModelChange)="setCategory(item.id, $event)">
+                  <option value="">Selecione</option>
+                  @for (category of categories(); track category.id) {
+                    <option [value]="category.id">{{ category.displayName }}</option>
+                  }
+                </select>
+              </td>
+              <td>
+                <label>
+                  <input type="checkbox" [ngModel]="!!createRule()[item.id]" (ngModelChange)="setCreateRule(item.id, $event)">
+                  Criar regra
+                </label>
+              </td>
+              <td>
+                <button class="btn btn-primary" type="button" [disabled]="saving()" (click)="confirm(item)">Confirmar</button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </article>
+  }
+</section>

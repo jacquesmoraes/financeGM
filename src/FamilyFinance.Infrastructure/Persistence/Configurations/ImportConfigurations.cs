@@ -70,6 +70,8 @@ public sealed class ImportRecordConfiguration : IEntityTypeConfiguration<ImportR
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.Inconsistency).HasMaxLength(400);
         builder.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
+        builder.Property(x => x.CategoryConfidence).HasPrecision(5, 4);
+        builder.Property(x => x.CategorizationSource).HasConversion<string>().HasMaxLength(32);
         builder.HasIndex(x => new { x.WorkspaceId, x.Fingerprint });
     }
 }
@@ -90,6 +92,8 @@ public sealed class TransactionConfiguration : IEntityTypeConfiguration<Transact
         builder.Property(x => x.Direction).HasConversion<string>().HasMaxLength(16);
         builder.Property(x => x.ReviewStatus).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
+        builder.Property(x => x.CategoryConfidence).HasPrecision(5, 4);
+        builder.Property(x => x.CategorizationSource).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.IsReversed).HasDefaultValue(false);
         builder.HasIndex(x => new { x.WorkspaceId, x.IsReversed });
         builder.HasIndex(x => new { x.WorkspaceId, x.TransactionDate });

@@ -25,9 +25,21 @@ public sealed class TransactionsController : ControllerBase
         [FromQuery] Guid? accountId,
         [FromQuery] Guid? creditCardId,
         [FromQuery] TransactionKind? kind,
+        [FromQuery] bool? pendingOnly,
         CancellationToken cancellationToken)
     {
-        var filter = new TransactionFilter(from, to, accountId, creditCardId, kind);
+        var filter = new TransactionFilter(from, to, accountId, creditCardId, kind, pendingOnly);
         return Ok(await _transactions.ListAsync(filter, cancellationToken));
     }
+
+    [HttpGet("{id:guid}/trace")]
+    public async Task<ActionResult<TransactionTraceDto>> Trace(Guid id, CancellationToken cancellationToken)
+        => Ok(await _transactions.TraceAsync(id, cancellationToken));
+
+    [HttpPost("{id:guid}/category")]
+    public async Task<ActionResult<TransactionDto>> AssignCategory(
+        Guid id,
+        AssignCategoryRequest request,
+        CancellationToken cancellationToken)
+        => Ok(await _transactions.AssignCategoryAsync(id, request, cancellationToken));
 }

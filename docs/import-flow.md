@@ -1,6 +1,6 @@
 # Fluxo de importação
 
-A importação é o principal módulo do sistema. A Fase 2 entrega upload, hash, detecção, parsers genéricos de OFX/CSV, extração PdfPig, prévia, confirmação e reversão. Categorização e conciliação de transferências ficam para a Fase 3. Parsers de BB, Bradesco e XP dependem de amostras anonimizadas.
+A importação é o principal módulo do sistema. A Fase 2 entrega upload, hash, detecção, parsers, prévia, confirmação e reversão. A Fase 3 acrescenta categorização por regras, revisão de pendências e sugestão de conciliação.
 
 ## Etapas
 
@@ -48,8 +48,9 @@ O usuário pode cancelar a prévia. Uma importação confirmada pode ser reverti
 - Divergência de saldo aparece na prévia e impede a confirmação. Sem os dois saldos, o valor declarado é só exibido.
 - A conferência usa todos os lançamentos extraídos do documento, inclusive duplicidades, e preserva o saldo original informado no arquivo.
 - PDF composto apenas por imagens deve informar a necessidade de OCR.
-- Parsers de instituições só serão escritos após amostras anonimizadas.
+- Parsers institucionais cobrem apenas layouts observados em amostra local.
 - Layouts bancários não serão inventados.
+- Arquivos reais não entram no Git. Os testes usam documentos sintéticos.
 
 ## Parsers
 
@@ -63,4 +64,4 @@ Documentos previstos para o ambiente pessoal:
 4. Extrato de movimentações da XP Investimentos
 5. Relatório de posição de investimentos da XP
 
-O Banco Inter PJ fica preparado para o futuro, sem implementação nesta etapa.
+Os layouts observados cobrem extrato e fatura Mastercard do BB via OFX/CSV genéricos, fatura Amex do Bradesco em PDF, movimentações da XP em CSV/OFX e extrato/fatura do Inter. O relatório de posição da XP permanece pendente de amostra.

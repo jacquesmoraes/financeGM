@@ -11,10 +11,10 @@ Extratos e faturas de BB, Bradesco e XP não possuem layout público estável o 
 ## Decisão
 
 - Não inventar estruturas de PDFs, CSVs ou OFX bancários.
-- Solicitar amostras anonimizadas antes de implementar cada parser institucional.
-- Testes usam apenas documentos sintéticos ou anonimizados.
+- Implementar parser institucional somente depois de observar o layout em amostra local.
+- Testes usam apenas documentos sintéticos.
 - Arquivos reais nunca entram no Git.
-- Até existirem amostras, a Fase 2 pode avançar na infraestrutura genérica de upload, hash, detecção e parsers OFX/CSV genéricos.
+- Sem amostra, a Fase 2 segue com upload, hash, detecção e parsers OFX/CSV genéricos.
 
 ## Consequências
 

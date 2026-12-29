@@ -9,18 +9,18 @@ Este roteiro posiciona o que já existe, a etapa intermediária de correções e
 - Etapa intermediária: correções de segurança, confiabilidade de importação e integridade financeira.
 - Fase 2: validação de totais e saldos em OFX/CSV, quando o arquivo trouxer esses valores. Divergência aparece na prévia e não persiste em silêncio.
 
+- Fase 2: parsers institucionais dos layouts observados, com o relatório de posição da XP ainda pendente de amostra.
+- Fase 3: categorias, regras, revisão de pendências, conciliação sugerida e rastreabilidade inicial.
+
 ## Fases seguintes
 
 ### Fase 2 restante
 
-- Parsers institucionais depois de amostras anonimizadas, começando pelos documentos pessoais previstos.
-- Contratos e testes do parser da fatura American Express do Bradesco.
+- Relatório de posição de investimentos da XP, quando houver amostra.
 
 ### Fase 3
 
-- Categorização por regras.
-- Conciliação de transferências internas e pagamentos de fatura.
-- Rastreabilidade inicial: documento original → registro extraído → lançamento → categoria.
+Concluída nesta etapa: categorização por regras, revisão de pendências, conciliação de transferências e pagamentos de fatura, e rastreabilidade documento → registro → lançamento → categoria.
 
 ### Fase 4
 

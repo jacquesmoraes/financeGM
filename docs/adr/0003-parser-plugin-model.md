@@ -24,5 +24,5 @@ Formatos estruturados (OFX e CSV) têm prioridade sobre PDF quando disponíveis.
 ## Consequências
 
 - O núcleo de importação permanece estável.
-- Parsers específicos só serão escritos com amostras reais anonimizadas.
+- Parsers específicos só serão escritos com layouts observados em amostra.
 - Layouts bancários não serão inventados.

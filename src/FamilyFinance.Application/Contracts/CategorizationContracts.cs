@@ -1,0 +1,66 @@
+using FamilyFinance.Core.Enums;
+
+namespace FamilyFinance.Application.Contracts;
+
+public sealed record CategoryDto(
+    Guid Id,
+    Guid? ParentId,
+    string Name,
+    string DisplayName,
+    bool IsActive);
+
+public sealed record UpsertCategoryRequest(string Name, Guid? ParentId, bool IsActive = true);
+
+public sealed record CategorizationRuleDto(
+    Guid Id,
+    Guid CategoryId,
+    string CategoryName,
+    string Pattern,
+    RuleMatchType MatchType,
+    int Priority,
+    bool IsActive,
+    Guid? InstitutionId,
+    Guid? AccountId,
+    Guid? CreditCardId,
+    TransactionKind? KindOverride);
+
+public sealed record UpsertCategorizationRuleRequest(
+    Guid CategoryId,
+    string Pattern,
+    RuleMatchType MatchType,
+    int Priority,
+    bool IsActive = true,
+    Guid? InstitutionId = null,
+    Guid? AccountId = null,
+    Guid? CreditCardId = null,
+    TransactionKind? KindOverride = null);
+
+public sealed record AssignCategoryRequest(Guid CategoryId, bool CreateRule = false);
+
+public sealed record ApplyRuleRequest(bool ApplyRetroactively);
+
+public sealed record ReconciliationDto(
+    Guid Id,
+    ReconciliationKind Kind,
+    ReconciliationStatus Status,
+    decimal Confidence,
+    Guid LeftTransactionId,
+    string LeftDescription,
+    DateOnly LeftDate,
+    decimal LeftAmount,
+    Guid RightTransactionId,
+    string RightDescription,
+    DateOnly RightDate,
+    decimal RightAmount);
+
+public sealed record TransactionTraceDto(
+    Guid TransactionId,
+    Guid? ImportBatchId,
+    Guid? ImportedDocumentId,
+    Guid? ImportRecordId,
+    string? OriginalFileName,
+    string? ParserId,
+    Guid? CategoryId,
+    string? CategoryName,
+    CategorizationSource CategorizationSource,
+    decimal? CategoryConfidence);

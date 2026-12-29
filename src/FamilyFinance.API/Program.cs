@@ -100,8 +100,51 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<FamilyFinanceDbContext>();
     await db.Database.MigrateAsync();
+    await EnsureCatalogInstitutionsAsync(db);
+    await EnsureCatalogCategoriesAsync(db);
 }
 
 await app.RunAsync();
+
+static async Task EnsureCatalogInstitutionsAsync(FamilyFinanceDbContext db)
+{
+    var workspaces = await db.Workspaces.IgnoreQueryFilters().Select(x => x.Id).ToListAsync();
+    var existing = await db.Institutions.IgnoreQueryFilters()
+        .Select(x => new { x.WorkspaceId, x.Code })
+        .ToListAsync();
+    var now = DateTimeOffset.UtcNow;
+    foreach (var workspaceId in workspaces)
+    {
+        foreach (var institution in FamilyFinance.Core.Seed.PersonalInstitutionCatalog.DefaultInstitutions)
+        {
+            if (existing.Any(x => x.WorkspaceId == workspaceId && x.Code == institution.Code))
+            {
+                continue;
+            }
+
+            db.Institutions.Add(new FamilyFinance.Core.Entities.FinancialInstitution
+            {
+                Id = Guid.NewGuid(),
+                WorkspaceId = workspaceId,
+                Name = institution.Name,
+                Code = institution.Code,
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+        }
+    }
+
+    await db.SaveChangesAsync();
+}
+
+static async Task EnsureCatalogCategoriesAsync(FamilyFinanceDbContext db)
+{
+    var workspaces = await db.Workspaces.IgnoreQueryFilters().Select(x => x.Id).ToListAsync();
+    foreach (var workspaceId in workspaces)
+    {
+        await FamilyFinance.Application.Services.CategoryCatalogSeeder.EnsureAsync(db, workspaceId, CancellationToken.None);
+    }
+}
 
 public partial class Program;

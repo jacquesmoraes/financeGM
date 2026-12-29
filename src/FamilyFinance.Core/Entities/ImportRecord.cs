@@ -26,6 +26,10 @@ public class ImportRecord
     public string? Inconsistency { get; set; }
     public string Fingerprint { get; set; } = string.Empty;
     public bool IncludeOnConfirm { get; set; } = true;
+    public Guid? CategoryId { get; set; }
+    public decimal? CategoryConfidence { get; set; }
+    public CategorizationSource CategorizationSource { get; set; } = CategorizationSource.None;
+    public bool NeedsCategoryReview { get; set; }
 
     public ImportedDocument ImportedDocument { get; set; } = null!;
 }

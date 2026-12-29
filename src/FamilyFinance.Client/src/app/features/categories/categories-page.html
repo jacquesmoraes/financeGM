@@ -1,0 +1,89 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Categorias e regras</h1>
+      <p class="muted">As regras do usuário têm prioridade sobre estabelecimentos, descrições já confirmadas e correspondência aproximada.</p>
+    </div>
+  </header>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  <div class="grid-2">
+    <article class="card stack">
+      <h2>Categorias</h2>
+      <div class="list">
+        @for (category of categories(); track category.id) {
+          <div class="list-item">
+            <strong>{{ category.displayName }}</strong>
+            <span class="pill">{{ category.isActive ? 'Ativa' : 'Inativa' }}</span>
+          </div>
+        }
+      </div>
+      <form class="stack" [formGroup]="categoryForm" (ngSubmit)="saveCategory()">
+        <label>Nome
+          <input formControlName="name">
+        </label>
+        <label>Categoria pai
+          <select formControlName="parentId">
+            <option value="">Nenhuma</option>
+            @for (category of categories(); track category.id) {
+              @if (!category.parentId) {
+                <option [value]="category.id">{{ category.name }}</option>
+              }
+            }
+          </select>
+        </label>
+        <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar categoria</button>
+      </form>
+    </article>
+
+    <article class="card stack">
+      <h2>Regras</h2>
+      <div class="list">
+        @for (rule of rules(); track rule.id) {
+          <div class="list-item">
+            <div>
+              <strong>{{ rule.pattern }}</strong>
+              <div class="muted">{{ rule.categoryName }} · {{ rule.matchType }} · prioridade {{ rule.priority }}</div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="toggleRule(rule)">
+                {{ rule.isActive ? 'Desativar' : 'Ativar' }}
+              </button>
+              <button class="btn btn-ghost" type="button" [disabled]="saving() || !rule.isActive" (click)="applyRule(rule)">
+                Aplicar
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+      <form class="stack" [formGroup]="ruleForm" (ngSubmit)="saveRule()">
+        <label>Texto
+          <input formControlName="pattern">
+        </label>
+        <label>Categoria
+          <select formControlName="categoryId">
+            <option value="">Selecione</option>
+            @for (category of categories(); track category.id) {
+              <option [value]="category.id">{{ category.displayName }}</option>
+            }
+          </select>
+        </label>
+        <label>Tipo
+          <select formControlName="matchType">
+            <option value="Contains">Contém</option>
+            <option value="Exact">Exata</option>
+            <option value="StartsWith">Começa com</option>
+            <option value="Regex">Expressão regular</option>
+          </select>
+        </label>
+        <label>Prioridade
+          <input type="number" formControlName="priority">
+        </label>
+        <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar regra</button>
+      </form>
+    </article>
+  </div>
+</section>

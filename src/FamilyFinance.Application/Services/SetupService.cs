@@ -89,6 +89,7 @@ public sealed class SetupService
             });
 
             await _db.SaveChangesAsync(ct);
+            await CategoryCatalogSeeder.EnsureAsync(_db, workspace.Id, ct);
         }, cancellationToken);
 
         return await _authService.IssueSessionAsync(created!, cancellationToken);

@@ -18,6 +18,9 @@ public static class DependencyInjection
         services.AddScoped<CreditCardService>();
         services.AddScoped<ImportService>();
         services.AddScoped<TransactionService>();
+        services.AddScoped<CategorizationService>();
+        services.AddScoped<CategoryService>();
+        services.AddScoped<ReconciliationService>();
         return services;
     }
 }

@@ -24,7 +24,7 @@ Convite para o segundo membro. O token é armazenado apenas como hash.
 
 ### FinancialInstitution
 
-Catálogo de instituições do workspace. No bootstrap pessoal: Banco do Brasil, Bradesco e XP Investimentos.
+Catálogo de instituições do workspace. No bootstrap pessoal: Banco do Brasil, Bradesco, XP Investimentos e Banco Inter.
 
 ### FinancialAccount
 
@@ -46,10 +46,10 @@ Sessão renovável. O valor do token é armazenado apenas como hash.
 
 A Fase 2 persiste ImportBatch, ImportedDocument, ImportRecord e Transaction.
 
+A Fase 3 persiste Category, CategorizationRule, Merchant e TransactionReconciliation.
+
 Ainda ficam para fases seguintes:
 
-- TransactionReconciliation
-- Merchant, Category, CategorizationRule
 - CreditCardInvoice, InstallmentPlan, Installment
 - Budget, BudgetCategory
 - InvestmentAsset, InvestmentPosition, InvestmentTransaction
