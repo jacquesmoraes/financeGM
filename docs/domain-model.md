@@ -77,3 +77,6 @@ Ainda ficam para fases seguintes:
 - Duplicidade suspeita nunca exclui lançamento automaticamente.
 - Categorias pertencem ao workspace.
 - Importação confirmada pode ser revertida com histórico de auditoria.
+- A reversão é lógica: o lançamento permanece no banco com `IsReversed`, fora dos totais e das listagens ativas.
+- Duplicidade por data, descrição e valor é só suspeita. Não existe restrição única nesses três campos.
+- Lançamentos ainda não classificados permanecem `Other` até a Fase 3.

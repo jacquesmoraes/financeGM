@@ -40,51 +40,57 @@ public sealed class SetupService
     {
         await ValidationHelper.ValidateAsync(_validator, request, cancellationToken);
 
-        if (await _users.AnyUsersAsync(cancellationToken))
+        UserInfo? created = null;
+        await _db.ExecuteInTransactionAsync(async ct =>
         {
-            throw new ConflictException("O sistema já foi inicializado.");
-        }
+            if (await _users.AnyUsersAsync(ct))
+            {
+                throw new ConflictException("O sistema já foi inicializado.");
+            }
 
-        var now = DateTimeOffset.UtcNow;
-        var user = await _users.CreateAsync(request.Email, request.Password, request.DisplayName, cancellationToken);
-        var workspace = FinancialWorkspace.CreatePersonal(request.WorkspaceName, now);
+            var now = DateTimeOffset.UtcNow;
+            var user = await _users.CreateAsync(request.Email, request.Password, request.DisplayName, ct);
+            created = user;
+            var workspace = FinancialWorkspace.CreatePersonal(request.WorkspaceName, now);
 
-        _db.Workspaces.Add(workspace);
-        _db.WorkspaceMembers.Add(new WorkspaceMember
-        {
-            Id = Guid.NewGuid(),
-            WorkspaceId = workspace.Id,
-            UserId = user.Id,
-            Role = WorkspaceRole.Owner,
-            JoinedAt = now
-        });
-
-        foreach (var institution in PersonalInstitutionCatalog.DefaultInstitutions)
-        {
-            _db.Institutions.Add(new FinancialInstitution
+            _db.Workspaces.Add(workspace);
+            _db.WorkspaceMembers.Add(new WorkspaceMember
             {
                 Id = Guid.NewGuid(),
                 WorkspaceId = workspace.Id,
-                Name = institution.Name,
-                Code = institution.Code,
-                IsActive = true,
-                CreatedAt = now,
-                UpdatedAt = now
+                UserId = user.Id,
+                Role = WorkspaceRole.Owner,
+                JoinedAt = now
             });
-        }
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            Id = Guid.NewGuid(),
-            WorkspaceId = workspace.Id,
-            UserId = user.Id,
-            Action = "workspace.bootstrap",
-            EntityType = nameof(FinancialWorkspace),
-            EntityId = workspace.Id,
-            OccurredAt = now
-        });
+            foreach (var institution in PersonalInstitutionCatalog.DefaultInstitutions)
+            {
+                _db.Institutions.Add(new FinancialInstitution
+                {
+                    Id = Guid.NewGuid(),
+                    WorkspaceId = workspace.Id,
+                    Name = institution.Name,
+                    Code = institution.Code,
+                    IsActive = true,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                });
+            }
 
-        await _db.SaveChangesAsync(cancellationToken);
-        return await _authService.IssueSessionAsync(user, cancellationToken);
+            _db.AuditLogs.Add(new AuditLog
+            {
+                Id = Guid.NewGuid(),
+                WorkspaceId = workspace.Id,
+                UserId = user.Id,
+                Action = "workspace.bootstrap",
+                EntityType = nameof(FinancialWorkspace),
+                EntityId = workspace.Id,
+                OccurredAt = now
+            });
+
+            await _db.SaveChangesAsync(ct);
+        }, cancellationToken);
+
+        return await _authService.IssueSessionAsync(created!, cancellationToken);
     }
 }

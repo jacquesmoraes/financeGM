@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@ang
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
 import {
   AccountDto,
@@ -31,6 +32,7 @@ export class ImportPreviewPage implements OnInit {
   readonly cards = signal<CreditCardDto[]>([]);
   readonly institutions = signal<InstitutionDto[]>([]);
   readonly error = signal<string | null>(null);
+  readonly busy = signal(false);
 
   readonly targetForm = this.fb.nonNullable.group({
     documentId: ['', Validators.required],
@@ -44,6 +46,9 @@ export class ImportPreviewPage implements OnInit {
     dateColumn: ['', Validators.required],
     descriptionColumn: ['', Validators.required],
     amountColumn: [''],
+    debitColumn: [''],
+    creditColumn: [''],
+    externalIdColumn: [''],
   });
 
   async ngOnInit(): Promise<void> {
@@ -83,6 +88,7 @@ export class ImportPreviewPage implements OnInit {
     }
 
     const value = this.targetForm.getRawValue();
+    this.busy.set(true);
     try {
       this.preview.set(
         await firstValueFrom(
@@ -95,8 +101,10 @@ export class ImportPreviewPage implements OnInit {
         ),
       );
       this.error.set(null);
-    } catch {
-      this.error.set('Não foi possível associar a conta ou o cartão.');
+    } catch (err) {
+      this.error.set(this.readError(err, 'Não foi possível associar a conta ou o cartão.'));
+    } finally {
+      this.busy.set(false);
     }
   }
 
@@ -108,6 +116,12 @@ export class ImportPreviewPage implements OnInit {
     }
 
     const value = this.mappingForm.getRawValue();
+    if (!value.amountColumn && !value.debitColumn && !value.creditColumn) {
+      this.error.set('Informe a coluna de valor ou as colunas de débito e crédito.');
+      return;
+    }
+
+    this.busy.set(true);
     try {
       this.preview.set(
         await firstValueFrom(
@@ -115,15 +129,17 @@ export class ImportPreviewPage implements OnInit {
             dateColumn: value.dateColumn,
             descriptionColumn: value.descriptionColumn,
             amountColumn: value.amountColumn || null,
-            debitColumn: null,
-            creditColumn: null,
-            externalIdColumn: null,
+            debitColumn: value.debitColumn || null,
+            creditColumn: value.creditColumn || null,
+            externalIdColumn: value.externalIdColumn || null,
           }),
         ),
       );
       this.error.set(null);
-    } catch {
-      this.error.set('Não foi possível aplicar o mapeamento do CSV.');
+    } catch (err) {
+      this.error.set(this.readError(err, 'Não foi possível aplicar o mapeamento do CSV.'));
+    } finally {
+      this.busy.set(false);
     }
   }
 
@@ -140,7 +156,10 @@ export class ImportPreviewPage implements OnInit {
       documentId: document.id,
       dateColumn: this.findHeader(document.csvHeaders, ['data', 'date', 'dtposted']) ?? document.csvHeaders[0] ?? '',
       descriptionColumn: this.findHeader(document.csvHeaders, ['historico', 'descricao', 'description', 'memo', 'lancamento']) ?? document.csvHeaders[1] ?? '',
-      amountColumn: this.findHeader(document.csvHeaders, ['valor', 'amount', 'trnamt']) ?? document.csvHeaders[2] ?? '',
+      amountColumn: this.findHeader(document.csvHeaders, ['valor', 'amount', 'trnamt']) ?? '',
+      debitColumn: this.findHeader(document.csvHeaders, ['debito', 'debit', 'saida']) ?? '',
+      creditColumn: this.findHeader(document.csvHeaders, ['credito', 'credit', 'entrada']) ?? '',
+      externalIdColumn: this.findHeader(document.csvHeaders, ['fitid', 'documento', 'identificador', 'id']) ?? '',
     });
   }
 
@@ -162,39 +181,70 @@ export class ImportPreviewPage implements OnInit {
       return;
     }
 
-    this.preview.set(await firstValueFrom(this.api.updateImportRecord(preview.id, recordId, includeOnConfirm)));
+    this.busy.set(true);
+    try {
+      this.preview.set(await firstValueFrom(this.api.updateImportRecord(preview.id, recordId, includeOnConfirm)));
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(this.readError(err, 'Não foi possível atualizar o lançamento.'));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   async confirm(): Promise<void> {
     const preview = this.preview();
-    if (!preview) {
+    if (!preview || preview.status !== 'Preview' || this.busy()) {
       return;
     }
 
+    this.busy.set(true);
     try {
       this.preview.set(await firstValueFrom(this.api.confirmImport(preview.id)));
       this.error.set(null);
-    } catch {
-      this.error.set('A confirmação foi bloqueada. Resolva destino, mapeamento, OCR ou PDFs sem parser institucional.');
+    } catch (err) {
+      this.error.set(this.readError(err, 'A confirmação foi bloqueada. Resolva destino, mapeamento, OCR ou PDFs sem parser institucional.'));
+    } finally {
+      this.busy.set(false);
     }
   }
 
   async cancel(): Promise<void> {
     const preview = this.preview();
-    if (!preview) {
+    if (!preview || preview.status !== 'Preview' || this.busy()) {
       return;
     }
 
-    this.preview.set(await firstValueFrom(this.api.cancelImport(preview.id)));
+    this.busy.set(true);
+    try {
+      this.preview.set(await firstValueFrom(this.api.cancelImport(preview.id)));
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(this.readError(err, 'Não foi possível cancelar a prévia.'));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   async reverse(): Promise<void> {
     const preview = this.preview();
-    if (!preview) {
+    if (!preview || preview.status !== 'Confirmed' || this.busy()) {
       return;
     }
 
-    this.preview.set(await firstValueFrom(this.api.reverseImport(preview.id)));
+    this.busy.set(true);
+    try {
+      this.preview.set(await firstValueFrom(this.api.reverseImport(preview.id)));
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(this.readError(err, 'Não foi possível reverter a importação.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private readError(err: unknown, fallback: string): string {
+    return readApiError(err, fallback);
   }
 
   documentTypeLabel(type: FinancialDocumentType): string {

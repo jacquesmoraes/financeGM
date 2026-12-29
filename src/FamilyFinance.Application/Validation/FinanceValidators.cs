@@ -39,6 +39,7 @@ public sealed class UpsertCreditCardRequestValidator : AbstractValidator<UpsertC
         RuleFor(x => x.Name).NotEmpty().MaximumLength(120);
         RuleFor(x => x.LastFourDigits)
             .Matches(@"^\d{4}$")
+            .WithMessage("O final do cartão deve ter exatamente 4 dígitos.")
             .When(x => !string.IsNullOrWhiteSpace(x.LastFourDigits));
         RuleFor(x => x.CreditLimit).GreaterThan(0).When(x => x.CreditLimit.HasValue);
         RuleFor(x => x.ClosingDay).InclusiveBetween(1, 28).When(x => x.ClosingDay.HasValue);

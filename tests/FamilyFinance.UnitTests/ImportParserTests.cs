@@ -22,6 +22,21 @@ public sealed class ImportParserTests
     }
 
     [Fact]
+    public void Classifier_keeps_untyped_movements_pending_review()
+    {
+        var outflow = TransactionClassifier.Classify(-10.50m);
+        var other = TransactionClassifier.Classify(-10.50m, "OTHER");
+        var payment = TransactionClassifier.Classify(-200m, "PAYMENT");
+        var transfer = TransactionClassifier.Classify(-50m, "XFER");
+
+        Assert.Equal(TransactionKind.Other, outflow.Kind);
+        Assert.Equal(TransactionKind.Other, other.Kind);
+        Assert.Equal(TransactionKind.InvoicePayment, payment.Kind);
+        Assert.Equal(TransactionKind.Transfer, transfer.Kind);
+        Assert.Equal(CashDirection.Outflow, outflow.Direction);
+    }
+
+    [Fact]
     public void Brazilian_date_parser_reads_day_month_year()
     {
         Assert.True(BrazilianDateParser.TryParse("15/01/2026", out var date));
@@ -54,6 +69,29 @@ public sealed class ImportParserTests
         Assert.Equal(2, result.Transactions.Count);
         Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
         Assert.Equal("Padaria", result.Transactions[0].Description);
+        Assert.Equal(TransactionKind.Other, result.Transactions[0].Kind);
+    }
+
+    [Fact]
+    public async Task Generic_csv_parser_keeps_invalid_lines_for_preview()
+    {
+        const string csv = """
+            data;descricao;valor
+            15/01/2026;Padaria;-10,50
+            xx/01/2026;Linha quebrada;abc
+            """;
+
+        var parser = new GenericCsvParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", DocumentFormat.Csv, null),
+            CancellationToken.None);
+
+        Assert.Single(result.Transactions);
+        Assert.NotNull(result.RejectedLines);
+        Assert.Single(result.RejectedLines!);
+        Assert.Equal(3, result.RejectedLines![0].LineNumber);
+        Assert.Contains("Linha quebrada", result.RejectedLines[0].Content);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { readApiError } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { FinanceApiService } from '../../core/finance-api.service';
 import {
@@ -32,6 +33,7 @@ export class SettingsPage implements OnInit {
   readonly cards = signal<CreditCardDto[]>([]);
   readonly inviteLink = signal<string | null>(null);
   readonly error = signal<string | null>(null);
+  readonly saving = signal(false);
 
   readonly inviteForm = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
@@ -95,14 +97,21 @@ export class SettingsPage implements OnInit {
       return;
     }
 
+    if (this.saving()) {
+      return;
+    }
+
+    this.saving.set(true);
     this.error.set(null);
     try {
       const invitation = await firstValueFrom(this.api.createInvitation(this.inviteForm.controls.email.value));
       this.inviteLink.set(`${window.location.origin}/convite?token=${encodeURIComponent(invitation.inviteToken ?? '')}`);
       this.inviteForm.reset({ email: '' });
       await this.reload();
-    } catch {
-      this.error.set('Não foi possível criar o convite.');
+    } catch (err) {
+      this.error.set(readApiError(err, 'Não foi possível criar o convite.'));
+    } finally {
+      this.saving.set(false);
     }
   }
 
@@ -113,9 +122,10 @@ export class SettingsPage implements OnInit {
     }
 
     const value = this.institutionForm.getRawValue();
-    await firstValueFrom(this.api.saveInstitution({ name: value.name, code: value.code || null, isActive: true }));
-    this.institutionForm.reset({ name: '', code: '' });
-    await this.reload();
+    await this.runSave(async () => {
+      await firstValueFrom(this.api.saveInstitution({ name: value.name, code: value.code || null, isActive: true }));
+      this.institutionForm.reset({ name: '', code: '' });
+    }, 'Não foi possível salvar a instituição.');
   }
 
   async saveAccount(): Promise<void> {
@@ -125,18 +135,19 @@ export class SettingsPage implements OnInit {
     }
 
     const value = this.accountForm.getRawValue();
-    await firstValueFrom(
-      this.api.saveAccount({
-        institutionId: value.institutionId,
-        name: value.name,
-        kind: value.kind,
-        ownership: value.ownership,
-        ownerUserId: value.ownership === 'Individual' ? value.ownerUserId : null,
-        isActive: true,
-      }),
-    );
-    this.accountForm.patchValue({ name: '' });
-    await this.reload();
+    await this.runSave(async () => {
+      await firstValueFrom(
+        this.api.saveAccount({
+          institutionId: value.institutionId,
+          name: value.name,
+          kind: value.kind,
+          ownership: value.ownership,
+          ownerUserId: value.ownership === 'Individual' ? value.ownerUserId : null,
+          isActive: true,
+        }),
+      );
+      this.accountForm.patchValue({ name: '' });
+    }, 'Não foi possível salvar a conta.');
   }
 
   async saveCard(): Promise<void> {
@@ -146,20 +157,38 @@ export class SettingsPage implements OnInit {
     }
 
     const value = this.cardForm.getRawValue();
-    await firstValueFrom(
-      this.api.saveCreditCard({
-        institutionId: value.institutionId,
-        holderUserId: value.holderUserId,
-        name: value.name,
-        lastFourDigits: value.lastFourDigits || null,
-        creditLimit: value.creditLimit ? Number(value.creditLimit) : null,
-        closingDay: value.closingDay ? Number(value.closingDay) : null,
-        dueDay: value.dueDay ? Number(value.dueDay) : null,
-        isActive: true,
-      }),
-    );
-    this.cardForm.patchValue({ name: '', lastFourDigits: '', creditLimit: '' });
-    await this.reload();
+    await this.runSave(async () => {
+      await firstValueFrom(
+        this.api.saveCreditCard({
+          institutionId: value.institutionId,
+          holderUserId: value.holderUserId,
+          name: value.name,
+          lastFourDigits: value.lastFourDigits || null,
+          creditLimit: value.creditLimit ? Number(value.creditLimit) : null,
+          closingDay: value.closingDay ? Number(value.closingDay) : null,
+          dueDay: value.dueDay ? Number(value.dueDay) : null,
+          isActive: true,
+        }),
+      );
+      this.cardForm.patchValue({ name: '', lastFourDigits: '', creditLimit: '' });
+    }, 'Não foi possível salvar o cartão.');
+  }
+
+  private async runSave(action: () => Promise<void>, fallback: string): Promise<void> {
+    if (this.saving()) {
+      return;
+    }
+
+    this.saving.set(true);
+    this.error.set(null);
+    try {
+      await action();
+      await this.reload();
+    } catch (err) {
+      this.error.set(readApiError(err, fallback));
+    } finally {
+      this.saving.set(false);
+    }
   }
 
   kindLabel(kind: AccountKind): string {

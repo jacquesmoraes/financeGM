@@ -19,7 +19,7 @@ public static class TransactionClassifier
             "FEE" or "SRVCHG" => TransactionKind.Fee,
             "CREDIT" or "DEP" or "DIRECTDEP" => TransactionKind.Income,
             "DEBIT" or "ATM" or "POS" or "CHECK" => TransactionKind.Expense,
-            _ => direction == CashDirection.Inflow ? TransactionKind.Income : TransactionKind.Expense
+            _ => TransactionKind.Other
         };
 
         if (kind is TransactionKind.Income)

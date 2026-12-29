@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { readApiError } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 
 @Component({
@@ -37,8 +38,8 @@ export class InvitePage {
       const { token, displayName, password } = this.form.getRawValue();
       await this.auth.acceptInvitation(token, displayName, password);
       await this.router.navigateByUrl('/');
-    } catch {
-      this.error.set('Não foi possível aceitar o convite.');
+    } catch (err) {
+      this.error.set(readApiError(err, 'Não foi possível aceitar o convite.'));
     } finally {
       this.submitting.set(false);
     }

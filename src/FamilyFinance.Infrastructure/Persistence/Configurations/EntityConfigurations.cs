@@ -39,7 +39,7 @@ public sealed class WorkspaceInvitationConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.TokenHash).HasMaxLength(128).IsRequired();
         builder.HasIndex(x => x.TokenHash).IsUnique();
         builder.Property(x => x.Role).HasConversion<string>().HasMaxLength(32);
-        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsConcurrencyToken();
         builder.HasOne(x => x.Workspace).WithMany().HasForeignKey(x => x.WorkspaceId);
     }
 }

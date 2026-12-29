@@ -30,7 +30,7 @@
           <label>Convidar por e-mail
             <input formControlName="email" type="email">
           </label>
-          <button class="btn btn-primary" type="submit">Gerar convite</button>
+          <button class="btn btn-primary" type="submit" [disabled]="saving()">Gerar convite</button>
         </form>
       }
 
@@ -57,7 +57,7 @@
         <label>Código
           <input formControlName="code">
         </label>
-        <button class="btn btn-primary" type="submit">Adicionar instituição</button>
+          <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar instituição</button>
       </form>
     </article>
   </div>
@@ -112,7 +112,7 @@
             </select>
           </label>
         }
-        <button class="btn btn-primary" type="submit">Adicionar conta</button>
+        <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar conta</button>
       </form>
     </article>
 
@@ -164,7 +164,7 @@
             <input formControlName="dueDay" type="number" min="1" max="28">
           </label>
         </div>
-        <button class="btn btn-primary" type="submit">Adicionar cartão</button>
+        <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar cartão</button>
       </form>
     </article>
   </div>

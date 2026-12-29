@@ -14,6 +14,11 @@ public sealed record ParsedTransaction(
     int? InstallmentTotal,
     int? SourcePage);
 
+public sealed record RejectedParseLine(
+    int LineNumber,
+    string Content,
+    string Reason);
+
 public sealed record ParseResult(
     FinancialDocumentType DocumentType,
     string? InstitutionCode,
@@ -23,7 +28,8 @@ public sealed record ParseResult(
     bool RequiresOcr,
     bool RequiresCsvMapping,
     IReadOnlyList<string>? CsvHeaders,
-    string? ExtractedTextPreview);
+    string? ExtractedTextPreview,
+    IReadOnlyList<RejectedParseLine>? RejectedLines = null);
 
 public sealed record DocumentDetection(
     DocumentFormat Format,

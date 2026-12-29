@@ -16,10 +16,17 @@
       <article class="card"><p class="muted">Encontrados</p><h2>{{ batch.summary.found }}</h2></article>
       <article class="card"><p class="muted">Novos</p><h2>{{ batch.summary.newRecords }}</h2></article>
       <article class="card"><p class="muted">Duplicidades</p><h2>{{ batch.summary.duplicates }}</h2></article>
-      <article class="card"><p class="muted">Receitas</p><h2>{{ batch.summary.incomeTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
-      <article class="card"><p class="muted">Despesas</p><h2>{{ batch.summary.expenseTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
+      <article class="card"><p class="muted">Receitas classificadas</p><h2>{{ batch.summary.incomeTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
+      <article class="card"><p class="muted">Despesas classificadas</p><h2>{{ batch.summary.expenseTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
+      <article class="card"><p class="muted">Pendentes de classificação</p><h2>{{ batch.summary.pendingTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
+      <article class="card"><p class="muted">Transferências e faturas</p><h2>{{ batch.summary.transferTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
       <article class="card"><p class="muted">Inconsistências</p><h2>{{ batch.summary.inconsistencies }}</h2></article>
+      <article class="card"><p class="muted">Destino pendente</p><h2>{{ batch.summary.pendingDestinations }}</h2></article>
     </div>
+
+    @if (batch.summary.pendingDestinations > 0) {
+      <p class="muted">Selecione a conta ou o cartão de destino. Isso não é uma inconsistência dos lançamentos.</p>
+    }
 
     @for (document of batch.documents; track document.id) {
       <article class="card stack">
@@ -72,7 +79,7 @@
                 <option value="InvestmentPosition">Posição de investimentos</option>
               </select>
             </label>
-            <button class="btn btn-primary" type="submit" (click)="prepareTarget(document)">Associar destino</button>
+            <button class="btn btn-primary" type="submit" [disabled]="busy()">Associar destino</button>
           </form>
         }
 
@@ -102,7 +109,31 @@
                 }
               </select>
             </label>
-            <button class="btn btn-primary" type="submit" (click)="prepareMapping(document)">Aplicar mapeamento</button>
+            <label>Coluna de débito
+              <select formControlName="debitColumn">
+                <option value="">Não usar</option>
+                @for (header of document.csvHeaders; track header) {
+                  <option [value]="header">{{ header }}</option>
+                }
+              </select>
+            </label>
+            <label>Coluna de crédito
+              <select formControlName="creditColumn">
+                <option value="">Não usar</option>
+                @for (header of document.csvHeaders; track header) {
+                  <option [value]="header">{{ header }}</option>
+                }
+              </select>
+            </label>
+            <label>Identificador externo
+              <select formControlName="externalIdColumn">
+                <option value="">Não usar</option>
+                @for (header of document.csvHeaders; track header) {
+                  <option [value]="header">{{ header }}</option>
+                }
+              </select>
+            </label>
+            <button class="btn btn-primary" type="submit" [disabled]="busy()">Aplicar mapeamento</button>
           </form>
         }
 
@@ -125,7 +156,7 @@
                       <input
                         type="checkbox"
                         [checked]="record.includeOnConfirm"
-                        [disabled]="batch.status !== 'Preview' || record.status === 'Invalid'"
+                        [disabled]="busy() || batch.status !== 'Preview' || record.status === 'Invalid'"
                         (change)="toggle(record.id, !record.includeOnConfirm)">
                     </td>
                     <td>{{ record.transactionDate | date:'dd/MM/yyyy' }}</td>
@@ -148,12 +179,12 @@
 
     <div class="actions">
       @if (batch.status === 'Preview') {
-        <button class="btn btn-primary" type="button" (click)="confirm()">Confirmar importação</button>
-        <button class="btn btn-ghost" type="button" (click)="cancel()">Cancelar prévia</button>
+        <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="confirm()">Confirmar importação</button>
+        <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="cancel()">Cancelar prévia</button>
       }
       @if (batch.status === 'Confirmed') {
         <a class="btn btn-primary" routerLink="/movimentacoes">Ver movimentações</a>
-        <button class="btn btn-ghost" type="button" (click)="reverse()">Reverter importação</button>
+        <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="reverse()">Reverter importação</button>
       }
     </div>
   }

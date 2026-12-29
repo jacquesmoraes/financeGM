@@ -37,7 +37,12 @@ O usuário pode cancelar a prévia. Uma importação confirmada pode ser reverti
 
 - Nenhum lançamento vira transação definitiva antes da confirmação.
 - Inconsistência relevante impede persistência silenciosa do item.
-- Mesma data, descrição e valor geram suspeita, nunca exclusão automática.
+- Mesma data, descrição e valor geram suspeita, nunca exclusão automática nem restrição única.
+- Duplicidade suspeita nasce desmarcada. O usuário inclui o item só se o lançamento for legítimo.
+- Documento com o mesmo hash fica bloqueado enquanto houver prévia ou importação confirmada. Cancelamento e reversão liberam o reenvio.
+- Linhas inválidas do CSV aparecem na prévia com número da linha, conteúdo e motivo.
+- Extrato exige conta; fatura exige cartão.
+- Totais de receita e despesa consideram apenas lançamentos já classificados. Transferências, pagamentos de fatura e itens `Other` ficam separados.
 - PDF composto apenas por imagens deve informar a necessidade de OCR.
 - Parsers de instituições só serão escritos após amostras anonimizadas.
 - Layouts bancários não serão inventados.

@@ -31,7 +31,10 @@ public sealed record ImportPreviewSummaryDto(
     decimal IncomeTotal,
     decimal ExpenseTotal,
     decimal TransferTotal,
-    int Inconsistencies);
+    int Inconsistencies,
+    int PendingDestinations,
+    decimal PendingTotal,
+    decimal InvoicePaymentTotal);
 
 public sealed record ImportedDocumentDto(
     Guid Id,

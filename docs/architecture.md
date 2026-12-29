@@ -33,8 +33,10 @@ Todo dado financeiro pertence a um `FinancialWorkspace`. A primeira entrega usa 
 O isolamento combina:
 
 1. Autorização: o usuário só acessa workspaces dos quais é membro.
-2. Filtro global do Entity Framework Core por `WorkspaceId`.
+2. Filtro global do Entity Framework Core por `WorkspaceId`. Sem workspace válido, o filtro não devolve registros financeiros.
 3. Checagem explícita nos casos de uso.
+
+Bootstrap, login, refresh e aceite de convite usam `IgnoreQueryFilters` apenas nos fluxos que precisam localizar usuário, membership ou token antes de existir um workspace na requisição.
 
 O motor de importação, parsers, normalização, categorização e conciliação é compartilhado. Os dados permanecem isolados por workspace.
 
@@ -45,6 +47,8 @@ O motor de importação, parsers, normalização, categorização e conciliaçã
 - Refresh token em cookie `httpOnly`.
 - Cadastro público fechado após o bootstrap.
 - O primeiro usuário cria o workspace pessoal. O segundo entra por convite.
+- Tentativas repetidas de login usam o lockout do ASP.NET Core Identity: 5 falhas bloqueiam o acesso por 15 minutos.
+- Convite para e-mail já cadastrado exige a senha atual desse usuário.
 
 ## Frontend
 

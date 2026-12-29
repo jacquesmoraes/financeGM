@@ -109,6 +109,9 @@ export interface ImportPreviewSummaryDto {
   expenseTotal: number;
   transferTotal: number;
   inconsistencies: number;
+  pendingDestinations: number;
+  pendingTotal: number;
+  invoicePaymentTotal: number;
 }
 
 export interface CsvColumnMappingDto {

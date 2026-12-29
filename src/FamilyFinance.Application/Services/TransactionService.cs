@@ -23,7 +23,7 @@ public sealed class TransactionService
             throw new ForbiddenException("Workspace não selecionado.");
         }
 
-        var query = _db.Transactions.AsQueryable();
+        var query = _db.Transactions.Where(x => !x.IsReversed);
         if (filter.From is DateOnly from)
         {
             query = query.Where(x => x.TransactionDate >= from);

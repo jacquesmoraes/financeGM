@@ -59,6 +59,7 @@ public sealed class GenericCsvParser : IDocumentParser
 
         var records = new List<ParsedTransaction>();
         var warnings = new List<string>();
+        var rejected = new List<RejectedParseLine>();
         var line = 1;
         while (await csv.ReadAsync())
         {
@@ -66,21 +67,23 @@ public sealed class GenericCsvParser : IDocumentParser
             line++;
             var dateRaw = csv.GetField(mapping.DateColumn);
             var description = csv.GetField(mapping.DescriptionColumn) ?? string.Empty;
+            var amountRaw = mapping.AmountColumn is null ? null : csv.GetField(mapping.AmountColumn);
+            var content = string.Join(" | ", new[] { dateRaw, description, amountRaw }.Where(x => !string.IsNullOrWhiteSpace(x)));
             if (!BrazilianDateParser.TryParse(dateRaw, out var date))
             {
-                warnings.Add($"Linha {line}: data inválida.");
+                rejected.Add(new RejectedParseLine(line, content, "Data inválida."));
                 continue;
             }
 
             if (!TryReadAmount(csv, mapping, out var signedAmount))
             {
-                warnings.Add($"Linha {line}: valor inválido.");
+                rejected.Add(new RejectedParseLine(line, content, "Valor inválido."));
                 continue;
             }
 
             if (string.IsNullOrWhiteSpace(description))
             {
-                warnings.Add($"Linha {line}: descrição vazia.");
+                rejected.Add(new RejectedParseLine(line, content, "Descrição vazia."));
                 continue;
             }
 
@@ -89,7 +92,6 @@ public sealed class GenericCsvParser : IDocumentParser
                 continue;
             }
 
-            var classified = TransactionClassifier.Classify(signedAmount);
             records.Add(new ParsedTransaction(
                 mapping.ExternalIdColumn is null ? null : csv.GetField(mapping.ExternalIdColumn),
                 date,
@@ -97,7 +99,7 @@ public sealed class GenericCsvParser : IDocumentParser
                 description.Trim(),
                 signedAmount,
                 "BRL",
-                classified.Kind,
+                TransactionKind.Other,
                 null,
                 null,
                 null));
@@ -112,7 +114,8 @@ public sealed class GenericCsvParser : IDocumentParser
             false,
             false,
             headers,
-            null);
+            null,
+            rejected);
     }
 
     private static ParseResult Empty(IReadOnlyList<string> warnings, IReadOnlyList<string> headers, bool needsMapping)

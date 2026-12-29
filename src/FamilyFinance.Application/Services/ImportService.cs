@@ -89,9 +89,19 @@ public sealed class ImportService
         _db.ImportBatches.Add(batch);
         await _db.SaveChangesAsync(cancellationToken);
 
-        foreach (var file in files)
+        try
         {
-            await AddDocumentAsync(batch, file, accountId, creditCardId, institutionId, documentType, cancellationToken);
+            foreach (var file in files)
+            {
+                await AddDocumentAsync(batch, file, accountId, creditCardId, institutionId, documentType, cancellationToken);
+            }
+        }
+        catch
+        {
+            batch.Status = ImportBatchStatus.Cancelled;
+            batch.UpdatedAt = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+            throw;
         }
 
         await _audit.WriteAsync("import.preview", nameof(ImportBatch), batch.Id, cancellationToken);
@@ -114,6 +124,8 @@ public sealed class ImportService
                 ["accountId"] = ["Selecione a conta ou o cartão de destino."]
             });
         }
+
+        EnsureCompatibleTarget(request.DocumentType, request.AccountId, request.CreditCardId, document.OriginalFileName);
 
         document.InstitutionId = request.InstitutionId;
         document.AccountId = request.AccountId;
@@ -179,6 +191,8 @@ public sealed class ImportService
             {
                 throw new ConflictException($"Selecione a conta ou o cartão de {document.OriginalFileName}.");
             }
+
+            EnsureCompatibleTarget(document.DocumentType, document.AccountId, document.CreditCardId, document.OriginalFileName);
 
             if (document.RequiresCsvMapping)
             {
@@ -250,7 +264,15 @@ public sealed class ImportService
         batch.Status = ImportBatchStatus.Confirmed;
         batch.ConfirmedAt = now;
         batch.UpdatedAt = now;
-        await _db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("Esta importação já foi confirmada ou alterada por outra operação.");
+        }
+
         await _audit.WriteAsync("import.confirmed", nameof(ImportBatch), batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }
@@ -274,11 +296,18 @@ public sealed class ImportService
             throw new ConflictException("Somente importações confirmadas podem ser revertidas.");
         }
 
-        var transactions = await _db.Transactions.Where(x => x.ImportBatchId == batch.Id).ToListAsync(cancellationToken);
-        _db.Transactions.RemoveRange(transactions);
+        var now = DateTimeOffset.UtcNow;
+        var transactions = await _db.Transactions.Where(x => x.ImportBatchId == batch.Id && !x.IsReversed).ToListAsync(cancellationToken);
+        foreach (var transaction in transactions)
+        {
+            transaction.IsReversed = true;
+            transaction.ReversedAt = now;
+            transaction.UpdatedAt = now;
+        }
+
         batch.Status = ImportBatchStatus.Reversed;
-        batch.ReversedAt = DateTimeOffset.UtcNow;
-        batch.UpdatedAt = DateTimeOffset.UtcNow;
+        batch.ReversedAt = now;
+        batch.UpdatedAt = now;
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("import.reversed", nameof(ImportBatch), batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
@@ -314,6 +343,9 @@ public sealed class ImportService
             throw new ValidationAppException(new Dictionary<string, string[]> { ["files"] = [ex.Message] });
         }
 
+        var sha256 = Convert.ToHexString(SHA256.HashData(bytes));
+        await EnsureDocumentNotRepeatedAsync(sha256, file.FileName, cancellationToken);
+
         var document = new ImportedDocument
         {
             Id = Guid.NewGuid(),
@@ -324,7 +356,7 @@ public sealed class ImportService
             CreditCardId = creditCardId,
             OriginalFileName = Path.GetFileName(file.FileName),
             ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType,
-            Sha256 = Convert.ToHexString(SHA256.HashData(bytes)),
+            Sha256 = sha256,
             SizeBytes = bytes.Length,
             Format = detection.Format,
             DocumentType = documentType ?? FinancialDocumentType.Unknown,
@@ -385,6 +417,12 @@ public sealed class ImportService
         document.DetectedCsvHeaders = result.CsvHeaders is null ? null : JsonSerializer.Serialize(result.CsvHeaders, JsonOptions);
         document.ExtractedTextPreview = result.ExtractedTextPreview;
         document.Notes = string.Join(" ", result.Warnings);
+        if (!IsCompatibleTarget(document.DocumentType, document.AccountId, document.CreditCardId))
+        {
+            document.AccountId = null;
+            document.CreditCardId = null;
+        }
+
         document.RequiresManualSelection = document.AccountId is null && document.CreditCardId is null;
 
         if (document.InstitutionId is null && result.InstitutionCode is not null)
@@ -408,6 +446,13 @@ public sealed class ImportService
             _db.ImportRecords.Add(record);
         }
 
+        foreach (var rejected in result.RejectedLines ?? [])
+        {
+            var record = CreateInvalidRecord(document, rejected);
+            document.Records.Add(record);
+            _db.ImportRecords.Add(record);
+        }
+
         if (result.Transactions.Count == 0 && result.Warnings.Count > 0 && document.Format != DocumentFormat.Pdf)
         {
             document.Notes = string.Join(" ", result.Warnings);
@@ -417,6 +462,7 @@ public sealed class ImportService
     private ImportRecord CreateRecord(ImportedDocument document, ParsedTransaction parsed)
     {
         var classified = TransactionClassifier.Classify(parsed.SignedAmount);
+        var kind = parsed.Kind == TransactionKind.Other ? classified.Kind : parsed.Kind;
         var normalized = DescriptionNormalizer.Normalize(parsed.Description);
         var competence = CompetenceMonth.From(parsed.Date).ToString();
         return new ImportRecord
@@ -434,7 +480,7 @@ public sealed class ImportService
             NormalizedDescription = normalized,
             Amount = classified.AbsoluteAmount,
             Currency = parsed.Currency,
-            Kind = parsed.Kind == TransactionKind.Other ? classified.Kind : parsed.Kind,
+            Kind = kind,
             Direction = classified.Direction,
             InstallmentNumber = parsed.InstallmentNumber,
             InstallmentTotal = parsed.InstallmentTotal,
@@ -457,7 +503,7 @@ public sealed class ImportService
         var records = await _db.ImportRecords.Where(x => x.ImportedDocument.ImportBatchId == batch.Id).ToListAsync(cancellationToken);
         var fingerprints = records.Select(x => x.Fingerprint).Where(x => x.Length > 0).Distinct().ToList();
         var existing = await _db.Transactions
-            .Where(x => fingerprints.Contains(x.Fingerprint))
+            .Where(x => !x.IsReversed && fingerprints.Contains(x.Fingerprint))
             .Select(x => x.Fingerprint)
             .ToListAsync(cancellationToken);
 
@@ -471,7 +517,8 @@ public sealed class ImportService
             if (duplicate)
             {
                 record.Status = ImportRecordStatus.DuplicateSuspect;
-                record.Inconsistency = "Possível duplicidade. O lançamento não será excluído automaticamente.";
+                record.IncludeOnConfirm = false;
+                record.Inconsistency = "Possível duplicidade. Marque incluir somente se o lançamento for legítimo.";
             }
             else
             {
@@ -488,12 +535,20 @@ public sealed class ImportService
             return false;
         }
 
-        return await _db.Transactions.AnyAsync(x =>
-            x.TransactionDate == record.TransactionDate
+        var query = _db.Transactions.Where(x =>
+            !x.IsReversed
+            && x.TransactionDate == record.TransactionDate
             && x.Amount == record.Amount
             && x.NormalizedDescription == record.NormalizedDescription
             && x.AccountId == record.AccountId
-            && x.CreditCardId == record.CreditCardId, cancellationToken);
+            && x.CreditCardId == record.CreditCardId);
+
+        if (!string.IsNullOrWhiteSpace(record.ExternalId))
+        {
+            query = query.Where(x => x.ExternalId == record.ExternalId || x.ExternalId == null);
+        }
+
+        return await query.AnyAsync(cancellationToken);
     }
 
     private async Task ApplyTargetToRecordsAsync(ImportedDocument document, CancellationToken cancellationToken)
@@ -543,6 +598,83 @@ public sealed class ImportService
         }
     }
 
+    private async Task EnsureDocumentNotRepeatedAsync(string sha256, string fileName, CancellationToken cancellationToken)
+    {
+        var repeated = await _db.ImportedDocuments
+            .Where(x => x.Sha256 == sha256)
+            .Join(
+                _db.ImportBatches,
+                document => document.ImportBatchId,
+                batch => batch.Id,
+                (document, batch) => batch.Status)
+            .AnyAsync(status => status == ImportBatchStatus.Preview || status == ImportBatchStatus.Confirmed, cancellationToken);
+
+        if (repeated)
+        {
+            throw new ConflictException($"{Path.GetFileName(fileName)} já foi enviado e ainda está em prévia ou confirmado. Cancele ou reverta a importação anterior para reenviar.");
+        }
+    }
+
+    private static void EnsureCompatibleTarget(
+        FinancialDocumentType documentType,
+        Guid? accountId,
+        Guid? creditCardId,
+        string fileName)
+    {
+        if (!IsCompatibleTarget(documentType, accountId, creditCardId))
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["accountId"] = [$"{fileName}: extrato exige conta e fatura exige cartão."]
+            });
+        }
+    }
+
+    private static bool IsCompatibleTarget(FinancialDocumentType documentType, Guid? accountId, Guid? creditCardId)
+    {
+        if (accountId is null && creditCardId is null)
+        {
+            return true;
+        }
+
+        return documentType switch
+        {
+            FinancialDocumentType.BankStatement or FinancialDocumentType.InvestmentMovements or FinancialDocumentType.InvestmentPosition
+                => accountId is not null && creditCardId is null,
+            FinancialDocumentType.CreditCardInvoice
+                => creditCardId is not null && accountId is null,
+            _ => true
+        };
+    }
+
+    private static ImportRecord CreateInvalidRecord(ImportedDocument document, RejectedParseLine rejected)
+    {
+        var description = string.IsNullOrWhiteSpace(rejected.Content) ? $"Linha {rejected.LineNumber}" : rejected.Content.Trim();
+        if (description.Length > 500)
+        {
+            description = description[..500];
+        }
+
+        return new ImportRecord
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = document.WorkspaceId,
+            ImportedDocumentId = document.Id,
+            AccountId = document.AccountId,
+            CreditCardId = document.CreditCardId,
+            OriginalDescription = description,
+            NormalizedDescription = DescriptionNormalizer.Normalize(description),
+            CompetenceMonth = string.Empty,
+            Currency = "BRL",
+            Kind = TransactionKind.Other,
+            Direction = CashDirection.Outflow,
+            Status = ImportRecordStatus.Invalid,
+            IncludeOnConfirm = false,
+            Inconsistency = $"Linha {rejected.LineNumber}: {rejected.Reason}",
+            Fingerprint = string.Empty
+        };
+    }
+
     private async Task<ImportBatch> LoadBatchAsync(Guid id, CancellationToken cancellationToken)
     {
         EnsureWorkspace();
@@ -590,7 +722,7 @@ public sealed class ImportService
             batch.Documents.Count,
             records.Count,
             records.Count(x => x.Status == ImportRecordStatus.DuplicateSuspect),
-            records.Count(x => x.Status is ImportRecordStatus.Invalid or ImportRecordStatus.NeedsMapping) + batch.Documents.Count(x => x.RequiresOcr || x.RequiresCsvMapping || x.RequiresManualSelection));
+            records.Count(x => x.Status is ImportRecordStatus.Invalid or ImportRecordStatus.NeedsMapping) + batch.Documents.Count(x => x.RequiresOcr || x.RequiresCsvMapping));
     }
 
     private static ImportPreviewDto ToPreview(ImportBatch batch)
@@ -599,15 +731,18 @@ public sealed class ImportService
         var included = records.Where(x => x.IncludeOnConfirm && x.Amount is not null).ToList();
         var summary = new ImportPreviewSummaryDto(
             records.Count,
-            records.Count(x => x.Status is ImportRecordStatus.Ready or ImportRecordStatus.Confirmed),
+            records.Count(x => x.Status == ImportRecordStatus.Ready),
             records.Count(x => x.Status == ImportRecordStatus.DuplicateSuspect),
-            0,
-            records.Count,
-            included.Where(x => x.Direction == CashDirection.Inflow && x.Kind != TransactionKind.Transfer).Sum(x => x.Amount ?? 0),
-            included.Where(x => x.Direction == CashDirection.Outflow && x.Kind != TransactionKind.Transfer).Sum(x => x.Amount ?? 0),
-            included.Where(x => x.Kind == TransactionKind.Transfer).Sum(x => x.Amount ?? 0),
+            records.Count(x => x.Kind is not TransactionKind.Other and not TransactionKind.Refund),
+            records.Count(x => x.Kind is TransactionKind.Other or TransactionKind.Refund),
+            included.Where(x => x.Kind == TransactionKind.Income).Sum(x => x.Amount ?? 0),
+            included.Where(x => x.Kind is TransactionKind.Expense or TransactionKind.Fee).Sum(x => x.Amount ?? 0),
+            included.Where(x => x.Kind is TransactionKind.Transfer or TransactionKind.InvoicePayment).Sum(x => x.Amount ?? 0),
             records.Count(x => x.Status is ImportRecordStatus.Invalid or ImportRecordStatus.NeedsMapping)
-                + batch.Documents.Count(x => x.RequiresOcr || x.RequiresCsvMapping || x.RequiresManualSelection));
+                + batch.Documents.Count(x => x.RequiresOcr || x.RequiresCsvMapping),
+            batch.Documents.Count(x => x.RequiresManualSelection),
+            included.Where(x => x.Kind is TransactionKind.Other or TransactionKind.Refund).Sum(x => x.Amount ?? 0),
+            included.Where(x => x.Kind == TransactionKind.InvoicePayment).Sum(x => x.Amount ?? 0));
 
         return new ImportPreviewDto(
             batch.Id,

@@ -117,8 +117,17 @@ public sealed class InvitationService
             throw new ConflictException("Este convite não está mais disponível.");
         }
 
-        var user = await _users.FindByEmailAsync(invitation.Email, cancellationToken)
-            ?? await _users.CreateAsync(invitation.Email, request.Password, request.DisplayName, cancellationToken);
+        var existing = await _users.FindByEmailAsync(invitation.Email, cancellationToken);
+        UserInfo user;
+        if (existing is null)
+        {
+            user = await _users.CreateAsync(invitation.Email, request.Password, request.DisplayName, cancellationToken);
+        }
+        else
+        {
+            user = await _users.ValidateCredentialsAsync(invitation.Email, request.Password, cancellationToken)
+                ?? throw new UnauthorizedAppException("Este e-mail já possui cadastro. Informe a senha atual para aceitar o convite.");
+        }
 
         var alreadyMember = await _db.WorkspaceMembers
             .IgnoreQueryFilters()
@@ -150,7 +159,15 @@ public sealed class InvitationService
             OccurredAt = now
         });
 
-        await _db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("Este convite já foi aceito.");
+        }
+
         return await _authService.IssueSessionAsync(user, cancellationToken);
     }
 

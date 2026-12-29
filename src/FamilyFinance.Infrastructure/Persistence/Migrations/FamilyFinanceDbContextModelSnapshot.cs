@@ -258,6 +258,7 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(32)");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("WorkspaceId")
@@ -561,6 +562,11 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Property<int?>("InstallmentTotal")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("IsReversed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -578,6 +584,9 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
 
                     b.Property<DateOnly?>("PostedDate")
                         .HasColumnType("date");
+
+                    b.Property<DateTimeOffset?>("ReversedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ReviewStatus")
                         .IsRequired()
@@ -601,6 +610,8 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.HasIndex("ImportBatchId");
 
                     b.HasIndex("WorkspaceId", "Fingerprint");
+
+                    b.HasIndex("WorkspaceId", "IsReversed");
 
                     b.HasIndex("WorkspaceId", "TransactionDate");
 
@@ -636,6 +647,7 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(32)");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");

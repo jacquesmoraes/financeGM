@@ -26,6 +26,8 @@ public class Transaction
     public Guid? ImportBatchId { get; set; }
     public ReviewStatus ReviewStatus { get; set; } = ReviewStatus.Pending;
     public string Fingerprint { get; set; } = string.Empty;
+    public bool IsReversed { get; set; }
+    public DateTimeOffset? ReversedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

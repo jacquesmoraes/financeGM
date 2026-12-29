@@ -11,6 +11,7 @@ public sealed class ImportBatchConfiguration : IEntityTypeConfiguration<ImportBa
         builder.ToTable("import_batches");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.UpdatedAt).IsConcurrencyToken();
         builder.HasIndex(x => new { x.WorkspaceId, x.CreatedAt });
         builder.HasOne(x => x.Workspace).WithMany().HasForeignKey(x => x.WorkspaceId);
         builder.HasMany(x => x.Documents).WithOne(x => x.ImportBatch).HasForeignKey(x => x.ImportBatchId);
@@ -78,6 +79,8 @@ public sealed class TransactionConfiguration : IEntityTypeConfiguration<Transact
         builder.Property(x => x.Direction).HasConversion<string>().HasMaxLength(16);
         builder.Property(x => x.ReviewStatus).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
+        builder.Property(x => x.IsReversed).HasDefaultValue(false);
+        builder.HasIndex(x => new { x.WorkspaceId, x.IsReversed });
         builder.HasIndex(x => new { x.WorkspaceId, x.TransactionDate });
         builder.HasIndex(x => new { x.WorkspaceId, x.Fingerprint });
         builder.HasIndex(x => x.ImportBatchId);

@@ -38,36 +38,51 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
         builder.ApplyConfigurationsFromAssembly(typeof(FamilyFinanceDbContext).Assembly);
 
         builder.Entity<FinancialWorkspace>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.Id == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.Id == _workspaceContext.WorkspaceId);
 
         builder.Entity<WorkspaceMember>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<WorkspaceInvitation>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<FinancialInstitution>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<FinancialAccount>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<CreditCard>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<AuditLog>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<ImportBatch>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<ImportedDocument>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<ImportRecord>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<Transaction>().HasQueryFilter(x =>
-            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+    }
+
+    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            await action(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
     }
 }

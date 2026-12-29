@@ -73,8 +73,20 @@ public sealed class UserDirectory : IUserDirectory
             return null;
         }
 
+        if (await _userManager.IsLockedOutAsync(user))
+        {
+            return null;
+        }
+
         var valid = await _userManager.CheckPasswordAsync(user, password);
-        return valid ? ToInfo(user) : null;
+        if (!valid)
+        {
+            await _userManager.AccessFailedAsync(user);
+            return null;
+        }
+
+        await _userManager.ResetAccessFailedCountAsync(user);
+        return ToInfo(user);
     }
 
     public Task<bool> AnyUsersAsync(CancellationToken cancellationToken = default) =>

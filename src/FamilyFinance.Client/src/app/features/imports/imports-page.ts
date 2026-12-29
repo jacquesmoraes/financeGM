@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@ang
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
 import { AccountDto, CreditCardDto, ImportBatchSummaryDto } from '../../core/models';
 
@@ -63,10 +64,7 @@ export class ImportsPage implements OnInit {
       );
       await this.router.navigate(['/importacoes', preview.id]);
     } catch (err) {
-      const message = err && typeof err === 'object' && 'error' in err
-        ? (err as { error?: { message?: string } }).error?.message
-        : null;
-      this.error.set(message || 'Não foi possível enviar os arquivos. Confira o formato e tente novamente.');
+      this.error.set(readApiError(err, 'Não foi possível enviar os arquivos. Confira o formato e tente novamente.'));
     } finally {
       this.uploading.set(false);
     }
