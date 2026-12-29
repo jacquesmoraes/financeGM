@@ -6,10 +6,8 @@ Este roteiro posiciona o que já existe, a etapa intermediária de correções e
 
 - Fase 1: autenticação, workspace, instituições, contas e cartões.
 - Fase 2 inicial: upload, prévia, parsers genéricos OFX/CSV e extração de PDF.
-
-## Etapa intermediária atual
-
-Correções de segurança, confiabilidade de importação e integridade financeira sobre o que já existe. Não inclui categorização completa, faturas, parcelas, dashboards nem parsers institucionais.
+- Etapa intermediária: correções de segurança, confiabilidade de importação e integridade financeira.
+- Fase 2: validação de totais e saldos em OFX/CSV, quando o arquivo trouxer esses valores. Divergência aparece na prévia e não persiste em silêncio.
 
 ## Fases seguintes
 
@@ -17,7 +15,6 @@ Correções de segurança, confiabilidade de importação e integridade financei
 
 - Parsers institucionais depois de amostras anonimizadas, começando pelos documentos pessoais previstos.
 - Contratos e testes do parser da fatura American Express do Bradesco.
-- Validação de totais e saldos dos documentos, quando o arquivo trouxer esses valores. Divergência deve aparecer na prévia e não pode persistir em silêncio.
 
 ### Fase 3
 

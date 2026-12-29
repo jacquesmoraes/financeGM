@@ -86,6 +86,7 @@ export type ImportRecordStatus = 'Ready' | 'DuplicateSuspect' | 'Invalid' | 'Nee
 export type TransactionKind = 'Income' | 'Expense' | 'Transfer' | 'InvoicePayment' | 'Investment' | 'Refund' | 'Fee' | 'Other';
 export type CashDirection = 'Inflow' | 'Outflow';
 export type ReviewStatus = 'Pending' | 'Confirmed';
+export type BalanceValidationStatus = 'NotProvided' | 'DeclaredOnly' | 'Matched' | 'Divergent';
 
 export interface ImportBatchSummaryDto {
   id: string;
@@ -159,6 +160,14 @@ export interface ImportedDocumentDto {
   extractedTextPreview: string | null;
   notes: string | null;
   sha256: string;
+  openingBalance: number | null;
+  closingBalance: number | null;
+  closingBalanceDate: string | null;
+  availableBalance: number | null;
+  movementNet: number | null;
+  expectedClosingBalance: number | null;
+  balanceDivergence: number | null;
+  balanceValidationStatus: BalanceValidationStatus;
   records: ImportRecordDto[];
 }
 

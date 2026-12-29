@@ -12,12 +12,19 @@ public sealed record ParsedTransaction(
     TransactionKind Kind,
     int? InstallmentNumber,
     int? InstallmentTotal,
-    int? SourcePage);
+    int? SourcePage,
+    string? SourceType = null);
 
 public sealed record RejectedParseLine(
     int LineNumber,
     string Content,
     string Reason);
+
+public sealed record DeclaredBalances(
+    decimal? OpeningBalance,
+    decimal? ClosingBalance,
+    DateOnly? ClosingBalanceDate,
+    decimal? AvailableBalance);
 
 public sealed record ParseResult(
     FinancialDocumentType DocumentType,
@@ -29,7 +36,8 @@ public sealed record ParseResult(
     bool RequiresCsvMapping,
     IReadOnlyList<string>? CsvHeaders,
     string? ExtractedTextPreview,
-    IReadOnlyList<RejectedParseLine>? RejectedLines = null);
+    IReadOnlyList<RejectedParseLine>? RejectedLines = null,
+    DeclaredBalances? Balances = null);
 
 public sealed record DocumentDetection(
     DocumentFormat Format,

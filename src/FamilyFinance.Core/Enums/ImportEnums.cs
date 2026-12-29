@@ -57,3 +57,11 @@ public enum ReviewStatus
     Pending = 1,
     Confirmed = 2
 }
+
+public enum BalanceValidationStatus
+{
+    NotProvided = 0,
+    DeclaredOnly = 1,
+    Matched = 2,
+    Divergent = 3
+}

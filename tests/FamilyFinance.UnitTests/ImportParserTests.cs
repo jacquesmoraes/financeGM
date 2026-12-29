@@ -22,18 +22,25 @@ public sealed class ImportParserTests
     }
 
     [Fact]
-    public void Classifier_keeps_untyped_movements_pending_review()
+    public void Classifier_separates_statement_and_invoice_movements()
     {
         var outflow = TransactionClassifier.Classify(-10.50m);
         var other = TransactionClassifier.Classify(-10.50m, "OTHER");
+        var income = TransactionClassifier.Classify(1000m, "OTHER");
         var payment = TransactionClassifier.Classify(-200m, "PAYMENT");
         var transfer = TransactionClassifier.Classify(-50m, "XFER");
+        var invoicePurchase = TransactionClassifier.Classify(-10.50m, "PAYMENT", FinancialDocumentType.CreditCardInvoice);
+        var invoicePayment = TransactionClassifier.Classify(200m, "CREDIT", FinancialDocumentType.CreditCardInvoice);
 
-        Assert.Equal(TransactionKind.Other, outflow.Kind);
-        Assert.Equal(TransactionKind.Other, other.Kind);
+        Assert.Equal(TransactionKind.Expense, outflow.Kind);
+        Assert.Equal(TransactionKind.Expense, other.Kind);
+        Assert.Equal(TransactionKind.Income, income.Kind);
         Assert.Equal(TransactionKind.InvoicePayment, payment.Kind);
         Assert.Equal(TransactionKind.Transfer, transfer.Kind);
+        Assert.Equal(TransactionKind.Expense, invoicePurchase.Kind);
+        Assert.Equal(TransactionKind.InvoicePayment, invoicePayment.Kind);
         Assert.Equal(CashDirection.Outflow, outflow.Direction);
+        Assert.Equal(CashDirection.Inflow, invoicePayment.Direction);
     }
 
     [Fact]
@@ -110,6 +117,13 @@ public sealed class ImportParserTests
         Assert.Equal("Padaria", result.Transactions[0].Description);
         Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
         Assert.Contains("Histórico", result.CsvHeaders!);
+        Assert.Equal(-100.00m, result.Balances?.OpeningBalance);
+        Assert.Equal(-90.00m, result.Balances?.ClosingBalance);
+        var check = DocumentBalanceCheck.Evaluate(
+            result.Balances?.OpeningBalance,
+            result.Balances?.ClosingBalance,
+            result.Transactions.Select(x => x.SignedAmount));
+        Assert.Equal(BalanceValidationStatus.Divergent, check.Status);
     }
 
     [Fact]
@@ -190,6 +204,91 @@ public sealed class ImportParserTests
         Assert.Single(result.Transactions);
         Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
         Assert.Equal("ABC1", result.Transactions[0].ExternalId);
+        Assert.Equal(TransactionKind.Expense, result.Transactions[0].Kind);
+    }
+
+    [Fact]
+    public async Task Generic_csv_parser_reads_declared_opening_and_closing_balances()
+    {
+        const string csv = """
+            data;descricao;valor
+            01/01/2026;Saldo Anterior;100,00
+            15/01/2026;Padaria;-10,50
+            31/01/2026;Saldo Final;89,50
+            """;
+
+        var parser = new GenericCsvParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", DocumentFormat.Csv, null),
+            CancellationToken.None);
+
+        Assert.Single(result.Transactions);
+        Assert.Equal(100.00m, result.Balances?.OpeningBalance);
+        Assert.Equal(89.50m, result.Balances?.ClosingBalance);
+        var check = DocumentBalanceCheck.Evaluate(
+            result.Balances?.OpeningBalance,
+            result.Balances?.ClosingBalance,
+            result.Transactions.Select(x => x.SignedAmount));
+        Assert.Equal(BalanceValidationStatus.Matched, check.Status);
+    }
+
+    [Fact]
+    public async Task Generic_ofx_parser_reads_ledger_balance()
+    {
+        const string ofx = """
+            OFXHEADER:100
+            <OFX>
+            <BANKMSGSRSV1>
+            <STMTTRNRS>
+            <STMTRS>
+            <CURDEF>BRL
+            <BANKACCTFROM><BANKID>001<ACCTID>12345</BANKACCTFROM>
+            <BANKTRANLIST>
+            <DTSTART>20260101
+            <DTEND>20260131
+            <STMTTRN>
+            <TRNTYPE>DEBIT
+            <DTPOSTED>20260115
+            <TRNAMT>-10.50
+            <FITID>ABC1
+            <MEMO>Padaria
+            </STMTTRN>
+            </BANKTRANLIST>
+            <LEDGERBAL>
+            <BALAMT>89.50
+            <DTASOF>20260131
+            </LEDGERBAL>
+            </STMTRS>
+            </STMTTRNRS>
+            </BANKMSGSRSV1>
+            </OFX>
+            """;
+
+        var parser = new GenericOfxParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", DocumentFormat.Ofx, null),
+            CancellationToken.None);
+
+        Assert.Equal(89.50m, result.Balances?.ClosingBalance);
+        Assert.Equal(new DateOnly(2026, 1, 31), result.Balances?.ClosingBalanceDate);
+        Assert.Null(result.Balances?.OpeningBalance);
+    }
+
+    [Fact]
+    public void Balance_check_detects_divergence_and_skips_when_balances_are_missing()
+    {
+        var matched = DocumentBalanceCheck.Evaluate(100m, 89.50m, [-10.50m]);
+        var divergent = DocumentBalanceCheck.Evaluate(100m, 90m, [-10.50m]);
+        var declaredOnly = DocumentBalanceCheck.Evaluate(null, 89.50m, [-10.50m]);
+        var missing = DocumentBalanceCheck.Evaluate(null, null, [-10.50m]);
+
+        Assert.Equal(BalanceValidationStatus.Matched, matched.Status);
+        Assert.Equal(BalanceValidationStatus.Divergent, divergent.Status);
+        Assert.Equal(0.50m, divergent.Divergence);
+        Assert.Equal(BalanceValidationStatus.DeclaredOnly, declaredOnly.Status);
+        Assert.Equal(BalanceValidationStatus.NotProvided, missing.Status);
     }
 
     [Fact]

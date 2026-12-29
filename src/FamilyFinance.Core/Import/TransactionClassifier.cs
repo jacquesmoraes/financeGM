@@ -6,21 +6,16 @@ public static class TransactionClassifier
 {
     public static (TransactionKind Kind, CashDirection Direction, decimal AbsoluteAmount) Classify(
         decimal signedAmount,
-        string? ofxType = null)
+        string? ofxType = null,
+        FinancialDocumentType documentType = FinancialDocumentType.Unknown)
     {
         var direction = signedAmount >= 0 ? CashDirection.Inflow : CashDirection.Outflow;
         var amount = Math.Abs(signedAmount);
         var type = ofxType?.Trim().ToUpperInvariant();
 
-        var kind = type switch
-        {
-            "XFER" => TransactionKind.Transfer,
-            "PAYMENT" => TransactionKind.InvoicePayment,
-            "FEE" or "SRVCHG" => TransactionKind.Fee,
-            "CREDIT" or "DEP" or "DIRECTDEP" => TransactionKind.Income,
-            "DEBIT" or "ATM" or "POS" or "CHECK" => TransactionKind.Expense,
-            _ => TransactionKind.Other
-        };
+        var kind = documentType == FinancialDocumentType.CreditCardInvoice
+            ? ClassifyInvoice(signedAmount, type)
+            : ClassifyStatement(signedAmount, type);
 
         if (kind is TransactionKind.Income)
         {
@@ -33,4 +28,25 @@ public static class TransactionClassifier
 
         return (kind, direction, amount);
     }
+
+    private static TransactionKind ClassifyInvoice(decimal signedAmount, string? type)
+    {
+        if (type is "FEE" or "SRVCHG")
+        {
+            return TransactionKind.Fee;
+        }
+
+        return signedAmount < 0 ? TransactionKind.Expense : TransactionKind.InvoicePayment;
+    }
+
+    private static TransactionKind ClassifyStatement(decimal signedAmount, string? type) =>
+        type switch
+        {
+            "XFER" => TransactionKind.Transfer,
+            "PAYMENT" => TransactionKind.InvoicePayment,
+            "FEE" or "SRVCHG" => TransactionKind.Fee,
+            "CREDIT" or "DEP" or "DIRECTDEP" => TransactionKind.Income,
+            "DEBIT" or "ATM" or "POS" or "CHECK" => TransactionKind.Expense,
+            _ => signedAmount < 0 ? TransactionKind.Expense : TransactionKind.Income
+        };
 }

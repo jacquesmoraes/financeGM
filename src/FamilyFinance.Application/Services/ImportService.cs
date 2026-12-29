@@ -132,6 +132,7 @@ public sealed class ImportService
         document.CreditCardId = request.CreditCardId;
         document.DocumentType = request.DocumentType;
         document.RequiresManualSelection = false;
+        await ReparseAsync(document, cancellationToken);
         await ApplyTargetToRecordsAsync(document, cancellationToken);
         await FlagDuplicatesAsync(document.ImportBatch, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
@@ -207,6 +208,11 @@ public sealed class ImportService
             if (document.Format == DocumentFormat.Pdf && document.Records.Count == 0)
             {
                 throw new ConflictException($"{document.OriginalFileName} ainda não possui parser institucional. Use OFX/CSV ou envie a amostra anonimizada.");
+            }
+
+            if (document.BalanceValidationStatus == BalanceValidationStatus.Divergent)
+            {
+                throw new ConflictException($"{document.OriginalFileName}: o saldo informado no documento não fecha com os lançamentos extraídos.");
             }
         }
 
@@ -436,6 +442,7 @@ public sealed class ImportService
 
         if (result.RequiresCsvMapping)
         {
+            ClearDeclaredBalances(document);
             return;
         }
 
@@ -453,6 +460,8 @@ public sealed class ImportService
             _db.ImportRecords.Add(record);
         }
 
+        ApplyDeclaredBalances(document, result);
+
         if (result.Transactions.Count == 0 && result.Warnings.Count > 0 && document.Format != DocumentFormat.Pdf)
         {
             document.Notes = string.Join(" ", result.Warnings);
@@ -461,8 +470,11 @@ public sealed class ImportService
 
     private ImportRecord CreateRecord(ImportedDocument document, ParsedTransaction parsed)
     {
-        var classified = TransactionClassifier.Classify(parsed.SignedAmount);
-        var kind = parsed.Kind == TransactionKind.Other ? classified.Kind : parsed.Kind;
+        var documentType = document.DocumentType == FinancialDocumentType.Unknown && document.CreditCardId is not null
+            ? FinancialDocumentType.CreditCardInvoice
+            : document.DocumentType;
+        var classified = TransactionClassifier.Classify(parsed.SignedAmount, parsed.SourceType, documentType);
+        var kind = classified.Kind;
         var normalized = DescriptionNormalizer.Normalize(parsed.Description);
         var competence = CompetenceMonth.From(parsed.Date).ToString();
         return new ImportRecord
@@ -722,7 +734,7 @@ public sealed class ImportService
             batch.Documents.Count,
             records.Count,
             records.Count(x => x.Status == ImportRecordStatus.DuplicateSuspect),
-            records.Count(x => x.Status is ImportRecordStatus.Invalid or ImportRecordStatus.NeedsMapping) + batch.Documents.Count(x => x.RequiresOcr || x.RequiresCsvMapping));
+            CountInconsistencies(batch));
     }
 
     private static ImportPreviewDto ToPreview(ImportBatch batch)
@@ -738,8 +750,7 @@ public sealed class ImportService
             included.Where(x => x.Kind == TransactionKind.Income).Sum(x => x.Amount ?? 0),
             included.Where(x => x.Kind is TransactionKind.Expense or TransactionKind.Fee).Sum(x => x.Amount ?? 0),
             included.Where(x => x.Kind is TransactionKind.Transfer or TransactionKind.InvoicePayment).Sum(x => x.Amount ?? 0),
-            records.Count(x => x.Status is ImportRecordStatus.Invalid or ImportRecordStatus.NeedsMapping)
-                + batch.Documents.Count(x => x.RequiresOcr || x.RequiresCsvMapping),
+            CountInconsistencies(batch),
             batch.Documents.Count(x => x.RequiresManualSelection),
             included.Where(x => x.Kind is TransactionKind.Other or TransactionKind.Refund).Sum(x => x.Amount ?? 0),
             included.Where(x => x.Kind == TransactionKind.InvoicePayment).Sum(x => x.Amount ?? 0));
@@ -782,6 +793,14 @@ public sealed class ImportService
             document.ExtractedTextPreview,
             document.Notes,
             document.Sha256,
+            document.OpeningBalance,
+            document.ClosingBalance,
+            document.ClosingBalanceDate,
+            document.AvailableBalance,
+            document.MovementNet,
+            document.ExpectedClosingBalance,
+            document.BalanceDivergence,
+            document.BalanceValidationStatus,
             document.Records.OrderBy(x => x.TransactionDate).Select(record => new ImportRecordDto(
                 record.Id,
                 record.AccountId,
@@ -798,6 +817,39 @@ public sealed class ImportService
                 record.Inconsistency,
                 record.IncludeOnConfirm)).ToList());
     }
+
+    private static void ApplyDeclaredBalances(ImportedDocument document, ParseResult result)
+    {
+        document.OpeningBalance = result.Balances?.OpeningBalance;
+        document.ClosingBalance = result.Balances?.ClosingBalance;
+        document.ClosingBalanceDate = result.Balances?.ClosingBalanceDate;
+        document.AvailableBalance = result.Balances?.AvailableBalance;
+
+        var check = DocumentBalanceCheck.Evaluate(
+            document.OpeningBalance,
+            document.ClosingBalance,
+            result.Transactions.Select(x => x.SignedAmount));
+        document.MovementNet = check.MovementNet;
+        document.ExpectedClosingBalance = check.ExpectedClosingBalance;
+        document.BalanceDivergence = check.Divergence;
+        document.BalanceValidationStatus = check.Status;
+    }
+
+    private static void ClearDeclaredBalances(ImportedDocument document)
+    {
+        document.OpeningBalance = null;
+        document.ClosingBalance = null;
+        document.ClosingBalanceDate = null;
+        document.AvailableBalance = null;
+        document.MovementNet = null;
+        document.ExpectedClosingBalance = null;
+        document.BalanceDivergence = null;
+        document.BalanceValidationStatus = BalanceValidationStatus.NotProvided;
+    }
+
+    private static int CountInconsistencies(ImportBatch batch) =>
+        batch.Documents.SelectMany(x => x.Records).Count(x => x.Status is ImportRecordStatus.Invalid or ImportRecordStatus.NeedsMapping)
+        + batch.Documents.Count(x => x.RequiresOcr || x.RequiresCsvMapping || x.BalanceValidationStatus == BalanceValidationStatus.Divergent);
 
     private void EnsureWorkspace()
     {

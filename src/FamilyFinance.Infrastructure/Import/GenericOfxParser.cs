@@ -61,7 +61,8 @@ public sealed partial class GenericOfxParser : IDocumentParser
             foreach (var item in list)
             {
                 var description = FirstNonEmpty(item.Name, item.Memo, item.Memo2, item.FitId) ?? "Lançamento OFX";
-                var classified = TransactionClassifier.Classify(item.Amount, item.TxType.ToString());
+                var sourceType = item.TxType.ToString();
+                var classified = TransactionClassifier.Classify(item.Amount, sourceType, documentType);
                 transactions.Add(new ParsedTransaction(
                     string.IsNullOrWhiteSpace(item.FitId) ? null : item.FitId,
                     DateOnly.FromDateTime(item.DatePosted.DateTime),
@@ -72,7 +73,8 @@ public sealed partial class GenericOfxParser : IDocumentParser
                     classified.Kind,
                     null,
                     null,
-                    null));
+                    null,
+                    sourceType));
             }
         }
 
@@ -90,7 +92,9 @@ public sealed partial class GenericOfxParser : IDocumentParser
             false,
             false,
             null,
-            null);
+            null,
+            null,
+            ReadDeclaredBalances(raw));
     }
 
     private static ParseResult CorrectAmounts(ParseResult result, string raw)
@@ -109,11 +113,9 @@ public sealed partial class GenericOfxParser : IDocumentParser
 
         var corrected = result.Transactions.Select((transaction, index) =>
         {
-            var classified = TransactionClassifier.Classify(amounts[index]);
             return transaction with
             {
-                SignedAmount = amounts[index],
-                Kind = classified.Kind
+                SignedAmount = amounts[index]
             };
         }).ToList();
 
@@ -175,7 +177,8 @@ public sealed partial class GenericOfxParser : IDocumentParser
                 continue;
             }
 
-            var classified = TransactionClassifier.Classify(amount, ReadTag(block, "TRNTYPE"));
+            var sourceType = ReadTag(block, "TRNTYPE");
+            var classified = TransactionClassifier.Classify(amount, sourceType, documentType);
             transactions.Add(new ParsedTransaction(
                 ReadTag(block, "FITID"),
                 date,
@@ -186,7 +189,8 @@ public sealed partial class GenericOfxParser : IDocumentParser
                 classified.Kind,
                 null,
                 null,
-                null));
+                null,
+                sourceType));
         }
 
         var warnings = transactions.Count == 0
@@ -202,7 +206,48 @@ public sealed partial class GenericOfxParser : IDocumentParser
             false,
             false,
             null,
-            null);
+            null,
+            null,
+            ReadDeclaredBalances(raw));
+    }
+
+    private static DeclaredBalances? ReadDeclaredBalances(string raw)
+    {
+        var ledger = ReadAggregate(raw, "LEDGERBAL");
+        var available = ReadAggregate(raw, "AVAILBAL");
+        decimal? closing = null;
+        DateOnly? closingDate = null;
+        decimal? availableBalance = null;
+
+        if (ledger is not null && BrazilianMoneyParser.TryParse(ReadTag(ledger, "BALAMT"), out var ledgerAmount))
+        {
+            closing = ledgerAmount;
+            if (BrazilianDateParser.TryParse(ReadTag(ledger, "DTASOF"), out var date))
+            {
+                closingDate = date;
+            }
+        }
+
+        if (available is not null && BrazilianMoneyParser.TryParse(ReadTag(available, "BALAMT"), out var availableAmount))
+        {
+            availableBalance = availableAmount;
+        }
+
+        if (closing is null && availableBalance is null)
+        {
+            return null;
+        }
+
+        return new DeclaredBalances(null, closing, closingDate, availableBalance);
+    }
+
+    private static string? ReadAggregate(string source, string tag)
+    {
+        var match = Regex.Match(
+            source,
+            $"<{tag}>([\\s\\S]*?)(?=</{tag}>|<AVAILBAL>|<LEDGERBAL>|</STMTRS>|</CCSTMTRS>|$)",
+            RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value : null;
     }
 
     private static string? TryAccountHint(object statement)

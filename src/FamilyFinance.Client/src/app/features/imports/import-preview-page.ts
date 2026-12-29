@@ -203,7 +203,7 @@ export class ImportPreviewPage implements OnInit {
       this.preview.set(await firstValueFrom(this.api.confirmImport(preview.id)));
       this.error.set(null);
     } catch (err) {
-      this.error.set(this.readError(err, 'A confirmação foi bloqueada. Resolva destino, mapeamento, OCR ou PDFs sem parser institucional.'));
+      this.error.set(this.readError(err, 'A confirmação foi bloqueada. Resolva destino, mapeamento, OCR, divergência de saldo ou PDFs sem parser institucional.'));
     } finally {
       this.busy.set(false);
     }

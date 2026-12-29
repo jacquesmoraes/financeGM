@@ -60,6 +60,9 @@ public sealed class GenericCsvParser : IDocumentParser
         var records = new List<ParsedTransaction>();
         var warnings = new List<string>();
         var rejected = new List<RejectedParseLine>();
+        decimal? openingBalance = null;
+        decimal? closingBalance = null;
+        DateOnly? closingBalanceDate = null;
         var line = 1;
         while (await csv.ReadAsync())
         {
@@ -89,6 +92,7 @@ public sealed class GenericCsvParser : IDocumentParser
 
             if (IsBalanceLabel(description))
             {
+                CaptureBalance(description, date, signedAmount, ref openingBalance, ref closingBalance, ref closingBalanceDate);
                 continue;
             }
 
@@ -115,7 +119,10 @@ public sealed class GenericCsvParser : IDocumentParser
             false,
             headers,
             null,
-            rejected);
+            rejected,
+            openingBalance is null && closingBalance is null
+                ? null
+                : new DeclaredBalances(openingBalance, closingBalance, closingBalanceDate, null));
     }
 
     private static ParseResult Empty(IReadOnlyList<string> warnings, IReadOnlyList<string> headers, bool needsMapping)
@@ -123,9 +130,31 @@ public sealed class GenericCsvParser : IDocumentParser
 
     private static bool IsBalanceLabel(string description)
     {
-        var compact = DescriptionNormalizer.Normalize(description).Replace(" ", string.Empty);
+        var compact = CompactBalanceLabel(description);
         return compact is "SALDOANTERIOR" or "SALDODODIA" or "SALDO" or "SALDOFINAL" or "SALDOATUAL";
     }
+
+    private static void CaptureBalance(
+        string description,
+        DateOnly date,
+        decimal signedAmount,
+        ref decimal? openingBalance,
+        ref decimal? closingBalance,
+        ref DateOnly? closingBalanceDate)
+    {
+        var compact = CompactBalanceLabel(description);
+        if (compact is "SALDOANTERIOR")
+        {
+            openingBalance ??= signedAmount;
+            return;
+        }
+
+        closingBalance = signedAmount;
+        closingBalanceDate = date;
+    }
+
+    private static string CompactBalanceLabel(string description) =>
+        DescriptionNormalizer.Normalize(description).Replace(" ", string.Empty);
 
     private static string DetectDelimiter(string sample)
     {

@@ -1,4 +1,5 @@
 using FamilyFinance.Core.Entities;
+using FamilyFinance.Core.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -37,6 +38,16 @@ public sealed class ImportedDocumentConfiguration : IEntityTypeConfiguration<Imp
         builder.Property(x => x.CsvMappingJson).HasMaxLength(2000);
         builder.Property(x => x.ExtractedTextPreview).HasMaxLength(4000);
         builder.Property(x => x.Notes).HasMaxLength(1000);
+        builder.Property(x => x.OpeningBalance).HasPrecision(18, 2);
+        builder.Property(x => x.ClosingBalance).HasPrecision(18, 2);
+        builder.Property(x => x.AvailableBalance).HasPrecision(18, 2);
+        builder.Property(x => x.MovementNet).HasPrecision(18, 2);
+        builder.Property(x => x.ExpectedClosingBalance).HasPrecision(18, 2);
+        builder.Property(x => x.BalanceDivergence).HasPrecision(18, 2);
+        builder.Property(x => x.BalanceValidationStatus)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(BalanceValidationStatus.NotProvided);
         builder.HasIndex(x => new { x.WorkspaceId, x.Sha256 });
         builder.HasMany(x => x.Records).WithOne(x => x.ImportedDocument).HasForeignKey(x => x.ImportedDocumentId);
     }

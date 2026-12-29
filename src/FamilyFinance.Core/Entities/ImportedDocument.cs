@@ -27,6 +27,14 @@ public class ImportedDocument
     public string? CsvMappingJson { get; set; }
     public string? ExtractedTextPreview { get; set; }
     public string? Notes { get; set; }
+    public decimal? OpeningBalance { get; set; }
+    public decimal? ClosingBalance { get; set; }
+    public DateOnly? ClosingBalanceDate { get; set; }
+    public decimal? AvailableBalance { get; set; }
+    public decimal? MovementNet { get; set; }
+    public decimal? ExpectedClosingBalance { get; set; }
+    public decimal? BalanceDivergence { get; set; }
+    public BalanceValidationStatus BalanceValidationStatus { get; set; } = BalanceValidationStatus.NotProvided;
     public DateTimeOffset CreatedAt { get; set; }
 
     public ImportBatch ImportBatch { get; set; } = null!;

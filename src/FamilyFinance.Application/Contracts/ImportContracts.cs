@@ -55,6 +55,14 @@ public sealed record ImportedDocumentDto(
     string? ExtractedTextPreview,
     string? Notes,
     string Sha256,
+    decimal? OpeningBalance,
+    decimal? ClosingBalance,
+    DateOnly? ClosingBalanceDate,
+    decimal? AvailableBalance,
+    decimal? MovementNet,
+    decimal? ExpectedClosingBalance,
+    decimal? BalanceDivergence,
+    BalanceValidationStatus BalanceValidationStatus,
     IReadOnlyList<ImportRecordDto> Records);
 
 public sealed record ImportRecordDto(

@@ -42,6 +42,39 @@
           <p class="muted">{{ document.notes }}</p>
         }
 
+        @if (document.balanceValidationStatus !== 'NotProvided') {
+          <p class="muted">
+            @if (document.openingBalance !== null) {
+              Saldo inicial {{ document.openingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
+            }
+            @if (document.closingBalance !== null) {
+              Saldo final informado {{ document.closingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
+            }
+            @if (document.availableBalance !== null) {
+              Saldo disponível {{ document.availableBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
+            }
+            @if (document.movementNet !== null) {
+              Movimento líquido {{ document.movementNet | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
+            }
+          </p>
+        }
+
+        @if (document.balanceValidationStatus === 'Matched') {
+          <p class="muted">O saldo final confere com o saldo inicial e os lançamentos extraídos.</p>
+        }
+
+        @if (document.balanceValidationStatus === 'DeclaredOnly') {
+          <p class="muted">O documento informa saldo, mas não há saldo inicial e final suficientes para conferir o fechamento.</p>
+        }
+
+        @if (document.balanceValidationStatus === 'Divergent') {
+          <p class="error">
+            Divergência de saldo: o documento informa {{ document.closingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+            e o esperado é {{ document.expectedClosingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
+            A confirmação fica bloqueada até a prévia ser corrigida.
+          </p>
+        }
+
         @if (document.requiresOcr) {
           <p class="error">Este PDF precisa de OCR. Não é possível confirmar lançamentos a partir de imagens.</p>
         }

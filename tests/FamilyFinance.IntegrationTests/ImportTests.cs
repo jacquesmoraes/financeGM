@@ -56,6 +56,11 @@ public sealed class ImportTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.NotNull(preview);
         Assert.Equal(ImportBatchStatus.Preview, preview!.Status);
         Assert.Equal(2, preview.Summary.Found);
+        Assert.Equal(TransactionKind.Expense, preview.Documents[0].Records.Single(x => x.OriginalDescription == "Padaria").Kind);
+        Assert.Equal(TransactionKind.Income, preview.Documents[0].Records.Single(x => x.OriginalDescription == "Salario").Kind);
+        Assert.Equal(10.50m, preview.Summary.ExpenseTotal);
+        Assert.Equal(1000.00m, preview.Summary.IncomeTotal);
+        Assert.Equal(0m, preview.Summary.PendingTotal);
 
         var confirm = await client.PostAsync($"/api/imports/{preview.Id}/confirm", null);
         Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
