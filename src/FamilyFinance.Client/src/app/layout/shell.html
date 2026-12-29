@@ -1,0 +1,40 @@
+<div class="shell" [class.menu-open]="menuOpen()">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">FF</span>
+      <div>
+        <strong>Family Finance</strong>
+        <small>{{ auth.currentWorkspace()?.name }}</small>
+      </div>
+    </div>
+
+    <nav>
+      @for (item of modules; track item.path) {
+        <a
+          [routerLink]="item.path"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: item.exact }"
+          (click)="closeMenu()"
+        >
+          {{ item.label }}
+        </a>
+      }
+    </nav>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="btn btn-ghost menu-btn" type="button" (click)="toggleMenu()">Menu</button>
+      <div class="topbar-user">
+        <span>{{ auth.user()?.displayName }}</span>
+        <button class="btn btn-ghost" type="button" (click)="theme.toggle()">
+          {{ theme.theme() === 'light' ? 'Modo escuro' : 'Modo claro' }}
+        </button>
+        <button class="btn btn-ghost" type="button" (click)="auth.logout()">Sair</button>
+      </div>
+    </header>
+    <main class="content">
+      <router-outlet />
+    </main>
+  </div>
+</div>

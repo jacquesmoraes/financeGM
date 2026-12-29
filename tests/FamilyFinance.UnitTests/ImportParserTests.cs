@@ -1,0 +1,294 @@
+using System.Text;
+using FamilyFinance.Core.Enums;
+using FamilyFinance.Core.Import;
+using FamilyFinance.Infrastructure.Import;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Writer;
+
+namespace FamilyFinance.UnitTests;
+
+public sealed class ImportParserTests
+{
+    [Theory]
+    [InlineData("10,50", 10.50)]
+    [InlineData("-1.234,56", -1234.56)]
+    [InlineData("R$ 20,00", 20.00)]
+    [InlineData("15.10", 15.10)]
+    public void Brazilian_money_parser_accepts_local_formats(string raw, decimal expected)
+    {
+        Assert.True(BrazilianMoneyParser.TryParse(raw, out var amount));
+        Assert.Equal(expected, amount);
+    }
+
+    [Fact]
+    public void Brazilian_date_parser_reads_day_month_year()
+    {
+        Assert.True(BrazilianDateParser.TryParse("15/01/2026", out var date));
+        Assert.Equal(new DateOnly(2026, 1, 15), date);
+    }
+
+    [Fact]
+    public void Brazilian_date_parser_reads_ofx_timestamp_with_timezone()
+    {
+        Assert.True(BrazilianDateParser.TryParse("20261201120000[-3:BRT]", out var date));
+        Assert.Equal(new DateOnly(2026, 12, 1), date);
+    }
+
+    [Fact]
+    public async Task Generic_csv_parser_reads_semicolon_file()
+    {
+        const string csv = """
+            data;descricao;valor
+            15/01/2026;Padaria;-10,50
+            16/01/2026;Salario;1000,00
+            """;
+
+        var parser = new GenericCsvParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", DocumentFormat.Csv, null),
+            CancellationToken.None);
+
+        Assert.False(result.RequiresCsvMapping);
+        Assert.Equal(2, result.Transactions.Count);
+        Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
+        Assert.Equal("Padaria", result.Transactions[0].Description);
+    }
+
+    [Fact]
+    public async Task Generic_csv_parser_reads_windows1252_headers()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var csv = "\"Data\",\"Histórico\",\"Valor\"\r\n\"01/12/2026\",\"Padaria\",\"-10.50\"\r\n\"30/11/2026\",\"Saldo Anterior\",\"-100.00\"\r\n\"31/12/2026\",\"S A L D O\",\"-90.00\"\r\n";
+        var parser = new GenericCsvParser();
+        await using var stream = new MemoryStream(Encoding.GetEncoding(1252).GetBytes(csv));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", DocumentFormat.Csv, null),
+            CancellationToken.None);
+
+        Assert.False(result.RequiresCsvMapping);
+        Assert.Single(result.Transactions);
+        Assert.Equal("Padaria", result.Transactions[0].Description);
+        Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
+        Assert.Contains("Histórico", result.CsvHeaders!);
+    }
+
+    [Fact]
+    public async Task Generic_csv_parser_requests_mapping_when_headers_are_unknown()
+    {
+        const string csv = """
+            colA;colB;colC
+            1;2;3
+            """;
+
+        var parser = new GenericCsvParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "arquivo.csv", DocumentFormat.Csv, null),
+            CancellationToken.None);
+
+        Assert.True(result.RequiresCsvMapping);
+        Assert.Empty(result.Transactions);
+    }
+
+    [Fact]
+    public async Task Generic_ofx_parser_reads_standard_statement()
+    {
+        const string ofx = """
+            OFXHEADER:100
+            DATA:OFXSGML
+            VERSION:102
+            SECURITY:NONE
+            ENCODING:UTF-8
+            CHARSET:NONE
+            COMPRESSION:NONE
+            OLDFILEUID:NONE
+            NEWFILEUID:NONE
+
+            <OFX>
+            <SIGNONMSGSRSV1>
+            <SONRS>
+            <STATUS><CODE>0<SEVERITY>INFO</STATUS>
+            <DTSERVER>20260131120000
+            <LANGUAGE>POR
+            </SONRS>
+            </SIGNONMSGSRSV1>
+            <BANKMSGSRSV1>
+            <STMTTRNRS>
+            <TRNUID>1
+            <STATUS><CODE>0<SEVERITY>INFO</STATUS>
+            <STMTRS>
+            <CURDEF>BRL
+            <BANKACCTFROM>
+            <BANKID>001
+            <ACCTID>12345
+            <ACCTTYPE>CHECKING
+            </BANKACCTFROM>
+            <BANKTRANLIST>
+            <DTSTART>20260101
+            <DTEND>20260131
+            <STMTTRN>
+            <TRNTYPE>DEBIT
+            <DTPOSTED>20260115
+            <TRNAMT>-10,50
+            <FITID>ABC1
+            <MEMO>Padaria
+            </STMTTRN>
+            </BANKTRANLIST>
+            </STMTRS>
+            </STMTTRNRS>
+            </BANKMSGSRSV1>
+            </OFX>
+            """;
+
+        var parser = new GenericOfxParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", DocumentFormat.Ofx, null),
+            CancellationToken.None);
+
+        Assert.Equal("BB", result.InstitutionCode);
+        Assert.Single(result.Transactions);
+        Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
+        Assert.Equal("ABC1", result.Transactions[0].ExternalId);
+    }
+
+    [Fact]
+    public async Task Generic_ofx_parser_reads_windows1252_charset()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        const string ofx = """
+            OFXHEADER:100
+            DATA:OFXSGML
+            VERSION:102
+            SECURITY:NONE
+            ENCODING:USASCII
+            CHARSET:1252
+            COMPRESSION:NONE
+            OLDFILEUID:NONE
+            NEWFILEUID:NONE
+
+            <OFX>
+            <BANKMSGSRSV1>
+            <STMTTRNRS>
+            <STMTRS>
+            <CURDEF>BRL
+            <BANKACCTFROM>
+            <BANKID>1
+            <ACCTID>123
+            <ACCTTYPE>CHECKING
+            </BANKACCTFROM>
+            <BANKTRANLIST>
+            <DTSTART>20261201
+            <DTEND>20261231
+            <STMTTRN>
+            <TRNTYPE>OTHER
+            <DTPOSTED>20261201120000[-3:BRT]
+            <TRNAMT>-10.50
+            <FITID>ABC1
+            <MEMO>Cartão
+            </STMTTRN>
+            </BANKTRANLIST>
+            </STMTRS>
+            </STMTTRNRS>
+            </BANKMSGSRSV1>
+            </OFX>
+            """;
+
+        var parser = new GenericOfxParser();
+        await using var stream = new MemoryStream(Encoding.GetEncoding(1252).GetBytes(ofx));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", DocumentFormat.Ofx, null),
+            CancellationToken.None);
+
+        Assert.Equal("BB", result.InstitutionCode);
+        Assert.Single(result.Transactions);
+        Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
+        Assert.Equal(new DateOnly(2026, 12, 1), result.Transactions[0].Date);
+        Assert.Equal("Cartão", result.Transactions[0].Description);
+    }
+
+    [Fact]
+    public async Task Generic_ofx_parser_reads_invariant_decimal_amounts()
+    {
+        const string ofx = """
+            OFXHEADER:100
+            DATA:OFXSGML
+            VERSION:102
+            SECURITY:NONE
+            ENCODING:UTF-8
+            CHARSET:NONE
+            COMPRESSION:NONE
+            OLDFILEUID:NONE
+            NEWFILEUID:NONE
+
+            <OFX>
+            <SIGNONMSGSRSV1>
+            <SONRS>
+            <STATUS><CODE>0<SEVERITY>INFO</STATUS>
+            <DTSERVER>20260131120000
+            <LANGUAGE>POR
+            </SONRS>
+            </SIGNONMSGSRSV1>
+            <BANKMSGSRSV1>
+            <STMTTRNRS>
+            <TRNUID>1
+            <STATUS><CODE>0<SEVERITY>INFO</STATUS>
+            <STMTRS>
+            <CURDEF>BRL
+            <BANKACCTFROM>
+            <BANKID>237
+            <ACCTID>999
+            <ACCTTYPE>CHECKING
+            </BANKACCTFROM>
+            <BANKTRANLIST>
+            <DTSTART>20260101
+            <DTEND>20260131
+            <STMTTRN>
+            <TRNTYPE>CREDIT
+            <DTPOSTED>20260120
+            <TRNAMT>250.75
+            <FITID>XYZ9
+            <MEMO>Ted recebida
+            </STMTTRN>
+            </BANKTRANLIST>
+            </STMTRS>
+            </STMTTRNRS>
+            </BANKMSGSRSV1>
+            </OFX>
+            """;
+
+        var parser = new GenericOfxParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", DocumentFormat.Ofx, null),
+            CancellationToken.None);
+
+        Assert.Equal("BRADESCO", result.InstitutionCode);
+        Assert.Single(result.Transactions);
+        Assert.Equal(250.75m, result.Transactions[0].SignedAmount);
+    }
+
+    [Fact]
+    public void Pdf_extractor_flags_image_only_document()
+    {
+        var builder = new PdfDocumentBuilder();
+        builder.AddPage(PageSize.A4);
+        var bytes = builder.Build();
+
+        var extractor = new PdfPigTextExtractor();
+        using var stream = new MemoryStream(bytes);
+        var result = extractor.Extract(stream);
+
+        Assert.True(result.RequiresOcr);
+    }
+
+    [Fact]
+    public void Detector_recognizes_pdf_magic_bytes()
+    {
+        var detector = new DocumentFormatDetector();
+        var detection = detector.Detect("fatura.pdf", "%PDF-1.4"u8);
+        Assert.Equal(DocumentFormat.Pdf, detection.Format);
+    }
+}

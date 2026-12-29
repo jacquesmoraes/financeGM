@@ -1,0 +1,32 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Cartões de crédito</h1>
+      <p class="muted">Faturas, parcelas e projeções entram em uma fase posterior. Aqui ficam os cartões cadastrados.</p>
+    </div>
+    <a class="btn btn-primary" routerLink="/configuracoes">Gerenciar cartões</a>
+  </header>
+
+  @if (cards().length === 0) {
+    <article class="card empty-state">
+      <h2>Nenhum cartão cadastrado</h2>
+      <p class="muted">Cadastre o Mastercard do Banco do Brasil e o American Express do Bradesco. Não há valores fictícios nesta tela.</p>
+    </article>
+  } @else {
+    <div class="grid-2">
+      @for (card of cards(); track card.id) {
+        <article class="card">
+          <p class="pill">{{ card.institutionName }}</p>
+          <h2>{{ card.name }}</h2>
+          <p class="muted">Titular: {{ card.holderDisplayName }}</p>
+          @if (card.lastFourDigits) {
+            <p>Final {{ card.lastFourDigits }}</p>
+          }
+          @if (card.creditLimit) {
+            <p>Limite informado: {{ card.creditLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          }
+        </article>
+      }
+    </div>
+  }
+</section>

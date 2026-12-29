@@ -1,0 +1,41 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Movimentações</h1>
+      <p class="muted">Lançamentos persistidos após confirmação da importação. Caixa usa a data da transação; competência fica registrada para as próximas fases.</p>
+    </div>
+    <a class="btn btn-primary" routerLink="/importacoes">Nova importação</a>
+  </header>
+
+  @if (transactions().length === 0) {
+    <article class="card empty-state">
+      <h2>Nenhuma movimentação confirmada</h2>
+      <p class="muted">Importe um OFX ou CSV, revise a prévia e confirme para ver os lançamentos reais aqui.</p>
+    </article>
+  } @else {
+    <article class="card table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Descrição</th>
+            <th>Origem</th>
+            <th>Competência</th>
+            <th>Valor</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of transactions(); track item.id) {
+            <tr>
+              <td>{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
+              <td>{{ item.originalDescription }}</td>
+              <td>{{ item.accountName || item.creditCardName || '—' }}</td>
+              <td>{{ item.competenceMonth }}</td>
+              <td>{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </article>
+  }
+</section>

@@ -1,0 +1,53 @@
+using System.Text;
+using FamilyFinance.Application.Abstractions;
+using FamilyFinance.Application.Import;
+using FamilyFinance.Infrastructure.Auditing;
+using FamilyFinance.Infrastructure.Auth;
+using FamilyFinance.Infrastructure.Identity;
+using FamilyFinance.Infrastructure.Import;
+using FamilyFinance.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace FamilyFinance.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.Configure<FileStorageOptions>(configuration.GetSection(FileStorageOptions.SectionName));
+
+        services.AddDbContext<FamilyFinanceDbContext>(options =>
+            options.UseNpgsql(configuration.GetConnectionString("Default")));
+
+        services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<FamilyFinanceDbContext>());
+        services.AddScoped<IWorkspaceContext, WorkspaceContext>();
+        services.AddScoped<IUserDirectory, UserDirectory>();
+        services.AddScoped<ITokenService, TokenService>();
+        services.AddScoped<IAuditService, AuditService>();
+        services.AddScoped<IFileStorage, LocalFileStorage>();
+        services.AddScoped<IDocumentFormatDetector, DocumentFormatDetector>();
+        services.AddScoped<IPdfTextExtractor, PdfPigTextExtractor>();
+        services.AddScoped<IDocumentParser, GenericOfxParser>();
+        services.AddScoped<IDocumentParser, GenericCsvParser>();
+        services.AddScoped<IDocumentParser, GenericPdfParser>();
+
+        services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Password.RequiredLength = 8;
+                options.Password.RequireDigit = true;
+                options.Password.RequireUppercase = false;
+                options.Password.RequireNonAlphanumeric = false;
+                options.User.RequireUniqueEmail = true;
+            })
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<FamilyFinanceDbContext>()
+            .AddDefaultTokenProviders();
+
+        return services;
+    }
+}

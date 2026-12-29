@@ -1,0 +1,41 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Visão geral</h1>
+      <p class="muted">Os indicadores financeiros usam apenas lançamentos confirmados. Categorização e conciliação entram na próxima fase.</p>
+    </div>
+  </header>
+
+  <div class="grid-3">
+    <article class="card">
+      <p class="muted">Instituições</p>
+      <h2>{{ institutions() }}</h2>
+    </article>
+    <article class="card">
+      <p class="muted">Contas cadastradas</p>
+      <h2>{{ accounts() }}</h2>
+    </article>
+    <article class="card">
+      <p class="muted">Cartões cadastrados</p>
+      <h2>{{ cards() }}</h2>
+    </article>
+    <article class="card">
+      <p class="muted">Movimentações confirmadas</p>
+      <h2>{{ transactions() }}</h2>
+    </article>
+  </div>
+
+  @if (transactions() === 0) {
+    <article class="card empty-state">
+      <h2>Sem movimentações importadas</h2>
+      <p class="muted">Envie um OFX ou CSV, revise a prévia e confirme. PDFs institucionais aguardam amostras anonimizadas.</p>
+      <a class="btn btn-primary" routerLink="/importacoes">Importar extrato</a>
+    </article>
+  } @else {
+    <article class="card empty-state">
+      <h2>Lançamentos disponíveis</h2>
+      <p class="muted">Há {{ transactions() }} movimentação(ões) confirmada(s). Receitas, despesas e faturas detalhadas entram nas próximas fases.</p>
+      <a class="btn btn-primary" routerLink="/movimentacoes">Ver movimentações</a>
+    </article>
+  }
+</section>

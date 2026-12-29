@@ -1,0 +1,66 @@
+# Arquitetura — Family Finance
+
+## Visão geral
+
+Family Finance é uma aplicação web de gestão financeira familiar. O backend é uma API ASP.NET Core em camadas. O frontend é uma SPA Angular. O banco é PostgreSQL.
+
+Não há integração com Open Finance, Pluggy, Belvo ou qualquer agregador bancário. A alimentação de dados ocorre por importação de arquivos (PDF, OFX, CSV).
+
+## Camadas
+
+```text
+FamilyFinance.Client  →  FamilyFinance.API  →  FamilyFinance.Application  →  FamilyFinance.Core
+                                                              ↓
+                                                   FamilyFinance.Infrastructure
+                                                              ↓
+                                                         PostgreSQL
+```
+
+| Projeto | Responsabilidade |
+| --- | --- |
+| `FamilyFinance.Core` | Entidades, enums, objetos de valor, interfaces de domínio e regras de negócio. |
+| `FamilyFinance.Application` | Casos de uso, DTOs, serviços de aplicação e validações. |
+| `FamilyFinance.Infrastructure` | Persistência, repositórios, armazenamento de arquivos, parsers e integrações locais. |
+| `FamilyFinance.API` | Controllers, autenticação, autorização e configuração. |
+| `FamilyFinance.Client` | Interface Angular. |
+
+A API depende de Application e Infrastructure apenas para composição. Application depende de Core. Infrastructure depende de Core e Application.
+
+## Isolamento por FinancialWorkspace
+
+Todo dado financeiro pertence a um `FinancialWorkspace`. A primeira entrega usa apenas o tipo `Personal`. O tipo `Business` existe no modelo para extensibilidade futura, sem funcionalidades empresariais nesta etapa.
+
+O isolamento combina:
+
+1. Autorização: o usuário só acessa workspaces dos quais é membro.
+2. Filtro global do Entity Framework Core por `WorkspaceId`.
+3. Checagem explícita nos casos de uso.
+
+O motor de importação, parsers, normalização, categorização e conciliação é compartilhado. Os dados permanecem isolados por workspace.
+
+## Autenticação
+
+- ASP.NET Core Identity para usuários.
+- JWT de acesso de curta duração.
+- Refresh token em cookie `httpOnly`.
+- Cadastro público fechado após o bootstrap.
+- O primeiro usuário cria o workspace pessoal. O segundo entra por convite.
+
+## Frontend
+
+Angular standalone, signals, Reactive Forms e SCSS. Design system próprio. Angular Material apenas onde reduzir atrito. Gráficos ECharts entram na Fase 4.
+
+A interface é em português brasileiro, com formatação monetária `pt-BR` e estados vazios sem valores fictícios.
+
+## Infraestrutura local
+
+Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.
+
+## Segurança
+
+- Endpoints protegidos por padrão.
+- Segredos fora do Git.
+- Logs sem descrições, valores, CPF, contas ou cartões.
+- Upload futuro com limite de tamanho e validação de tipo.
+- Nunca armazenar senhas bancárias.
+- Documentos financeiros reais nunca entram no repositório.

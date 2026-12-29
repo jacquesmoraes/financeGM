@@ -1,0 +1,192 @@
+export type WorkspaceType = 'Personal' | 'Business';
+export type WorkspaceRole = 'Owner' | 'Member';
+export type AccountKind = 'Checking' | 'Savings' | 'Investment';
+export type AccountOwnership = 'Individual' | 'Joint';
+export type InvitationStatus = 'Pending' | 'Accepted' | 'Revoked' | 'Expired';
+
+export interface UserDto {
+  id: string;
+  email: string;
+  displayName: string;
+}
+
+export interface WorkspaceDto {
+  id: string;
+  name: string;
+  type: WorkspaceType;
+  role: WorkspaceRole;
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  expiresAt: string;
+  user: UserDto;
+  workspaces: WorkspaceDto[];
+}
+
+export interface SetupStatusResponse {
+  requiresBootstrap: boolean;
+}
+
+export interface MemberDto {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: WorkspaceRole;
+  joinedAt: string;
+}
+
+export interface InvitationDto {
+  id: string;
+  email: string;
+  status: InvitationStatus;
+  expiresAt: string;
+  createdAt: string;
+  inviteToken: string | null;
+}
+
+export interface InstitutionDto {
+  id: string;
+  name: string;
+  code: string | null;
+  isActive: boolean;
+}
+
+export interface AccountDto {
+  id: string;
+  institutionId: string;
+  institutionName: string;
+  name: string;
+  kind: AccountKind;
+  ownership: AccountOwnership;
+  ownerUserId: string | null;
+  ownerDisplayName: string | null;
+  currency: string;
+  isActive: boolean;
+}
+
+export interface CreditCardDto {
+  id: string;
+  institutionId: string;
+  institutionName: string;
+  holderUserId: string;
+  holderDisplayName: string;
+  name: string;
+  lastFourDigits: string | null;
+  creditLimit: number | null;
+  closingDay: number | null;
+  dueDay: number | null;
+  isActive: boolean;
+}
+
+export type DocumentFormat = 'Pdf' | 'Ofx' | 'Csv';
+export type FinancialDocumentType = 'Unknown' | 'BankStatement' | 'CreditCardInvoice' | 'InvestmentMovements' | 'InvestmentPosition';
+export type ImportBatchStatus = 'Preview' | 'Confirmed' | 'Cancelled' | 'Reversed';
+export type ImportRecordStatus = 'Ready' | 'DuplicateSuspect' | 'Invalid' | 'NeedsMapping' | 'Confirmed' | 'Skipped';
+export type TransactionKind = 'Income' | 'Expense' | 'Transfer' | 'InvoicePayment' | 'Investment' | 'Refund' | 'Fee' | 'Other';
+export type CashDirection = 'Inflow' | 'Outflow';
+export type ReviewStatus = 'Pending' | 'Confirmed';
+
+export interface ImportBatchSummaryDto {
+  id: string;
+  status: ImportBatchStatus;
+  createdAt: string;
+  confirmedAt: string | null;
+  reversedAt: string | null;
+  documentCount: number;
+  recordCount: number;
+  duplicateCount: number;
+  inconsistencyCount: number;
+}
+
+export interface ImportPreviewSummaryDto {
+  found: number;
+  newRecords: number;
+  duplicates: number;
+  categorized: number;
+  pendingReview: number;
+  incomeTotal: number;
+  expenseTotal: number;
+  transferTotal: number;
+  inconsistencies: number;
+}
+
+export interface CsvColumnMappingDto {
+  dateColumn: string;
+  descriptionColumn: string;
+  amountColumn: string | null;
+  debitColumn: string | null;
+  creditColumn: string | null;
+  externalIdColumn: string | null;
+}
+
+export interface ImportRecordDto {
+  id: string;
+  accountId: string | null;
+  creditCardId: string | null;
+  externalId: string | null;
+  transactionDate: string | null;
+  competenceMonth: string;
+  originalDescription: string;
+  amount: number | null;
+  currency: string;
+  kind: TransactionKind;
+  direction: CashDirection;
+  status: ImportRecordStatus;
+  inconsistency: string | null;
+  includeOnConfirm: boolean;
+}
+
+export interface ImportedDocumentDto {
+  id: string;
+  originalFileName: string;
+  format: DocumentFormat;
+  documentType: FinancialDocumentType;
+  parserId: string | null;
+  layoutVersion: string | null;
+  detectionConfidence: number;
+  requiresManualSelection: boolean;
+  requiresOcr: boolean;
+  requiresCsvMapping: boolean;
+  csvHeaders: string[];
+  csvMapping: CsvColumnMappingDto | null;
+  institutionId: string | null;
+  accountId: string | null;
+  creditCardId: string | null;
+  extractedTextPreview: string | null;
+  notes: string | null;
+  sha256: string;
+  records: ImportRecordDto[];
+}
+
+export interface ImportPreviewDto {
+  id: string;
+  status: ImportBatchStatus;
+  createdAt: string;
+  confirmedAt: string | null;
+  reversedAt: string | null;
+  summary: ImportPreviewSummaryDto;
+  documents: ImportedDocumentDto[];
+}
+
+export interface TransactionDto {
+  id: string;
+  accountId: string | null;
+  accountName: string | null;
+  creditCardId: string | null;
+  creditCardName: string | null;
+  transactionDate: string;
+  competenceMonth: string;
+  originalDescription: string;
+  amount: number;
+  currency: string;
+  kind: TransactionKind;
+  direction: CashDirection;
+  reviewStatus: ReviewStatus;
+  importBatchId: string | null;
+}
+
+export interface ApiError {
+  message: string;
+  errors?: Record<string, string[]>;
+}

@@ -1,0 +1,19 @@
+<section class="auth-layout">
+  <form class="auth-card card stack" [formGroup]="form" (ngSubmit)="submit()">
+    <div>
+      <p class="pill">Family Finance</p>
+      <h1>Entrar</h1>
+      <p class="muted">Acesse o workspace financeiro da família.</p>
+    </div>
+    <label>E-mail
+      <input formControlName="email" type="email" autocomplete="username">
+    </label>
+    <label>Senha
+      <input formControlName="password" type="password" autocomplete="current-password">
+    </label>
+    @if (error()) {
+      <p class="error">{{ error() }}</p>
+    }
+    <button class="btn btn-primary" type="submit" [disabled]="submitting()">Entrar</button>
+  </form>
+</section>

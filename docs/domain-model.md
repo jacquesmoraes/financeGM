@@ -1,0 +1,79 @@
+# Modelagem inicial do domínio
+
+A Fase 1 persiste o núcleo de identidade, workspace, instituições, contas, cartões, convites e auditoria. A Fase 2 acrescenta o lote de importação e as transações confirmadas.
+
+## Entidades da Fase 1
+
+### ApplicationUser
+
+Usuário autenticável via ASP.NET Core Identity. Não armazena credenciais bancárias.
+
+### FinancialWorkspace
+
+Limite de isolamento dos dados. Substitui o conceito inicial de `Household` para acomodar ambientes pessoais e, no futuro, empresariais.
+
+Campos principais: nome, tipo (`Personal` ou `Business`), moeda padrão `BRL`, fuso `America/Sao_Paulo`.
+
+### WorkspaceMember
+
+Vínculo entre usuário e workspace, com papel `Owner` ou `Member`.
+
+### WorkspaceInvitation
+
+Convite para o segundo membro. O token é armazenado apenas como hash.
+
+### FinancialInstitution
+
+Catálogo de instituições do workspace. No bootstrap pessoal: Banco do Brasil, Bradesco e XP Investimentos.
+
+### FinancialAccount
+
+Conta corrente, poupança ou conta de investimentos. Titularidade `Individual` ou `Joint`. Conta conjunta não possui titular único.
+
+### CreditCard
+
+Cartão de crédito. Pode existir sem conta corrente na mesma instituição (caso Bradesco Amex). Titular obrigatório. Limite, fechamento e vencimento são opcionais.
+
+### AuditLog
+
+Registro de operações relevantes. Não armazena payload financeiro sensível.
+
+### RefreshToken
+
+Sessão renovável. O valor do token é armazenado apenas como hash.
+
+## Entidades das fases seguintes
+
+A Fase 2 persiste ImportBatch, ImportedDocument, ImportRecord e Transaction.
+
+Ainda ficam para fases seguintes:
+
+- TransactionReconciliation
+- Merchant, Category, CategorizationRule
+- CreditCardInvoice, InstallmentPlan, Installment
+- Budget, BudgetCategory
+- InvestmentAsset, InvestmentPosition, InvestmentTransaction
+- Asset, Liability, AssetValuation
+- FinancialGoal, GoalProgress
+- CrossWorkspaceLink
+
+## Relacionamentos
+
+- Um workspace possui membros, instituições, contas, cartões, convites e logs.
+- Um usuário pode pertencer a mais de um workspace.
+- Uma instituição hospeda contas e emite cartões.
+- Uma conta individual pertence a um membro. Uma conta conjunta pertence ao workspace.
+- Um cartão sempre possui um titular.
+- Movimentações futuras apontam para conta ou cartão, nunca para ambos como origem indistinta.
+- Pagamento de fatura é conciliação entre lançamento da conta e obrigação do cartão, não uma nova despesa.
+- Investimentos e saldos bancários entram no patrimônio por referência, sem duplicar valor.
+
+## Decisões de modelagem
+
+- Conta conjunta usa `Ownership = Joint`.
+- Cartão não é modelado como conta.
+- Competência e caixa são visões distintas: `TransactionDate` para caixa, `CompetenceMonth` para despesa de cartão.
+- Valores monetários usam `decimal`.
+- Duplicidade suspeita nunca exclui lançamento automaticamente.
+- Categorias pertencem ao workspace.
+- Importação confirmada pode ser revertida com histórico de auditoria.

@@ -1,0 +1,28 @@
+<section class="auth-layout">
+  <form class="auth-card card stack" [formGroup]="form" (ngSubmit)="submit()">
+    <div>
+      <p class="pill">Primeiro acesso</p>
+      <h1>Criar o workspace familiar</h1>
+      <p class="muted">Cadastre o primeiro usuário. O segundo membro entrará depois por convite.</p>
+    </div>
+
+    <label>Seu nome
+      <input formControlName="displayName" autocomplete="name">
+    </label>
+    <label>E-mail
+      <input formControlName="email" type="email" autocomplete="username">
+    </label>
+    <label>Senha
+      <input formControlName="password" type="password" autocomplete="new-password">
+    </label>
+    <label>Nome do workspace
+      <input formControlName="workspaceName">
+    </label>
+
+    @if (error()) {
+      <p class="error">{{ error() }}</p>
+    }
+
+    <button class="btn btn-primary" type="submit" [disabled]="submitting()">Começar</button>
+  </form>
+</section>

@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: familyfinance-postgres
+    environment:
+      POSTGRES_DB: familyfinance
+      POSTGRES_USER: familyfinance
+      POSTGRES_PASSWORD: familyfinance
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U familyfinance -d familyfinance"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: src/FamilyFinance.API/Dockerfile
+    container_name: familyfinance-api
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=familyfinance;Username=familyfinance;Password=familyfinance
+      Jwt__Key: DEVELOPMENT_ONLY_CHANGE_ME_32CHARS_MIN_KEY
+      Jwt__Issuer: FamilyFinance
+      Jwt__Audience: FamilyFinance.Client
+      Cors__Origins__0: http://localhost:4200
+    ports:
+      - "5080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

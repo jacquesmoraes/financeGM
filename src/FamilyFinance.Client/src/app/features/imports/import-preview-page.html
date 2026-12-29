@@ -1,0 +1,160 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Prévia da importação</h1>
+      <p class="muted">Nada vira lançamento definitivo antes da confirmação. Duplicidades são só um alerta.</p>
+    </div>
+    <a class="btn btn-ghost" routerLink="/importacoes">Voltar</a>
+  </header>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (preview(); as batch) {
+    <div class="grid-3">
+      <article class="card"><p class="muted">Encontrados</p><h2>{{ batch.summary.found }}</h2></article>
+      <article class="card"><p class="muted">Novos</p><h2>{{ batch.summary.newRecords }}</h2></article>
+      <article class="card"><p class="muted">Duplicidades</p><h2>{{ batch.summary.duplicates }}</h2></article>
+      <article class="card"><p class="muted">Receitas</p><h2>{{ batch.summary.incomeTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
+      <article class="card"><p class="muted">Despesas</p><h2>{{ batch.summary.expenseTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2></article>
+      <article class="card"><p class="muted">Inconsistências</p><h2>{{ batch.summary.inconsistencies }}</h2></article>
+    </div>
+
+    @for (document of batch.documents; track document.id) {
+      <article class="card stack">
+        <div class="page-header">
+          <div>
+            <h2>{{ document.originalFileName }}</h2>
+            <p class="muted">{{ document.format }} · parser {{ document.parserId || 'não identificado' }} · confiança {{ document.detectionConfidence }}</p>
+          </div>
+          <span class="pill">{{ documentTypeLabel(document.documentType) }}</span>
+        </div>
+
+        @if (document.notes) {
+          <p class="muted">{{ document.notes }}</p>
+        }
+
+        @if (document.requiresOcr) {
+          <p class="error">Este PDF precisa de OCR. Não é possível confirmar lançamentos a partir de imagens.</p>
+        }
+
+        @if (document.extractedTextPreview) {
+          <pre class="preview-text">{{ document.extractedTextPreview }}</pre>
+        }
+
+        @if (batch.status === 'Preview' && document.requiresManualSelection) {
+          <form class="grid-2" [formGroup]="targetForm" (ngSubmit)="saveTarget()">
+            <label>Instituição
+              <select formControlName="institutionId">
+                <option value="">Não identificada</option>
+                @for (institution of institutions(); track institution.id) {
+                  <option [value]="institution.id">{{ institution.name }}</option>
+                }
+              </select>
+            </label>
+            <label>Destino
+              <select formControlName="target">
+                <option value="">Selecione</option>
+                @for (account of accounts(); track account.id) {
+                  <option [value]="'account:' + account.id">Conta · {{ account.name }}</option>
+                }
+                @for (card of cards(); track card.id) {
+                  <option [value]="'card:' + card.id">Cartão · {{ card.name }}</option>
+                }
+              </select>
+            </label>
+            <label>Tipo
+              <select formControlName="documentType">
+                <option value="BankStatement">Extrato</option>
+                <option value="CreditCardInvoice">Fatura</option>
+                <option value="InvestmentMovements">Movimentações de investimento</option>
+                <option value="InvestmentPosition">Posição de investimentos</option>
+              </select>
+            </label>
+            <button class="btn btn-primary" type="submit" (click)="prepareTarget(document)">Associar destino</button>
+          </form>
+        }
+
+        @if (batch.status === 'Preview' && document.requiresCsvMapping) {
+          <form class="grid-2" [formGroup]="mappingForm" (ngSubmit)="saveMapping()">
+            <label>Coluna de data
+              <select formControlName="dateColumn">
+                <option value="">Selecione</option>
+                @for (header of document.csvHeaders; track header) {
+                  <option [value]="header">{{ header }}</option>
+                }
+              </select>
+            </label>
+            <label>Coluna de descrição
+              <select formControlName="descriptionColumn">
+                <option value="">Selecione</option>
+                @for (header of document.csvHeaders; track header) {
+                  <option [value]="header">{{ header }}</option>
+                }
+              </select>
+            </label>
+            <label>Coluna de valor
+              <select formControlName="amountColumn">
+                <option value="">Selecione</option>
+                @for (header of document.csvHeaders; track header) {
+                  <option [value]="header">{{ header }}</option>
+                }
+              </select>
+            </label>
+            <button class="btn btn-primary" type="submit" (click)="prepareMapping(document)">Aplicar mapeamento</button>
+          </form>
+        }
+
+        @if (document.records.length > 0) {
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Incluir</th>
+                  <th>Data</th>
+                  <th>Descrição</th>
+                  <th>Valor</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (record of document.records; track record.id) {
+                  <tr>
+                    <td>
+                      <input
+                        type="checkbox"
+                        [checked]="record.includeOnConfirm"
+                        [disabled]="batch.status !== 'Preview' || record.status === 'Invalid'"
+                        (change)="toggle(record.id, !record.includeOnConfirm)">
+                    </td>
+                    <td>{{ record.transactionDate | date:'dd/MM/yyyy' }}</td>
+                    <td>{{ record.originalDescription }}</td>
+                    <td>{{ (record.direction === 'Outflow' ? -1 : 1) * (record.amount || 0) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+                    <td>
+                      <span class="pill">{{ recordStatusLabel(record.status) }}</span>
+                      @if (record.inconsistency) {
+                        <div class="muted">{{ record.inconsistency }}</div>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </article>
+    }
+
+    <div class="actions">
+      @if (batch.status === 'Preview') {
+        <button class="btn btn-primary" type="button" (click)="confirm()">Confirmar importação</button>
+        <button class="btn btn-ghost" type="button" (click)="cancel()">Cancelar prévia</button>
+      }
+      @if (batch.status === 'Confirmed') {
+        <a class="btn btn-primary" routerLink="/movimentacoes">Ver movimentações</a>
+        <button class="btn btn-ghost" type="button" (click)="reverse()">Reverter importação</button>
+      }
+    </div>
+  }
+</section>

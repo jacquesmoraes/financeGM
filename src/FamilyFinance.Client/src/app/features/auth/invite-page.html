@@ -1,0 +1,22 @@
+<section class="auth-layout">
+  <form class="auth-card card stack" [formGroup]="form" (ngSubmit)="submit()">
+    <div>
+      <p class="pill">Convite</p>
+      <h1>Entrar no workspace</h1>
+      <p class="muted">Crie sua senha para acessar as finanças da família.</p>
+    </div>
+    <label>Código do convite
+      <input formControlName="token">
+    </label>
+    <label>Seu nome
+      <input formControlName="displayName">
+    </label>
+    <label>Senha
+      <input formControlName="password" type="password">
+    </label>
+    @if (error()) {
+      <p class="error">{{ error() }}</p>
+    }
+    <button class="btn btn-primary" type="submit" [disabled]="submitting()">Aceitar convite</button>
+  </form>
+</section>

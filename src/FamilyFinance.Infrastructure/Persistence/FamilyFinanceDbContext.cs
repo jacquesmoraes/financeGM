@@ -1,0 +1,73 @@
+using FamilyFinance.Application.Abstractions;
+using FamilyFinance.Core.Entities;
+using FamilyFinance.Infrastructure.Identity;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+namespace FamilyFinance.Infrastructure.Persistence;
+
+public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>, IAppDbContext
+{
+    private readonly IWorkspaceContext _workspaceContext;
+
+    public FamilyFinanceDbContext(
+        DbContextOptions<FamilyFinanceDbContext> options,
+        IWorkspaceContext workspaceContext)
+        : base(options)
+    {
+        _workspaceContext = workspaceContext;
+    }
+
+    public DbSet<FinancialWorkspace> Workspaces => Set<FinancialWorkspace>();
+    public DbSet<WorkspaceMember> WorkspaceMembers => Set<WorkspaceMember>();
+    public DbSet<WorkspaceInvitation> WorkspaceInvitations => Set<WorkspaceInvitation>();
+    public DbSet<FinancialInstitution> Institutions => Set<FinancialInstitution>();
+    public DbSet<FinancialAccount> Accounts => Set<FinancialAccount>();
+    public DbSet<CreditCard> CreditCards => Set<CreditCard>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<ImportBatch> ImportBatches => Set<ImportBatch>();
+    public DbSet<ImportedDocument> ImportedDocuments => Set<ImportedDocument>();
+    public DbSet<ImportRecord> ImportRecords => Set<ImportRecord>();
+    public DbSet<Transaction> Transactions => Set<Transaction>();
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+        builder.ApplyConfigurationsFromAssembly(typeof(FamilyFinanceDbContext).Assembly);
+
+        builder.Entity<FinancialWorkspace>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.Id == _workspaceContext.WorkspaceId);
+
+        builder.Entity<WorkspaceMember>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<WorkspaceInvitation>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<FinancialInstitution>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<FinancialAccount>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<CreditCard>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<AuditLog>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<ImportBatch>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<ImportedDocument>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<ImportRecord>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<Transaction>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId == null || x.WorkspaceId == _workspaceContext.WorkspaceId);
+    }
+}

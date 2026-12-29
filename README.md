@@ -1,0 +1,67 @@
+# Family Finance
+
+Sistema web de gestão financeira familiar. A alimentação dos dados ocorre por importação de extratos, faturas e relatórios, sem Open Finance.
+
+A fundação cobre autenticação, workspace, contas e cartões. A Fase 2 acrescenta upload, prévia e confirmação de OFX/CSV, além da extração de texto de PDF. Parsers institucionais de BB, Bradesco e XP só entram depois de amostras anonimizadas.
+
+## Stack
+
+- Backend: .NET 10, ASP.NET Core, EF Core, PostgreSQL, Identity, JWT
+- Frontend: Angular 22, TypeScript, Signals, SCSS
+- Infra local: Docker Compose
+
+## Pré-requisitos
+
+- .NET SDK 10
+- Node.js 22.22.3+, 24.15+ ou 26+
+- Docker Desktop
+
+## Subir o ambiente
+
+```powershell
+docker compose up -d postgres
+```
+
+O PostgreSQL local fica em `localhost:5433` para não conflitar com outras instâncias na porta 5432.
+
+```powershell
+dotnet restore
+dotnet ef database update --project src/FamilyFinance.Infrastructure --startup-project src/FamilyFinance.API
+dotnet run --project src/FamilyFinance.API
+```
+
+Em outro terminal:
+
+```powershell
+cd src/FamilyFinance.Client
+npm install
+npm start
+```
+
+- API: http://localhost:5080
+- Swagger: http://localhost:5080/swagger
+- Client: http://localhost:4200
+
+Na primeira execução, crie o usuário inicial e o workspace pessoal. O segundo membro entra por convite.
+
+## Testes
+
+```powershell
+dotnet test
+```
+
+Os testes de integração usam Testcontainers e precisam do Docker em execução.
+
+## Documentação
+
+- [Arquitetura](docs/architecture.md)
+- [Modelagem](docs/domain-model.md)
+- [Fluxo de importação](docs/import-flow.md)
+- [Bibliotecas](docs/libraries.md)
+- [Decisões arquiteturais](docs/adr)
+
+## Segurança
+
+- Não commitar documentos financeiros reais.
+- Não armazenar senhas bancárias.
+- Não enviar documentos a serviços externos.

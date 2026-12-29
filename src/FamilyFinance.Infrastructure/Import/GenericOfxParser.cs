@@ -1,0 +1,266 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using FamilyFinance.Application.Import;
+using FamilyFinance.Core.Enums;
+using FamilyFinance.Core.Import;
+using OfxNet;
+
+namespace FamilyFinance.Infrastructure.Import;
+
+public sealed partial class GenericOfxParser : IDocumentParser
+{
+    public string ParserId => "generic-ofx";
+    public string? InstitutionCode => null;
+    public FinancialDocumentType DocumentType => FinancialDocumentType.Unknown;
+    public DocumentFormat Format => DocumentFormat.Ofx;
+    public string LayoutVersion => "ofx-sgml";
+
+    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
+        => format == DocumentFormat.Ofx ? 0.9m : 0m;
+
+    public async Task<ParseResult> ParseAsync(ParseRequest request, CancellationToken cancellationToken)
+    {
+        request.Content.Position = 0;
+        using var memory = new MemoryStream();
+        await request.Content.CopyToAsync(memory, cancellationToken);
+        var raw = DocumentTextDecoder.Decode(memory.ToArray());
+        var normalized = NormalizeBrazilianAmounts(raw);
+
+        try
+        {
+            await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(normalized));
+            var document = OfxDocument.Load(stream);
+            return CorrectDescriptions(CorrectAmounts(FromOfxNet(document, raw), raw), raw);
+        }
+        catch (Exception)
+        {
+            return FromStandardTags(raw);
+        }
+    }
+
+    private static ParseResult FromOfxNet(OfxDocument document, string raw)
+    {
+        var transactions = new List<ParsedTransaction>();
+        var documentType = FinancialDocumentType.BankStatement;
+        string? accountHint = null;
+
+        foreach (var statement in document.GetStatements())
+        {
+            if (statement is OfxCreditCardStatement)
+            {
+                documentType = FinancialDocumentType.CreditCardInvoice;
+            }
+
+            accountHint ??= TryAccountHint(statement);
+            var list = statement.TransactionList?.Transactions;
+            if (list is null)
+            {
+                continue;
+            }
+
+            foreach (var item in list)
+            {
+                var description = FirstNonEmpty(item.Name, item.Memo, item.Memo2, item.FitId) ?? "Lançamento OFX";
+                var classified = TransactionClassifier.Classify(item.Amount, item.TxType.ToString());
+                transactions.Add(new ParsedTransaction(
+                    string.IsNullOrWhiteSpace(item.FitId) ? null : item.FitId,
+                    DateOnly.FromDateTime(item.DatePosted.DateTime),
+                    DateOnly.FromDateTime(item.DatePosted.DateTime),
+                    description,
+                    item.Amount,
+                    "BRL",
+                    classified.Kind,
+                    null,
+                    null,
+                    null));
+            }
+        }
+
+        if (transactions.Count == 0)
+        {
+            return FromStandardTags(raw);
+        }
+
+        return new ParseResult(
+            documentType,
+            DetectInstitution(raw),
+            accountHint,
+            transactions,
+            [],
+            false,
+            false,
+            null,
+            null);
+    }
+
+    private static ParseResult CorrectAmounts(ParseResult result, string raw)
+    {
+        var amounts = AmountTagRegex().Matches(raw)
+            .Select(match => BrazilianMoneyParser.TryParse(match.Groups[1].Value, out var amount) ? amount : (decimal?)null)
+            .Where(amount => amount.HasValue)
+            .Select(amount => amount!.Value)
+            .ToList();
+
+        if (amounts.Count != result.Transactions.Count)
+        {
+            var fallback = FromStandardTags(raw);
+            return fallback.Transactions.Count > 0 ? fallback : result;
+        }
+
+        var corrected = result.Transactions.Select((transaction, index) =>
+        {
+            var classified = TransactionClassifier.Classify(amounts[index]);
+            return transaction with
+            {
+                SignedAmount = amounts[index],
+                Kind = classified.Kind
+            };
+        }).ToList();
+
+        return result with { Transactions = corrected };
+    }
+
+    private static ParseResult CorrectDescriptions(ParseResult result, string raw)
+    {
+        var tagged = FromStandardTags(raw);
+        if (tagged.Transactions.Count == 0)
+        {
+            return result;
+        }
+
+        var byFitId = tagged.Transactions
+            .Where(x => !string.IsNullOrWhiteSpace(x.ExternalId))
+            .GroupBy(x => x.ExternalId!)
+            .ToDictionary(group => group.Key, group => group.First());
+
+        var corrected = result.Transactions.Select((transaction, index) =>
+        {
+            ParsedTransaction? source = null;
+            if (!string.IsNullOrWhiteSpace(transaction.ExternalId))
+            {
+                byFitId.TryGetValue(transaction.ExternalId, out source);
+            }
+
+            source ??= index < tagged.Transactions.Count ? tagged.Transactions[index] : null;
+            return source is null
+                ? transaction
+                : transaction with { Description = source.Description };
+        }).ToList();
+
+        return result with { Transactions = corrected };
+    }
+
+    private static ParseResult FromStandardTags(string raw)
+    {
+        var transactions = new List<ParsedTransaction>();
+        var documentType = raw.Contains("CCSTMTRS", StringComparison.OrdinalIgnoreCase)
+            || raw.Contains("CREDITCARDMSGSRSV1", StringComparison.OrdinalIgnoreCase)
+            ? FinancialDocumentType.CreditCardInvoice
+            : FinancialDocumentType.BankStatement;
+
+        var blocks = StmtTrnRegex().Matches(raw).Cast<Match>().Select(match => match.Value).ToList();
+        if (blocks.Count == 0)
+        {
+            blocks = UnclosedStmtTrnRegex().Matches(raw).Cast<Match>().Select(match => match.Value).ToList();
+        }
+
+        foreach (var block in blocks)
+        {
+            var dateRaw = ReadTag(block, "DTPOSTED") ?? ReadTag(block, "DTUSER");
+            var amountRaw = ReadTag(block, "TRNAMT");
+            var description = System.Net.WebUtility.HtmlDecode(
+                FirstNonEmpty(ReadTag(block, "NAME"), ReadTag(block, "MEMO"), ReadTag(block, "FITID")) ?? "Lançamento OFX");
+            if (!BrazilianDateParser.TryParse(dateRaw, out var date) || !BrazilianMoneyParser.TryParse(amountRaw, out var amount))
+            {
+                continue;
+            }
+
+            var classified = TransactionClassifier.Classify(amount, ReadTag(block, "TRNTYPE"));
+            transactions.Add(new ParsedTransaction(
+                ReadTag(block, "FITID"),
+                date,
+                date,
+                description,
+                amount,
+                "BRL",
+                classified.Kind,
+                null,
+                null,
+                null));
+        }
+
+        var warnings = transactions.Count == 0
+            ? new[] { "Nenhuma transação OFX padrão foi encontrada." }
+            : Array.Empty<string>();
+
+        return new ParseResult(
+            documentType,
+            DetectInstitution(raw),
+            ReadTag(raw, "ACCTID"),
+            transactions,
+            warnings,
+            false,
+            false,
+            null,
+            null);
+    }
+
+    private static string? TryAccountHint(object statement)
+    {
+        var account = statement.GetType().GetProperty("Account")?.GetValue(statement);
+        return account?.GetType().GetProperty("AccountNumber")?.GetValue(account)?.ToString()
+            ?? account?.GetType().GetProperty("AccountId")?.GetValue(account)?.ToString();
+    }
+
+    private static string? DetectInstitution(string raw)
+    {
+        var org = ReadTag(raw, "ORG") ?? string.Empty;
+        var bankId = ReadTag(raw, "BANKID") ?? string.Empty;
+        if (bankId is "001" or "1" || org.Contains("BRASIL", StringComparison.OrdinalIgnoreCase))
+        {
+            return "BB";
+        }
+
+        if (bankId is "237" || org.Contains("BRADESCO", StringComparison.OrdinalIgnoreCase))
+        {
+            return "BRADESCO";
+        }
+
+        if (org.Contains("XP", StringComparison.OrdinalIgnoreCase))
+        {
+            return "XP";
+        }
+
+        return null;
+    }
+
+    private static string NormalizeBrazilianAmounts(string raw)
+        => AmountTagRegex().Replace(raw, match =>
+        {
+            var value = match.Groups[1].Value.Trim();
+            if (value.Contains(',') && !value.Contains('.'))
+            {
+                value = value.Replace(',', '.');
+            }
+
+            return $"<TRNAMT>{value}";
+        });
+
+    private static string? ReadTag(string source, string tag)
+    {
+        var match = Regex.Match(source, $"<{tag}>([^<\\r\\n]+)", RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value.Trim() : null;
+    }
+
+    private static string? FirstNonEmpty(params string?[] values)
+        => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+
+    [GeneratedRegex(@"<STMTTRN>[\s\S]*?</STMTTRN>", RegexOptions.IgnoreCase)]
+    private static partial Regex StmtTrnRegex();
+
+    [GeneratedRegex(@"<STMTTRN>[\s\S]*?(?=<STMTTRN>|</BANKTRANLIST>|$)", RegexOptions.IgnoreCase)]
+    private static partial Regex UnclosedStmtTrnRegex();
+
+    [GeneratedRegex(@"<TRNAMT>([^<\r\n]+)", RegexOptions.IgnoreCase)]
+    private static partial Regex AmountTagRegex();
+}

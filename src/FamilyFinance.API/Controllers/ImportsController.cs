@@ -1,0 +1,97 @@
+using FamilyFinance.Application.Contracts;
+using FamilyFinance.Application.Services;
+using FamilyFinance.Core.Enums;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FamilyFinance.API.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/imports")]
+public sealed class ImportsController : ControllerBase
+{
+    private readonly ImportService _imports;
+
+    public ImportsController(ImportService imports)
+    {
+        _imports = imports;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<ImportBatchSummaryDto>>> List(CancellationToken cancellationToken)
+        => Ok(await _imports.ListAsync(cancellationToken));
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<ImportPreviewDto>> Get(Guid id, CancellationToken cancellationToken)
+        => Ok(await _imports.GetAsync(id, cancellationToken));
+
+    [HttpPost]
+    [RequestSizeLimit(25_000_000)]
+    public async Task<ActionResult<ImportPreviewDto>> Upload(
+        [FromForm] List<IFormFile> files,
+        [FromForm] Guid? accountId,
+        [FromForm] Guid? creditCardId,
+        [FromForm] Guid? institutionId,
+        [FromForm] FinancialDocumentType? documentType,
+        CancellationToken cancellationToken)
+    {
+        var streams = new List<Stream>();
+        try
+        {
+            var uploaded = new List<UploadedImportFile>();
+            foreach (var file in files)
+            {
+                var stream = file.OpenReadStream();
+                streams.Add(stream);
+                uploaded.Add(new UploadedImportFile(file.FileName, file.ContentType, stream));
+            }
+
+            var preview = await _imports.UploadAsync(uploaded, accountId, creditCardId, institutionId, documentType, cancellationToken);
+            return Ok(preview);
+        }
+        finally
+        {
+            foreach (var stream in streams)
+            {
+                await stream.DisposeAsync();
+            }
+        }
+    }
+
+    [HttpPost("{id:guid}/documents/{documentId:guid}/target")]
+    public async Task<ActionResult<ImportPreviewDto>> SelectTarget(
+        Guid id,
+        Guid documentId,
+        SelectImportTargetRequest request,
+        CancellationToken cancellationToken)
+        => Ok(await _imports.SelectTargetAsync(id, documentId, request, cancellationToken));
+
+    [HttpPost("{id:guid}/documents/{documentId:guid}/csv-mapping")]
+    public async Task<ActionResult<ImportPreviewDto>> MapCsv(
+        Guid id,
+        Guid documentId,
+        CsvColumnMappingDto mapping,
+        CancellationToken cancellationToken)
+        => Ok(await _imports.ApplyCsvMappingAsync(id, documentId, mapping, cancellationToken));
+
+    [HttpPatch("{id:guid}/records/{recordId:guid}")]
+    public async Task<ActionResult<ImportPreviewDto>> UpdateRecord(
+        Guid id,
+        Guid recordId,
+        UpdateImportRecordRequest request,
+        CancellationToken cancellationToken)
+        => Ok(await _imports.UpdateRecordAsync(id, recordId, request, cancellationToken));
+
+    [HttpPost("{id:guid}/confirm")]
+    public async Task<ActionResult<ImportPreviewDto>> Confirm(Guid id, CancellationToken cancellationToken)
+        => Ok(await _imports.ConfirmAsync(id, cancellationToken));
+
+    [HttpPost("{id:guid}/cancel")]
+    public async Task<ActionResult<ImportPreviewDto>> Cancel(Guid id, CancellationToken cancellationToken)
+        => Ok(await _imports.CancelAsync(id, cancellationToken));
+
+    [HttpPost("{id:guid}/reverse")]
+    public async Task<ActionResult<ImportPreviewDto>> Reverse(Guid id, CancellationToken cancellationToken)
+        => Ok(await _imports.ReverseAsync(id, cancellationToken));
+}

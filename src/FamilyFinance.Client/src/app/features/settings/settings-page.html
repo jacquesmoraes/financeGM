@@ -1,0 +1,171 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Configurações</h1>
+      <p class="muted">Membros, instituições, contas e cartões do workspace familiar.</p>
+    </div>
+  </header>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  <div class="grid-2">
+    <article class="card stack">
+      <h2>Membros</h2>
+      <div class="list">
+        @for (member of members(); track member.userId) {
+          <div class="list-item">
+            <div>
+              <strong>{{ member.displayName }}</strong>
+              <div class="muted">{{ member.email }}</div>
+            </div>
+            <span class="pill">{{ member.role === 'Owner' ? 'Responsável' : 'Membro' }}</span>
+          </div>
+        }
+      </div>
+
+      @if (auth.currentWorkspace()?.role === 'Owner') {
+        <form class="stack" [formGroup]="inviteForm" (ngSubmit)="invite()">
+          <label>Convidar por e-mail
+            <input formControlName="email" type="email">
+          </label>
+          <button class="btn btn-primary" type="submit">Gerar convite</button>
+        </form>
+      }
+
+      @if (inviteLink()) {
+        <p class="muted">Compartilhe este link com o segundo membro:</p>
+        <code>{{ inviteLink() }}</code>
+      }
+    </article>
+
+    <article class="card stack">
+      <h2>Instituições</h2>
+      <div class="list">
+        @for (institution of institutions(); track institution.id) {
+          <div class="list-item">
+            <strong>{{ institution.name }}</strong>
+            <span class="muted">{{ institution.code }}</span>
+          </div>
+        }
+      </div>
+      <form class="stack" [formGroup]="institutionForm" (ngSubmit)="saveInstitution()">
+        <label>Nome
+          <input formControlName="name">
+        </label>
+        <label>Código
+          <input formControlName="code">
+        </label>
+        <button class="btn btn-primary" type="submit">Adicionar instituição</button>
+      </form>
+    </article>
+  </div>
+
+  <div class="grid-2">
+    <article class="card stack">
+      <h2>Contas</h2>
+      @if (accounts().length === 0) {
+        <p class="muted">Nenhuma conta cadastrada. Inclua a conta conjunta do Banco do Brasil e a conta XP.</p>
+      }
+      <div class="list">
+        @for (account of accounts(); track account.id) {
+          <div class="list-item">
+            <div>
+              <strong>{{ account.name }}</strong>
+              <div class="muted">{{ account.institutionName }} · {{ kindLabel(account.kind) }}</div>
+            </div>
+            <span class="pill">{{ account.ownership === 'Joint' ? 'Conjunta' : account.ownerDisplayName }}</span>
+          </div>
+        }
+      </div>
+      <form class="stack" [formGroup]="accountForm" (ngSubmit)="saveAccount()">
+        <label>Instituição
+          <select formControlName="institutionId">
+            @for (institution of institutions(); track institution.id) {
+              <option [value]="institution.id">{{ institution.name }}</option>
+            }
+          </select>
+        </label>
+        <label>Nome
+          <input formControlName="name">
+        </label>
+        <label>Tipo
+          <select formControlName="kind">
+            <option value="Checking">Conta corrente</option>
+            <option value="Savings">Poupança</option>
+            <option value="Investment">Investimentos</option>
+          </select>
+        </label>
+        <label>Titularidade
+          <select formControlName="ownership">
+            <option value="Joint">Conjunta</option>
+            <option value="Individual">Individual</option>
+          </select>
+        </label>
+        @if (accountForm.controls.ownership.value === 'Individual') {
+          <label>Titular
+            <select formControlName="ownerUserId">
+              @for (member of members(); track member.userId) {
+                <option [value]="member.userId">{{ member.displayName }}</option>
+              }
+            </select>
+          </label>
+        }
+        <button class="btn btn-primary" type="submit">Adicionar conta</button>
+      </form>
+    </article>
+
+    <article class="card stack">
+      <h2>Cartões</h2>
+      @if (cards().length === 0) {
+        <p class="muted">Nenhum cartão cadastrado. O cartão pode existir sem conta corrente na mesma instituição.</p>
+      }
+      <div class="list">
+        @for (card of cards(); track card.id) {
+          <div class="list-item">
+            <div>
+              <strong>{{ card.name }}</strong>
+              <div class="muted">{{ card.institutionName }} · {{ card.holderDisplayName }}</div>
+            </div>
+            <span class="pill">{{ card.lastFourDigits ? '•••• ' + card.lastFourDigits : 'Sem final' }}</span>
+          </div>
+        }
+      </div>
+      <form class="stack" [formGroup]="cardForm" (ngSubmit)="saveCard()">
+        <label>Instituição
+          <select formControlName="institutionId">
+            @for (institution of institutions(); track institution.id) {
+              <option [value]="institution.id">{{ institution.name }}</option>
+            }
+          </select>
+        </label>
+        <label>Titular
+          <select formControlName="holderUserId">
+            @for (member of members(); track member.userId) {
+              <option [value]="member.userId">{{ member.displayName }}</option>
+            }
+          </select>
+        </label>
+        <label>Nome
+          <input formControlName="name">
+        </label>
+        <label>Final do cartão
+          <input formControlName="lastFourDigits" maxlength="4">
+        </label>
+        <label>Limite
+          <input formControlName="creditLimit" type="number" min="0" step="0.01">
+        </label>
+        <div class="grid-2">
+          <label>Dia de fechamento
+            <input formControlName="closingDay" type="number" min="1" max="28">
+          </label>
+          <label>Dia de vencimento
+            <input formControlName="dueDay" type="number" min="1" max="28">
+          </label>
+        </div>
+        <button class="btn btn-primary" type="submit">Adicionar cartão</button>
+      </form>
+    </article>
+  </div>
+</section>

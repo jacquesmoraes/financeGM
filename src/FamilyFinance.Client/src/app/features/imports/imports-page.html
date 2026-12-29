@@ -1,0 +1,57 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Importações</h1>
+      <p class="muted">Envie OFX ou CSV para gerar a prévia. PDFs de BB e Bradesco aguardam amostras anonimizadas e, por enquanto, só têm o texto extraído.</p>
+    </div>
+  </header>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  <article class="card stack">
+    <h2>Novo lote</h2>
+    <form class="stack" [formGroup]="form" (ngSubmit)="upload()">
+      <label>Arquivos
+        <input type="file" multiple accept=".pdf,.ofx,.qfx,.csv" (change)="onFiles($event)">
+      </label>
+      <label>Conta ou cartão de destino
+        <select formControlName="target">
+          <option value="">Selecionar depois da detecção</option>
+          @for (account of accounts(); track account.id) {
+            <option [value]="'account:' + account.id">Conta · {{ account.name }}</option>
+          }
+          @for (card of cards(); track card.id) {
+            <option [value]="'card:' + card.id">Cartão · {{ card.name }}</option>
+          }
+        </select>
+      </label>
+      <button class="btn btn-primary" type="submit" [disabled]="uploading()">
+        {{ uploading() ? 'Enviando…' : 'Gerar prévia' }}
+      </button>
+    </form>
+    @if (selectedFiles().length > 0) {
+      <p class="muted">{{ selectedFiles().length }} arquivo(s) selecionado(s).</p>
+    }
+  </article>
+
+  <article class="card">
+    <h2>Histórico</h2>
+    @if (batches().length === 0) {
+      <p class="muted">Nenhuma importação ainda. Cadastre contas e cartões antes de enviar o primeiro extrato.</p>
+    } @else {
+      <div class="list">
+        @for (batch of batches(); track batch.id) {
+          <a class="list-item" [routerLink]="['/importacoes', batch.id]">
+            <div>
+              <strong>{{ batch.createdAt | date:'dd/MM/yyyy HH:mm' }}</strong>
+              <div class="muted">{{ batch.documentCount }} documento(s) · {{ batch.recordCount }} lançamento(s)</div>
+            </div>
+            <span class="pill">{{ statusLabel(batch.status) }}</span>
+          </a>
+        }
+      </div>
+    }
+  </article>
+</section>

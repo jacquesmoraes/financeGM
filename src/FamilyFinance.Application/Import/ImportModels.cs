@@ -1,0 +1,83 @@
+using FamilyFinance.Core.Enums;
+
+namespace FamilyFinance.Application.Import;
+
+public sealed record ParsedTransaction(
+    string? ExternalId,
+    DateOnly Date,
+    DateOnly? PostedDate,
+    string Description,
+    decimal SignedAmount,
+    string Currency,
+    TransactionKind Kind,
+    int? InstallmentNumber,
+    int? InstallmentTotal,
+    int? SourcePage);
+
+public sealed record ParseResult(
+    FinancialDocumentType DocumentType,
+    string? InstitutionCode,
+    string? AccountHint,
+    IReadOnlyList<ParsedTransaction> Transactions,
+    IReadOnlyList<string> Warnings,
+    bool RequiresOcr,
+    bool RequiresCsvMapping,
+    IReadOnlyList<string>? CsvHeaders,
+    string? ExtractedTextPreview);
+
+public sealed record DocumentDetection(
+    DocumentFormat Format,
+    bool LooksLikeText);
+
+public sealed record ParserScore(
+    IDocumentParser Parser,
+    decimal Confidence);
+
+public sealed record ParseRequest(
+    Stream Content,
+    string FileName,
+    DocumentFormat Format,
+    CsvColumnMapping? CsvMapping);
+
+public sealed record CsvColumnMapping(
+    string DateColumn,
+    string DescriptionColumn,
+    string? AmountColumn,
+    string? DebitColumn,
+    string? CreditColumn,
+    string? ExternalIdColumn);
+
+public sealed record PdfExtractionResult(
+    string Text,
+    int PageCount,
+    bool RequiresOcr);
+
+public interface IDocumentParser
+{
+    string ParserId { get; }
+    string? InstitutionCode { get; }
+    FinancialDocumentType DocumentType { get; }
+    DocumentFormat Format { get; }
+    string LayoutVersion { get; }
+
+    decimal Score(string fileName, DocumentFormat format, string? sampleText);
+
+    Task<ParseResult> ParseAsync(ParseRequest request, CancellationToken cancellationToken);
+}
+
+public interface IDocumentFormatDetector
+{
+    DocumentDetection Detect(string fileName, ReadOnlySpan<byte> header);
+}
+
+public interface IPdfTextExtractor
+{
+    PdfExtractionResult Extract(Stream content);
+}
+
+public interface IFileStorage
+{
+    Task<string> SaveAsync(Guid workspaceId, Guid batchId, Guid documentId, string extension, Stream content, CancellationToken cancellationToken);
+
+    Task<Stream> OpenReadAsync(string storagePath, CancellationToken cancellationToken);
+}
