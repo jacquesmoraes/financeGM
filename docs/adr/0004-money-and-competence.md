@@ -23,4 +23,5 @@ O sistema precisa distinguir fluxo de caixa de despesas por competência, especi
 
 - Dashboard e relatórios devem escolher a visão explicitamente.
 - Cálculos de orçamento usam competência.
-- Indicadores de saldo usam caixa.
+- Indicadores de saldo usam o saldo declarado com data de referência até o período escolhido.
+- A data original da compra permanece disponível mesmo quando a competência da parcela é posterior.

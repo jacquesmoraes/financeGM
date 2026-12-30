@@ -226,6 +226,7 @@ export class FinanceApiService {
     if (filters?.accountId) params = params.set('accountId', filters.accountId);
     if (filters?.creditCardId) params = params.set('creditCardId', filters.creditCardId);
     if (filters?.categoryId) params = params.set('categoryId', filters.categoryId);
+    if (filters?.view) params = params.set('view', filters.view);
     return params;
   }
 

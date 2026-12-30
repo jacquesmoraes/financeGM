@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Visão geral</h1>
-      <p class="muted">Os indicadores usam só lançamentos confirmados. Patrimônio, orçamento e metas entram nas fases seguintes.</p>
+      <p class="muted">Os indicadores usam só lançamentos confirmados. A competência, o caixa e a data da compra ficam separados.</p>
     </div>
   </header>
 
@@ -19,6 +19,12 @@
         @for (month of months; track month.value) {
           <option [ngValue]="month.value">{{ month.label }}</option>
         }
+      </select>
+    </label>
+    <label>Visão
+      <select formControlName="view">
+        <option value="Competence">Competência</option>
+        <option value="Cash">Caixa / data do lançamento</option>
       </select>
     </label>
     <label>De
@@ -82,44 +88,58 @@
         <a class="btn btn-primary" routerLink="/importacoes">Importar extrato</a>
       </article>
     } @else {
-      @if ((data.indicatorNotes ?? []).length > 0) {
-        <article class="card">
-          @for (note of data.indicatorNotes; track note) {
-            <p class="muted">{{ note }}</p>
-          }
-        </article>
-      }
+      <article class="card">
+        <p class="muted">{{ data.periodLabel }}</p>
+        @if (data.indicatorsPartial) {
+          <p class="pill">Indicadores parciais neste período</p>
+        }
+        @for (note of data.indicatorNotes; track note) {
+          <p class="muted">{{ note }}</p>
+        }
+      </article>
       <div class="grid-3">
         <button class="card indicator" type="button" (click)="openMovements('Income')">
-          <p class="muted">Receitas do período</p>
+          <p class="muted">{{ data.view === 'Competence' ? 'Receitas da competência' : 'Receitas pela data do lançamento' }}</p>
           <h2>{{ data.income | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
           @if (data.previous.incomeChangePercent !== null) {
             <span class="pill">{{ data.previous.incomeChangePercent | number:'1.1-1' }}% vs período anterior</span>
+          } @else if (data.previous.note) {
+            <p class="muted">{{ data.previous.note }}</p>
           }
         </button>
         <button class="card indicator" type="button" (click)="openMovements('Expense')">
-          <p class="muted">Despesas do período</p>
+          <p class="muted">{{ data.view === 'Competence' ? 'Despesas da competência' : 'Despesas pela data do lançamento' }}</p>
           <h2>{{ data.expenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
           @if (data.previous.expenseChangePercent !== null) {
             <span class="pill">{{ data.previous.expenseChangePercent | number:'1.1-1' }}% vs período anterior</span>
+          } @else if (data.previous.note) {
+            <p class="muted">{{ data.previous.note }}</p>
           }
         </button>
         <article class="card">
-          <p class="muted">Resultado financeiro</p>
+          <p class="muted">{{ data.view === 'Competence' ? 'Resultado por competência' : 'Resultado pela data do lançamento' }}</p>
           <h2>{{ data.result | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </article>
+        <article class="card">
+          <p class="muted">Movimentação de caixa das contas</p>
+          <h2>{{ data.cashMovement | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+          <p class="muted">Entradas {{ data.cashInflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · saídas {{ data.cashOutflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
         </article>
         <button class="card indicator" type="button" (click)="openMovements('Contribution')">
           <p class="muted">Aportes realizados</p>
           <h2>{{ data.contributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
         </button>
         <article class="card">
-          <p class="muted">Saldo disponível</p>
-          @if (data.availableBalance !== null) {
-            <h2>{{ data.availableBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-            <p class="muted">Último saldo declarado em {{ data.accountsWithBalance }} conta(s).</p>
+          <p class="muted">{{ balanceKindLabel(data.balanceKind) }}</p>
+          @if (data.declaredClosingBalance !== null) {
+            <h2>{{ data.declaredClosingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+            <p class="muted">Saldo final declarado em {{ data.accountsWithBalance }} conta(s)@if (data.balanceReferenceDate) {, referência {{ data.balanceReferenceDate | date:'dd/MM/yyyy' }}}</p>
           } @else {
             <h2>—</h2>
-            <p class="muted">Aparece quando um extrato confirmado informar o saldo da conta.</p>
+            <p class="muted">Aparece quando um extrato confirmado informar o saldo da conta com data até o fim do período.</p>
+          }
+          @if (data.bankAvailableBalance !== null) {
+            <p class="muted">Saldo disponível informado pelo banco: {{ data.bankAvailableBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} em {{ data.accountsWithAvailableBalance }} conta(s).</p>
           }
         </article>
         <button class="card indicator" type="button" (click)="openMovements('CardExpense')">
@@ -128,26 +148,43 @@
         </button>
         <a class="card indicator" routerLink="/cartoes">
           <p class="muted">Total das faturas</p>
-          <h2>{{ data.invoiceTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+          @if (data.invoiceTotalApplies) {
+            <h2>{{ data.invoiceTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+            <p class="muted">Soma das faturas da competência filtrada.</p>
+          } @else {
+            <h2>—</h2>
+            <p class="muted">Este indicador segue a competência da fatura e não o intervalo de datas da compra.</p>
+          }
         </a>
         <a class="card indicator" routerLink="/cartoes">
           <p class="muted">Comprometimento futuro</p>
           <h2>{{ data.futureCommitment | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-          <p class="muted">Parcelas projetadas, ainda não lançadas como despesa.</p>
+          <p class="muted">Posição atual das parcelas projetadas. Independente do período escolhido.</p>
         </a>
       </div>
 
-      @if (data.pendingReviewCount > 0) {
+      @if (data.pendingReviewCount > 0 || data.unknownNatureCount > 0) {
         <article class="card empty-state">
           <h2>{{ data.pendingReviewCount }} lançamento(s) para revisar</h2>
+          @if (data.unknownNatureCount > 0) {
+            <p class="muted">{{ data.unknownNatureCount }} lançamento(s) com natureza ainda desconhecida. Eles não entram como receita ou despesa.</p>
+          }
+          @if (data.missingDocumentCount > 0) {
+            <p class="muted">{{ data.missingDocumentCount }} documento(s) esperado(s) ainda não importado(s) nesta competência.</p>
+          }
           <a class="btn btn-primary" routerLink="/pendencias">Abrir pendências</a>
+        </article>
+      } @else if (data.missingDocumentCount > 0) {
+        <article class="card empty-state">
+          <h2>{{ data.missingDocumentCount }} documento(s) esperado(s) ainda não importado(s)</h2>
+          <p class="muted">Os indicadores desta competência permanecem parciais até a cobertura documental.</p>
         </article>
       }
 
       <div class="grid-2">
         <article class="card">
           <h2>Receitas e despesas</h2>
-          <p class="muted">Clique em um mês para abrir os lançamentos.</p>
+          <p class="muted">{{ data.view === 'Competence' ? 'O gráfico usa a mesma competência dos indicadores.' : 'O gráfico usa a data original do lançamento.' }} Clique em um mês para abrir os lançamentos correspondentes.</p>
           <app-chart-panel [options]="monthlyChart()" (chartClick)="onMonthlyClick($event)" />
         </article>
         <article class="card">

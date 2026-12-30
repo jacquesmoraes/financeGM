@@ -44,4 +44,13 @@ public static class FinancialTotals
 
     public static decimal CardExpenses(IEnumerable<MovementSlice> items) =>
         items.Where(x => x.CreditCardId is not null).Sum(x => SignedExpense(x.Kind, x.Amount));
+
+    public static decimal AccountCashInflow(IEnumerable<MovementSlice> items) =>
+        items.Where(x => x.AccountId is not null && x.Direction == CashDirection.Inflow).Sum(x => x.Amount);
+
+    public static decimal AccountCashOutflow(IEnumerable<MovementSlice> items) =>
+        items.Where(x => x.AccountId is not null && x.Direction == CashDirection.Outflow).Sum(x => x.Amount);
+
+    public static decimal AccountCashMovement(IEnumerable<MovementSlice> items) =>
+        AccountCashInflow(items) - AccountCashOutflow(items);
 }

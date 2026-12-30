@@ -130,11 +130,21 @@ public sealed class CardInvoiceTests : IClassFixture<ApiFactory>, IAsyncLifetime
         (await client.PostAsync($"/api/imports/{preview.Id}/confirm", null)).EnsureSuccessStatusCode();
 
         var december = await client.GetFromJsonAsync<List<TransactionDto>>(
-            "/api/transactions?from=2026-12-01&to=2026-12-31",
+            "/api/transactions?competenceMonth=2026-12",
             JsonOptions);
         var stored = Assert.Single(december!, x => x.OriginalDescription.Contains("05/05", StringComparison.Ordinal));
         Assert.Equal(new DateOnly(2026, 7, 18), stored.TransactionDate);
         Assert.Equal("2026-12", stored.CompetenceMonth);
+
+        var decemberDates = await client.GetFromJsonAsync<List<TransactionDto>>(
+            "/api/transactions?from=2026-12-01&to=2026-12-31",
+            JsonOptions);
+        Assert.DoesNotContain(decemberDates!, x => x.OriginalDescription.Contains("05/05", StringComparison.Ordinal));
+
+        var julyDates = await client.GetFromJsonAsync<List<TransactionDto>>(
+            "/api/transactions?from=2026-07-01&to=2026-07-31",
+            JsonOptions);
+        Assert.Contains(julyDates!, x => x.OriginalDescription.Contains("05/05", StringComparison.Ordinal));
 
         var cards = await client.GetFromJsonAsync<List<CardOverviewDto>>("/api/cards", JsonOptions);
         var overview = Assert.Single(cards!);

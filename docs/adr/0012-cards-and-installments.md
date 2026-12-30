@@ -23,4 +23,4 @@ A fatura atual caía na última fatura histórica quando a competência corrente
 
 - Layouts de saldo anterior, IOF e compras internacionais da fatura Amex continuam pendentes de amostra.
 - Pagamento bancário sem conciliação com o cartão não é associado por adivinhação.
-- A consistência entre competência, caixa e data da compra no dashboard permanece na etapa seguinte.
+- A consistência entre competência, caixa e data da compra no dashboard foi tratada na etapa seguinte.

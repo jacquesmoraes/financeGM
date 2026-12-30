@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Movimentações</h1>
-      <p class="muted">Filtre o histórico, revise categorias e abra a origem de cada lançamento confirmado.</p>
+      <p class="muted">As datas filtram o dia do lançamento. A competência filtra o mês da despesa ou da fatura, sem puxar o mês inteiro quando o intervalo de datas é parcial.</p>
     </div>
     <a class="btn btn-primary" routerLink="/importacoes">Nova importação</a>
   </header>
@@ -13,6 +13,9 @@
     </label>
     <label>Até
       <input type="date" formControlName="to">
+    </label>
+    <label>Competência
+      <input type="month" formControlName="competenceMonth">
     </label>
     <label>Busca
       <input type="search" formControlName="search" placeholder="Descrição">

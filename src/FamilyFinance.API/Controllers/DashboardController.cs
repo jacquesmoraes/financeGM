@@ -28,9 +28,10 @@ public sealed class DashboardController : ControllerBase
         [FromQuery] Guid? accountId,
         [FromQuery] Guid? creditCardId,
         [FromQuery] Guid? categoryId,
+        [FromQuery] string? view,
         CancellationToken cancellationToken)
         => Ok(await _dashboard.GetAsync(
-            new DashboardFilter(year, month, from, to, holderUserId, institutionId, accountId, creditCardId, categoryId),
+            new DashboardFilter(year, month, from, to, holderUserId, institutionId, accountId, creditCardId, categoryId, view),
             cancellationToken));
 }
 

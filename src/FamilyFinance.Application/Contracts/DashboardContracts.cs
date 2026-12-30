@@ -9,7 +9,8 @@ public sealed record DashboardFilter(
     Guid? InstitutionId,
     Guid? AccountId,
     Guid? CreditCardId,
-    Guid? CategoryId);
+    Guid? CategoryId,
+    string? View = null);
 
 public sealed record PeriodComparisonDto(
     DateOnly From,
@@ -18,7 +19,10 @@ public sealed record PeriodComparisonDto(
     decimal Expenses,
     decimal Result,
     decimal? IncomeChangePercent,
-    decimal? ExpenseChangePercent);
+    decimal? ExpenseChangePercent,
+    bool PreviousHasCoverage,
+    bool IsComparable,
+    string? Note);
 
 public sealed record MonthlyPointDto(int Year, int Month, decimal Income, decimal Expenses);
 
@@ -42,7 +46,23 @@ public sealed record DashboardDto(
     PeriodComparisonDto Previous,
     IReadOnlyList<MonthlyPointDto> Monthly,
     IReadOnlyList<CategorySliceDto> ExpensesByCategory,
-    IReadOnlyList<string> IndicatorNotes);
+    IReadOnlyList<string> IndicatorNotes,
+    string View,
+    string DateBasis,
+    decimal CashInflow,
+    decimal CashOutflow,
+    decimal CashMovement,
+    decimal? DeclaredClosingBalance,
+    decimal? BankAvailableBalance,
+    DateOnly? BalanceReferenceDate,
+    string BalanceKind,
+    int AccountsWithAvailableBalance,
+    bool IndicatorsPartial,
+    int UnknownNatureCount,
+    int MissingDocumentCount,
+    bool InvoiceTotalApplies,
+    bool FutureCommitmentIsCurrent,
+    string PeriodLabel);
 
 public sealed record ExpensesAnalysisDto(
     string CompetenceMonth,
@@ -51,4 +71,7 @@ public sealed record ExpensesAnalysisDto(
     decimal? ChangePercent,
     bool HasTransactions,
     IReadOnlyList<CategorySliceDto> ByCategory,
-    IReadOnlyList<TransactionDto> Items);
+    IReadOnlyList<TransactionDto> Items,
+    bool PreviousHasCoverage,
+    bool IsPartial,
+    IReadOnlyList<string> Notes);

@@ -65,6 +65,16 @@
         <a class="btn btn-primary" routerLink="/importacoes">Importar documento</a>
       </article>
     } @else {
+      @if ((data.notes ?? []).length > 0) {
+        <article class="card">
+          @if (data.isPartial) {
+            <p class="pill">Indicadores parciais nesta competência</p>
+          }
+          @for (note of data.notes; track note) {
+            <p class="muted">{{ note }}</p>
+          }
+        </article>
+      }
       <div class="grid-3">
         <article class="card">
           <p class="muted">Despesas da competência</p>
@@ -72,7 +82,12 @@
         </article>
         <article class="card">
           <p class="muted">Mês anterior</p>
-          <h2>{{ data.previousTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+          @if (data.previousHasCoverage) {
+            <h2>{{ data.previousTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+          } @else {
+            <h2>—</h2>
+            <p class="muted">Sem documentos suficientes no mês anterior.</p>
+          }
         </article>
         <article class="card">
           <p class="muted">Variação</p>
@@ -80,7 +95,7 @@
             <h2>{{ data.changePercent | number:'1.1-1' }}%</h2>
           } @else {
             <h2>—</h2>
-            <p class="muted">Sem base no mês anterior para comparar.</p>
+            <p class="muted">Sem base comparável no mês anterior. Ausência de documentos não entra como despesa zero.</p>
           }
         </article>
       </div>

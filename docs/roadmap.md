@@ -59,7 +59,9 @@ Etapa 3 concluída nesta passagem: natureza financeira separada da categoria e d
 
 Etapa 4 concluída nesta passagem: fatura atual só aparece com dados da competência corrente; pagamento pode quitar fatura anterior; status inclui parcial e vencida; competência histórica não muda com o dia de fechamento; parcelamentos mantêm identidade estável; o limite disponível é apresentado como estimativa.
 
-As etapas seguintes permanecem: dashboard, fechamento mensal e validação geral.
+Etapa 5 concluída nesta passagem: dashboard, despesas e movimentações usam competência ou data do lançamento de forma explícita; o gráfico mensal segue o mesmo critério dos indicadores; intervalo de datas não inclui o mês inteiro da fatura; saldo respeita a data de referência do período; indicadores parciais e comparação sem cobertura ficam sinalizados.
+
+As etapas seguintes permanecem: fechamento mensal e validação geral.
 
 ## Fora desta etapa
 

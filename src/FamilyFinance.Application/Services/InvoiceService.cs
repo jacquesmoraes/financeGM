@@ -199,27 +199,76 @@ public sealed class InvoiceService
             .ToList();
     }
 
-    public async Task<decimal> FutureCommitmentAsync(Guid? creditCardId, CancellationToken cancellationToken)
+    public Task<decimal> FutureCommitmentAsync(Guid? creditCardId, CancellationToken cancellationToken) =>
+        FutureCommitmentAsync(new DashboardFilter(null, null, null, null, null, null, null, creditCardId, null), cancellationToken);
+
+    public async Task<decimal> FutureCommitmentAsync(DashboardFilter filter, CancellationToken cancellationToken)
     {
-        var query = _db.Installments.Where(x => x.Status == InstallmentStatus.Projected);
-        if (creditCardId is Guid cardId)
+        var cardIds = await EligibleCardIdsAsync(filter, cancellationToken);
+        if (cardIds.Count == 0)
         {
-            var planIds = await _db.InstallmentPlans.Where(x => x.CreditCardId == cardId).Select(x => x.Id).ToListAsync(cancellationToken);
-            query = query.Where(x => planIds.Contains(x.InstallmentPlanId));
+            return 0m;
         }
 
-        return await query.SumAsync(x => x.Amount, cancellationToken);
+        var planIds = await _db.InstallmentPlans
+            .Where(x => cardIds.Contains(x.CreditCardId))
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
+        return await _db.Installments
+            .Where(x => x.Status == InstallmentStatus.Projected && planIds.Contains(x.InstallmentPlanId))
+            .SumAsync(x => x.Amount, cancellationToken);
     }
 
-    public async Task<decimal> InvoiceTotalAsync(string competenceMonth, Guid? creditCardId, CancellationToken cancellationToken)
+    public Task<decimal> InvoiceTotalAsync(string competenceMonth, Guid? creditCardId, CancellationToken cancellationToken) =>
+        InvoiceTotalAsync([competenceMonth], new DashboardFilter(null, null, null, null, null, null, null, creditCardId, null), cancellationToken);
+
+    public async Task<decimal> InvoiceTotalAsync(
+        IReadOnlyList<string> competenceMonths,
+        DashboardFilter filter,
+        CancellationToken cancellationToken)
     {
-        var query = _db.CreditCardInvoices.Where(x => x.CompetenceMonth == competenceMonth);
-        if (creditCardId is Guid cardId)
+        if (competenceMonths.Count == 0)
         {
-            query = query.Where(x => x.CreditCardId == cardId);
+            return 0m;
         }
 
-        return await query.SumAsync(x => x.TotalAmount, cancellationToken);
+        var cardIds = await EligibleCardIdsAsync(filter, cancellationToken);
+        if (cardIds.Count == 0)
+        {
+            return 0m;
+        }
+
+        return await _db.CreditCardInvoices
+            .Where(x => competenceMonths.Contains(x.CompetenceMonth) && cardIds.Contains(x.CreditCardId))
+            .SumAsync(x => x.TotalAmount, cancellationToken);
+    }
+
+    public bool InvoiceTotalApplies(DashboardFilter filter) => filter.AccountId is null;
+
+    private async Task<List<Guid>> EligibleCardIdsAsync(DashboardFilter filter, CancellationToken cancellationToken)
+    {
+        if (filter.AccountId is not null)
+        {
+            return [];
+        }
+
+        var query = _db.CreditCards.Where(x => x.IsActive);
+        if (filter.CreditCardId is Guid cardId)
+        {
+            query = query.Where(x => x.Id == cardId);
+        }
+
+        if (filter.InstitutionId is Guid institutionId)
+        {
+            query = query.Where(x => x.InstitutionId == institutionId);
+        }
+
+        if (filter.HolderUserId is Guid holderId)
+        {
+            query = query.Where(x => x.HolderUserId == holderId);
+        }
+
+        return await query.Select(x => x.Id).ToListAsync(cancellationToken);
     }
 
     private async Task RebuildInvoicesAsync(

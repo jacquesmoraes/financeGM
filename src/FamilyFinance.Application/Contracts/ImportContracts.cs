@@ -138,4 +138,6 @@ public sealed record TransactionFilter(
     Guid? HolderUserId = null,
     string? Search = null,
     string? CompetenceMonth = null,
-    string? CashFlow = null);
+    string? CashFlow = null,
+    string? CompetenceFrom = null,
+    string? CompetenceTo = null);

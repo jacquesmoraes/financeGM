@@ -28,5 +28,5 @@ A natureza do lançamento ainda seguia o sinal do valor. PIX genérico virava re
 
 - Receitas, despesas e aportes podem ficar incompletos enquanto houver pendência de natureza.
 - A associação do pagamento a uma fatura específica foi tratada na etapa de cartões.
-- Visões separadas de competência, caixa e data original da compra continuam na etapa de dashboard.
+- Visões separadas de competência, caixa e data original da compra foram definidas na etapa de dashboard.
 - Relatório de posição da XP continua pendente de amostra.

@@ -41,6 +41,36 @@ public sealed class FinancialTotalsTests
     }
 
     [Fact]
+    public void Account_cash_movement_ignores_card_purchases()
+    {
+        var items = new[]
+        {
+            Slice(TransactionKind.Income, CashDirection.Inflow, 1000m),
+            Slice(TransactionKind.Expense, CashDirection.Outflow, 10.50m),
+            Slice(TransactionKind.InvoicePayment, CashDirection.Outflow, 200m),
+            Slice(TransactionKind.Expense, CashDirection.Outflow, 40m, card: true)
+        };
+
+        Assert.Equal(1000m, FinancialTotals.AccountCashInflow(items));
+        Assert.Equal(210.50m, FinancialTotals.AccountCashOutflow(items));
+        Assert.Equal(789.50m, FinancialTotals.AccountCashMovement(items));
+    }
+
+    [Fact]
+    public void Full_month_period_exposes_competence_keys()
+    {
+        var january = PeriodRange.Resolve(2026, 1, null, null, new DateOnly(2026, 12, 29));
+        Assert.True(january.IsSingleFullMonth);
+        Assert.True(january.CoversWholeMonths);
+        Assert.Equal("2026-01", january.FromCompetence);
+        Assert.Equal("2026-01", january.ToCompetence);
+
+        var partial = PeriodRange.Resolve(null, null, new DateOnly(2026, 1, 10), new DateOnly(2026, 1, 20), new DateOnly(2026, 12, 29));
+        Assert.False(partial.IsSingleFullMonth);
+        Assert.False(partial.CoversWholeMonths);
+    }
+
+    [Fact]
     public void Period_defaults_to_current_month_and_compares_previous_month()
     {
         var today = new DateOnly(2026, 12, 29);

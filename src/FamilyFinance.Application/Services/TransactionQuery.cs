@@ -17,23 +17,27 @@ internal static class TransactionQuery
 
         if (filter.From is DateOnly from)
         {
-            var fromMonth = from.ToString("yyyy-MM");
-            query = query.Where(x => x.CreditCardId != null
-                ? x.CompetenceMonth.CompareTo(fromMonth) >= 0
-                : x.TransactionDate >= from);
+            query = query.Where(x => x.TransactionDate >= from);
         }
 
         if (filter.To is DateOnly to)
         {
-            var toMonth = to.ToString("yyyy-MM");
-            query = query.Where(x => x.CreditCardId != null
-                ? x.CompetenceMonth.CompareTo(toMonth) <= 0
-                : x.TransactionDate <= to);
+            query = query.Where(x => x.TransactionDate <= to);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.CompetenceMonth))
         {
             query = query.Where(x => x.CompetenceMonth == filter.CompetenceMonth);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.CompetenceFrom))
+        {
+            query = query.Where(x => x.CompetenceMonth.CompareTo(filter.CompetenceFrom) >= 0);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.CompetenceTo))
+        {
+            query = query.Where(x => x.CompetenceMonth.CompareTo(filter.CompetenceTo) <= 0);
         }
 
         if (filter.AccountId is Guid accountId)

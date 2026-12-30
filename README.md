@@ -59,6 +59,7 @@ Os testes de integração usam Testcontainers e precisam do Docker em execução
 - [Fluxo de importação](docs/import-flow.md)
 - [Bibliotecas](docs/libraries.md)
 - [Decisões arquiteturais](docs/adr)
+- [Competência, caixa e dashboard](docs/adr/0013-dashboard-competence-and-cash.md)
 - [Planejamento](docs/roadmap.md)
 
 ## Segurança

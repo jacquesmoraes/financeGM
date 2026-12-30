@@ -24,9 +24,18 @@ public readonly record struct PeriodRange(DateOnly From, DateOnly To)
         return new PeriodRange(current, current.AddMonths(1).AddDays(-1));
     }
 
+    public bool IsSingleFullMonth => From.Day == 1 && To == From.AddMonths(1).AddDays(-1);
+
+    public bool CoversWholeMonths =>
+        From.Day == 1 && To == new DateOnly(To.Year, To.Month, DateTime.DaysInMonth(To.Year, To.Month));
+
+    public string FromCompetence => $"{From:yyyy-MM}";
+
+    public string ToCompetence => $"{To:yyyy-MM}";
+
     public PeriodRange Previous()
     {
-        if (From.Day == 1 && To == From.AddMonths(1).AddDays(-1))
+        if (IsSingleFullMonth)
         {
             var previousStart = From.AddMonths(-1);
             return new PeriodRange(previousStart, previousStart.AddMonths(1).AddDays(-1));

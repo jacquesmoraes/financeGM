@@ -1,4 +1,4 @@
-import { CurrencyPipe, DecimalPipe } from '@angular/common';
+import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -12,7 +12,7 @@ import { chartPalette, monthLabel } from '../shared/chart-theme';
 
 @Component({
   selector: 'app-overview-page',
-  imports: [CurrencyPipe, DecimalPipe, ReactiveFormsModule, RouterLink, ChartPanel],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, ReactiveFormsModule, RouterLink, ChartPanel],
   templateUrl: './overview-page.html',
   styleUrl: './overview-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,6 +37,7 @@ export class OverviewPage implements OnInit {
     month: [new Date().getMonth() + 1],
     from: [''],
     to: [''],
+    view: ['Competence'],
     holderUserId: [''],
     institutionId: [''],
     accountId: [''],
@@ -134,18 +135,8 @@ export class OverviewPage implements OnInit {
   }
 
   openMovements(cashFlow?: string, categoryId?: string | null): void {
-    const dashboard = this.dashboard();
     void this.router.navigate(['/movimentacoes'], {
-      queryParams: {
-        from: dashboard?.from,
-        to: dashboard?.to,
-        cashFlow: cashFlow || null,
-        categoryId: categoryId || this.form.controls.categoryId.value || null,
-        accountId: this.form.controls.accountId.value || null,
-        creditCardId: this.form.controls.creditCardId.value || null,
-        institutionId: this.form.controls.institutionId.value || null,
-        holderUserId: this.form.controls.holderUserId.value || null,
-      },
+      queryParams: this.movementParams(cashFlow, categoryId),
     });
   }
 
@@ -156,15 +147,54 @@ export class OverviewPage implements OnInit {
       return;
     }
 
+    const dashboard = this.dashboard();
+    if (dashboard?.dateBasis === 'CompetenceMonth') {
+      void this.router.navigate(['/movimentacoes'], {
+        queryParams: this.movementParams(undefined, undefined, `${point.year}-${String(point.month).padStart(2, '0')}`),
+      });
+      return;
+    }
+
     const from = `${point.year}-${String(point.month).padStart(2, '0')}-01`;
     const lastDay = new Date(point.year, point.month, 0).getDate();
     const to = `${point.year}-${String(point.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
-    void this.router.navigate(['/movimentacoes'], { queryParams: { from, to } });
+    void this.router.navigate(['/movimentacoes'], {
+      queryParams: { ...this.movementParams(), from, to, competenceMonth: null },
+    });
   }
 
   onCategoryClick(event: unknown): void {
     const categoryId = (event as { data?: { categoryId?: string | null } }).data?.categoryId;
     this.openMovements('Expense', categoryId ?? undefined);
+  }
+
+  balanceKindLabel(kind: string): string {
+    if (kind === 'Historical') {
+      return 'Saldo histórico declarado';
+    }
+    if (kind === 'Current') {
+      return 'Saldo atual declarado';
+    }
+    return 'Saldo indisponível';
+  }
+
+  private movementParams(cashFlow?: string, categoryId?: string | null, competenceMonth?: string) {
+    const dashboard = this.dashboard();
+    const useCompetence = dashboard?.dateBasis === 'CompetenceMonth';
+    const month =
+      competenceMonth ||
+      (useCompetence && dashboard ? `${dashboard.from.slice(0, 7)}` : null);
+    return {
+      from: useCompetence ? null : dashboard?.from || null,
+      to: useCompetence ? null : dashboard?.to || null,
+      competenceMonth: useCompetence ? month : null,
+      cashFlow: cashFlow || null,
+      categoryId: categoryId || this.form.controls.categoryId.value || null,
+      accountId: this.form.controls.accountId.value || null,
+      creditCardId: this.form.controls.creditCardId.value || null,
+      institutionId: this.form.controls.institutionId.value || null,
+      holderUserId: this.form.controls.holderUserId.value || null,
+    };
   }
 
   private query() {
@@ -173,6 +203,7 @@ export class OverviewPage implements OnInit {
       return {
         from: value.from,
         to: value.to,
+        view: 'Cash',
         holderUserId: value.holderUserId || undefined,
         institutionId: value.institutionId || undefined,
         accountId: value.accountId || undefined,
@@ -184,6 +215,7 @@ export class OverviewPage implements OnInit {
     return {
       year: Number(value.year),
       month: Number(value.month),
+      view: value.view || 'Competence',
       holderUserId: value.holderUserId || undefined,
       institutionId: value.institutionId || undefined,
       accountId: value.accountId || undefined,

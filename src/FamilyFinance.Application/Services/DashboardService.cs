@@ -14,17 +14,20 @@ public sealed class DashboardService
     private readonly ICurrentUser _currentUser;
     private readonly TransactionService _transactions;
     private readonly InvoiceService _invoices;
+    private readonly MonthlyCloseService _monthlyClose;
 
     public DashboardService(
         IAppDbContext db,
         ICurrentUser currentUser,
         TransactionService transactions,
-        InvoiceService invoices)
+        InvoiceService invoices,
+        MonthlyCloseService monthlyClose)
     {
         _db = db;
         _currentUser = currentUser;
         _transactions = transactions;
         _invoices = invoices;
+        _monthlyClose = monthlyClose;
     }
 
     public async Task<DashboardDto> GetAsync(DashboardFilter filter, CancellationToken cancellationToken)
@@ -34,26 +37,49 @@ public sealed class DashboardService
         var today = BrazilToday();
         var period = PeriodRange.Resolve(filter.Year, filter.Month, filter.From, filter.To, today);
         var previous = period.Previous();
+        var explicitDateRange = filter.From is not null && filter.To is not null;
+        var useCompetence = !explicitDateRange && !IsCashView(filter.View);
+        var view = useCompetence ? "Competence" : "Cash";
+        var dateBasis = useCompetence ? "CompetenceMonth" : "TransactionDate";
         var accounts = await _db.Accounts.ToListAsync(cancellationToken);
         var cards = await _db.CreditCards.ToListAsync(cancellationToken);
         var categories = await _db.Categories.ToListAsync(cancellationToken);
 
-        var currentItems = await LoadSlicesAsync(period, filter, accounts, cards, cancellationToken);
-        var previousItems = await LoadSlicesAsync(previous, filter, accounts, cards, cancellationToken);
-        var historyStart = period.From.AddMonths(-5);
-        var history = PeriodRange.Resolve(null, null, new DateOnly(historyStart.Year, historyStart.Month, 1), period.To, today);
-        var historyItems = await LoadSlicesAsync(history, filter, accounts, cards, cancellationToken);
+        var currentItems = await LoadPeriodSlicesAsync(period, filter, useCompetence, accounts, cards, cancellationToken);
+        var previousItems = await LoadPeriodSlicesAsync(previous, filter, useCompetence, accounts, cards, cancellationToken);
+        var cashItems = await LoadDateSlicesAsync(period, filter, accounts, cards, cancellationToken);
+        var historyStart = new DateOnly(period.From.Year, period.From.Month, 1).AddMonths(-5);
+        var history = new PeriodRange(historyStart, period.To);
+        var historyItems = await LoadPeriodSlicesAsync(history, filter, useCompetence, accounts, cards, cancellationToken);
 
         var income = FinancialTotals.Income(currentItems);
         var expenses = FinancialTotals.Expenses(currentItems);
         var previousIncome = FinancialTotals.Income(previousItems);
         var previousExpenses = FinancialTotals.Expenses(previousItems);
-        var pending = await CountPendingAsync(period, filter, accounts, cards, cancellationToken);
+        var pending = await CountPendingAsync(period, filter, useCompetence, accounts, cards, cancellationToken);
+        var unknownNature = currentItems.Count(x => x.Kind == TransactionKind.Other);
         var hasTransactions = await _db.Transactions.AnyAsync(x => !x.IsReversed, cancellationToken);
-        var (available, accountsWithBalance) = await AvailableBalanceAsync(filter, accounts, cancellationToken);
-        var invoiceMonth = FamilyFinance.Core.ValueObjects.CompetenceMonth.From(period.To).ToString();
-        var invoiceTotal = await _invoices.InvoiceTotalAsync(invoiceMonth, filter.CreditCardId, cancellationToken);
-        var futureCommitment = await _invoices.FutureCommitmentAsync(filter.CreditCardId, cancellationToken);
+        var balances = await ResolveBalancesAsync(period, filter, accounts, today, cancellationToken);
+        var invoiceMonths = period.MonthsCovered().Select(month => $"{month.Year:D4}-{month.Month:D2}").ToList();
+        var invoiceApplies = _invoices.InvoiceTotalApplies(filter) && useCompetence && period.CoversWholeMonths;
+        var invoiceTotal = invoiceApplies
+            ? await _invoices.InvoiceTotalAsync(invoiceMonths, filter, cancellationToken)
+            : 0m;
+        var futureCommitment = await _invoices.FutureCommitmentAsync(filter, cancellationToken);
+        var currentCoverage = await HasCoverageAsync(period, filter, useCompetence, currentItems, cancellationToken);
+        var previousCoverage = await HasCoverageAsync(previous, filter, useCompetence, previousItems, cancellationToken);
+        var missingDocuments = useCompetence && period.IsSingleFullMonth
+            ? await CountMissingDocumentsAsync(period.FromCompetence, filter, cancellationToken)
+            : 0;
+        var partial = pending > 0 || unknownNature > 0 || missingDocuments > 0;
+        var comparable = currentCoverage && previousCoverage;
+        decimal? incomeChange = comparable ? ChangePercent(income, previousIncome) : null;
+        decimal? expenseChange = comparable ? ChangePercent(expenses, previousExpenses) : null;
+        string? comparisonNote = comparable
+            ? null
+            : previousCoverage
+                ? "O período atual ainda não tem cobertura suficiente para comparar."
+                : "O período anterior não tem documentos suficientes. A ausência de lançamentos não é tratada como despesa zero.";
 
         return new DashboardDto(
             period.From,
@@ -65,22 +91,41 @@ public sealed class DashboardService
             FinancialTotals.CardExpenses(currentItems),
             invoiceTotal,
             futureCommitment,
-            available,
-            accountsWithBalance,
+            balances.DeclaredClosing,
+            balances.AccountsWithClosing,
             pending,
             currentItems.Count,
             hasTransactions,
             new PeriodComparisonDto(
                 previous.From,
                 previous.To,
-                previousIncome,
-                previousExpenses,
-                previousIncome - previousExpenses,
-                ChangePercent(income, previousIncome),
-                ChangePercent(expenses, previousExpenses)),
-            MonthlySeries(history, historyItems),
+                previousCoverage ? previousIncome : 0m,
+                previousCoverage ? previousExpenses : 0m,
+                previousCoverage ? previousIncome - previousExpenses : 0m,
+                incomeChange,
+                expenseChange,
+                previousCoverage,
+                comparable,
+                comparisonNote),
+            MonthlySeries(history, historyItems, useCompetence),
             CategorySlices(currentItems, categories),
-            await IndicatorNotesAsync(accounts, cancellationToken));
+            await IndicatorNotesAsync(accounts, filter, useCompetence, invoiceApplies, partial, balances, cancellationToken),
+            view,
+            dateBasis,
+            FinancialTotals.AccountCashInflow(cashItems),
+            FinancialTotals.AccountCashOutflow(cashItems),
+            FinancialTotals.AccountCashMovement(cashItems),
+            balances.DeclaredClosing,
+            balances.BankAvailable,
+            balances.ReferenceDate,
+            balances.Kind,
+            balances.AccountsWithAvailable,
+            partial,
+            unknownNature,
+            missingDocuments,
+            invoiceApplies,
+            true,
+            PeriodLabel(period, useCompetence, explicitDateRange));
     }
 
     public async Task<ExpensesAnalysisDto> GetExpensesAsync(string? competenceMonth, DashboardFilter filter, CancellationToken cancellationToken)
@@ -108,6 +153,11 @@ public sealed class DashboardService
         var previous = await LoadCompetenceSlicesAsync(previousKey, filter, accounts, cards, cancellationToken);
         var total = FinancialTotals.Expenses(current);
         var previousTotal = FinancialTotals.Expenses(previous);
+        var previousCoverage = previous.Count > 0;
+        var pending = await CountCompetencePendingAsync(month, filter, accounts, cards, cancellationToken);
+        var missingDocuments = await CountMissingDocumentsAsync(month, filter, cancellationToken);
+        var unknownNature = await CountCompetenceUnknownAsync(month, filter, accounts, cards, cancellationToken);
+        var partial = pending > 0 || missingDocuments > 0 || unknownNature > 0;
         var items = await _transactions.ListAsync(
             new TransactionFilter(
                 null,
@@ -123,18 +173,70 @@ public sealed class DashboardService
                 month,
                 "Expense"),
             cancellationToken);
+        var notes = new List<string>();
+        if (partial)
+        {
+            notes.Add("Os totais desta competência são parciais enquanto houver documentos faltantes, natureza desconhecida ou revisão pendente.");
+        }
+
+        if (!previousCoverage)
+        {
+            notes.Add("O mês anterior não tem documentos suficientes. A ausência de lançamentos não é tratada como despesa zero.");
+        }
 
         return new ExpensesAnalysisDto(
             month,
             total,
-            previousTotal,
-            ChangePercent(total, previousTotal),
+            previousCoverage ? previousTotal : 0m,
+            previousCoverage ? ChangePercent(total, previousTotal) : null,
             await _db.Transactions.AnyAsync(x => !x.IsReversed, cancellationToken),
             CategorySlices(current, categories),
-            items);
+            items,
+            previousCoverage,
+            partial,
+            notes);
     }
 
-    private async Task<List<MovementSlice>> LoadSlicesAsync(
+    private async Task<List<MovementSlice>> LoadPeriodSlicesAsync(
+        PeriodRange period,
+        DashboardFilter filter,
+        bool useCompetence,
+        IReadOnlyList<FinancialAccount> accounts,
+        IReadOnlyList<CreditCard> cards,
+        CancellationToken cancellationToken)
+    {
+        var queryFilter = useCompetence
+            ? new TransactionFilter(
+                null,
+                null,
+                filter.AccountId,
+                filter.CreditCardId,
+                null,
+                null,
+                filter.CategoryId,
+                filter.InstitutionId,
+                filter.HolderUserId,
+                null,
+                null,
+                null,
+                period.FromCompetence,
+                period.ToCompetence)
+            : new TransactionFilter(
+                period.From,
+                period.To,
+                filter.AccountId,
+                filter.CreditCardId,
+                null,
+                null,
+                filter.CategoryId,
+                filter.InstitutionId,
+                filter.HolderUserId);
+        var query = TransactionQuery.Apply(_db.Transactions, queryFilter, accounts, cards);
+        var items = await query.ToListAsync(cancellationToken);
+        return items.Select(TransactionQuery.ToSlice).ToList();
+    }
+
+    private async Task<List<MovementSlice>> LoadDateSlicesAsync(
         PeriodRange period,
         DashboardFilter filter,
         IReadOnlyList<FinancialAccount> accounts,
@@ -169,26 +271,147 @@ public sealed class DashboardService
     private async Task<int> CountPendingAsync(
         PeriodRange period,
         DashboardFilter filter,
+        bool useCompetence,
+        IReadOnlyList<FinancialAccount> accounts,
+        IReadOnlyList<CreditCard> cards,
+        CancellationToken cancellationToken)
+    {
+        var queryFilter = useCompetence
+            ? new TransactionFilter(null, null, filter.AccountId, filter.CreditCardId, null, true, filter.CategoryId, filter.InstitutionId, filter.HolderUserId, null, null, null, period.FromCompetence, period.ToCompetence)
+            : new TransactionFilter(period.From, period.To, filter.AccountId, filter.CreditCardId, null, true, filter.CategoryId, filter.InstitutionId, filter.HolderUserId);
+        var query = TransactionQuery.Apply(_db.Transactions, queryFilter, accounts, cards);
+        return await query.CountAsync(cancellationToken);
+    }
+
+    private async Task<int> CountCompetenceUnknownAsync(
+        string competenceMonth,
+        DashboardFilter filter,
         IReadOnlyList<FinancialAccount> accounts,
         IReadOnlyList<CreditCard> cards,
         CancellationToken cancellationToken)
     {
         var query = TransactionQuery.Apply(
             _db.Transactions,
-            new TransactionFilter(period.From, period.To, filter.AccountId, filter.CreditCardId, null, true, filter.CategoryId, filter.InstitutionId, filter.HolderUserId),
+            new TransactionFilter(null, null, filter.AccountId, filter.CreditCardId, TransactionKind.Other, null, filter.CategoryId, filter.InstitutionId, filter.HolderUserId, null, competenceMonth),
             accounts,
             cards);
         return await query.CountAsync(cancellationToken);
     }
 
-    private async Task<(decimal? Balance, int Accounts)> AvailableBalanceAsync(
+    private async Task<int> CountCompetencePendingAsync(
+        string competenceMonth,
         DashboardFilter filter,
         IReadOnlyList<FinancialAccount> accounts,
+        IReadOnlyList<CreditCard> cards,
+        CancellationToken cancellationToken)
+    {
+        var query = TransactionQuery.Apply(
+            _db.Transactions,
+            new TransactionFilter(null, null, filter.AccountId, filter.CreditCardId, null, true, filter.CategoryId, filter.InstitutionId, filter.HolderUserId, null, competenceMonth),
+            accounts,
+            cards);
+        return await query.CountAsync(cancellationToken);
+    }
+
+    private async Task<bool> HasCoverageAsync(
+        PeriodRange period,
+        DashboardFilter filter,
+        bool useCompetence,
+        IReadOnlyList<MovementSlice> items,
+        CancellationToken cancellationToken)
+    {
+        if (items.Count > 0)
+        {
+            return true;
+        }
+
+        var confirmedBatchIds = await _db.ImportBatches
+            .Where(x => x.Status == ImportBatchStatus.Confirmed)
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
+        var documents = await _db.ImportedDocuments
+            .Where(x => confirmedBatchIds.Contains(x.ImportBatchId))
+            .ToListAsync(cancellationToken);
+        if (filter.AccountId is Guid accountId)
+        {
+            documents = documents.Where(x => x.AccountId == accountId).ToList();
+        }
+
+        if (filter.CreditCardId is Guid cardId)
+        {
+            documents = documents.Where(x => x.CreditCardId == cardId).ToList();
+        }
+
+        if (filter.InstitutionId is Guid institutionId)
+        {
+            documents = documents.Where(x => x.InstitutionId == institutionId).ToList();
+        }
+
+        return documents.Any(document =>
+        {
+            var date = document.ClosingBalanceDate;
+            if (date is DateOnly closing)
+            {
+                return closing >= period.From && closing <= period.To
+                    || (useCompetence && closing.ToString("yyyy-MM").CompareTo(period.FromCompetence) >= 0
+                        && closing.ToString("yyyy-MM").CompareTo(period.ToCompetence) <= 0);
+            }
+
+            return false;
+        });
+    }
+
+    private async Task<int> CountMissingDocumentsAsync(
+        string competenceMonth,
+        DashboardFilter filter,
+        CancellationToken cancellationToken)
+    {
+        var close = await _monthlyClose.GetAsync(competenceMonth, cancellationToken);
+        var accounts = await _db.Accounts.ToListAsync(cancellationToken);
+        var cards = await _db.CreditCards.ToListAsync(cancellationToken);
+        return close.ExpectedDocuments.Count(document =>
+            !document.Imported
+            && (filter.AccountId is null || document.AccountId == filter.AccountId)
+            && (filter.CreditCardId is null || document.CreditCardId == filter.CreditCardId)
+            && (filter.InstitutionId is null || document.InstitutionId == filter.InstitutionId)
+            && MatchesHolder(document, filter.HolderUserId, accounts, cards));
+    }
+
+    private static bool MatchesHolder(
+        ExpectedDocumentDto document,
+        Guid? holderUserId,
+        IReadOnlyList<FinancialAccount> accounts,
+        IReadOnlyList<CreditCard> cards)
+    {
+        if (holderUserId is not Guid holderId)
+        {
+            return true;
+        }
+
+        if (document.AccountId is Guid accountId)
+        {
+            var account = accounts.FirstOrDefault(x => x.Id == accountId);
+            return account is not null && (account.Ownership == AccountOwnership.Joint || account.OwnerUserId == holderId);
+        }
+
+        if (document.CreditCardId is Guid cardId)
+        {
+            return cards.Any(x => x.Id == cardId && x.HolderUserId == holderId);
+        }
+
+        return false;
+    }
+
+    private async Task<BalanceSnapshot> ResolveBalancesAsync(
+        PeriodRange period,
+        DashboardFilter filter,
+        IReadOnlyList<FinancialAccount> accounts,
+        DateOnly today,
         CancellationToken cancellationToken)
     {
         if (filter.CreditCardId is not null)
         {
-            return (null, 0);
+            return BalanceSnapshot.Unavailable;
         }
 
         var eligible = accounts.Where(x => x.IsActive).ToList();
@@ -212,35 +435,57 @@ public sealed class DashboardService
             .Where(x => x.Status == ImportBatchStatus.Confirmed)
             .Select(x => x.Id)
             .ToListAsync(cancellationToken);
+        var asOf = period.To < today ? period.To : today;
         var documents = await _db.ImportedDocuments
             .Where(x => confirmedBatchIds.Contains(x.ImportBatchId)
                 && x.AccountId != null
                 && eligibleIds.Contains(x.AccountId.Value)
-                && x.ClosingBalance != null)
+                && x.ClosingBalanceDate != null
+                && x.ClosingBalanceDate <= asOf
+                && (x.ClosingBalance != null || x.AvailableBalance != null))
             .ToListAsync(cancellationToken);
 
         var latest = documents
             .GroupBy(x => x.AccountId!.Value)
             .Select(group => group
-                .OrderByDescending(x => x.ClosingBalanceDate ?? DateOnly.FromDateTime(x.CreatedAt.UtcDateTime))
+                .OrderByDescending(x => x.ClosingBalanceDate)
                 .ThenByDescending(x => x.CreatedAt)
                 .First())
             .ToList();
 
-        if (latest.Count == 0)
+        var closingDocs = latest.Where(x => x.ClosingBalance is not null).ToList();
+        var availableDocs = latest.Where(x => x.AvailableBalance is not null).ToList();
+        if (closingDocs.Count == 0 && availableDocs.Count == 0)
         {
-            return (null, 0);
+            return BalanceSnapshot.Unavailable;
         }
 
-        return (latest.Sum(x => x.ClosingBalance!.Value), latest.Count);
+        var reference = latest
+            .Select(x => x.ClosingBalanceDate)
+            .Where(x => x is not null)
+            .Min();
+        var kind = asOf >= today || period.To >= today ? "Current" : "Historical";
+        return new BalanceSnapshot(
+            closingDocs.Count == 0 ? null : closingDocs.Sum(x => x.ClosingBalance!.Value),
+            availableDocs.Count == 0 ? null : availableDocs.Sum(x => x.AvailableBalance!.Value),
+            reference,
+            kind,
+            closingDocs.Count,
+            availableDocs.Count);
     }
 
-    private static IReadOnlyList<MonthlyPointDto> MonthlySeries(PeriodRange history, IReadOnlyList<MovementSlice> items)
+    private static IReadOnlyList<MonthlyPointDto> MonthlySeries(
+        PeriodRange history,
+        IReadOnlyList<MovementSlice> items,
+        bool useCompetence)
     {
         return history.MonthsCovered()
             .Select(month =>
             {
-                var slice = items.Where(x => x.Date.Year == month.Year && x.Date.Month == month.Month).ToList();
+                var key = $"{month.Year:D4}-{month.Month:D2}";
+                var slice = useCompetence
+                    ? items.Where(x => x.CompetenceMonth == key).ToList()
+                    : items.Where(x => x.Date.Year == month.Year && x.Date.Month == month.Month).ToList();
                 return new MonthlyPointDto(month.Year, month.Month, FinancialTotals.Income(slice), FinancialTotals.Expenses(slice));
             })
             .ToList();
@@ -283,21 +528,80 @@ public sealed class DashboardService
 
     private async Task<IReadOnlyList<string>> IndicatorNotesAsync(
         IReadOnlyList<FinancialAccount> accounts,
+        DashboardFilter filter,
+        bool useCompetence,
+        bool invoiceApplies,
+        bool partial,
+        BalanceSnapshot balances,
         CancellationToken cancellationToken)
     {
-        var notes = new List<string>();
+        var notes = new List<string>
+        {
+            useCompetence
+                ? "Receitas, despesas, resultado, categorias e o gráfico mensal usam a competência gravada. A data original da compra permanece no lançamento."
+                : "Este recorte usa a data original do lançamento. Um intervalo de datas não inclui o mês inteiro da fatura.",
+            "A movimentação de caixa soma entradas e saídas confirmadas nas contas, inclusive pagamento de fatura, e não substitui o resultado por competência.",
+            "O comprometimento futuro é a posição atual das parcelas projetadas dos cartões filtrados, independente do período escolhido."
+        };
+
+        if (!invoiceApplies)
+        {
+            notes.Add(filter.AccountId is not null
+                ? "O total das faturas não se aplica ao filtro de conta."
+                : useCompetence
+                    ? "O total das faturas segue a competência da fatura e só é somado quando o período cobre meses inteiros."
+                    : "O total das faturas segue a competência da fatura. Nesta visão pela data do lançamento o total não é somado.");
+        }
+
+        if (filter.CategoryId is not null)
+        {
+            notes.Add("O filtro de categoria vale para receitas, despesas e gráficos. Totais de fatura e saldos de conta não são recortados por categoria.");
+        }
+
+        if (partial)
+        {
+            notes.Add("Os indicadores deste período são parciais: há documentos faltantes, natureza desconhecida ou revisão pendente.");
+        }
+
+        if (balances.Kind == "Unavailable")
+        {
+            notes.Add("Não há saldo declarado com data de referência até o fim do período. Um saldo posterior não é usado no lugar.");
+        }
+        else if (balances.ReferenceDate is DateOnly reference)
+        {
+            notes.Add($"O saldo usa a data de referência {reference:dd/MM/yyyy}.");
+        }
+
         if (accounts.Any(x => x.Kind == AccountKind.Investment && x.IsActive))
         {
             notes.Add("Aportes e resgates usam as movimentações importadas. Compra de ativo com saldo já na corretora e rentabilidade da posição ficam para a fase de investimentos.");
         }
 
-        if (await _db.Transactions.AnyAsync(x => !x.IsReversed && (x.Kind == TransactionKind.Other || x.ReviewStatus == ReviewStatus.Pending), cancellationToken))
-        {
-            notes.Add("Há lançamentos com natureza ou categoria ainda pendente. Receitas, despesas e aportes podem estar incompletos até a revisão.");
-        }
-
+        await Task.CompletedTask;
         return notes;
     }
+
+    private static string PeriodLabel(PeriodRange period, bool useCompetence, bool explicitDateRange)
+    {
+        if (explicitDateRange)
+        {
+            return $"Intervalo de {period.From:dd/MM/yyyy} a {period.To:dd/MM/yyyy} pela data do lançamento";
+        }
+
+        if (period.IsSingleFullMonth)
+        {
+            return useCompetence
+                ? $"Competência {period.FromCompetence}"
+                : $"Caixa de {period.From:MM/yyyy}";
+        }
+
+        return useCompetence
+            ? $"Competências de {period.FromCompetence} a {period.ToCompetence}"
+            : $"Caixa de {period.From:dd/MM/yyyy} a {period.To:dd/MM/yyyy}";
+    }
+
+    private static bool IsCashView(string? view) =>
+        string.Equals(view, "Cash", StringComparison.OrdinalIgnoreCase);
 
     private static decimal? ChangePercent(decimal current, decimal previous)
     {
@@ -330,5 +634,16 @@ public sealed class DashboardService
         {
             throw new ForbiddenException("Workspace não selecionado.");
         }
+    }
+
+    private sealed record BalanceSnapshot(
+        decimal? DeclaredClosing,
+        decimal? BankAvailable,
+        DateOnly? ReferenceDate,
+        string Kind,
+        int AccountsWithClosing,
+        int AccountsWithAvailable)
+    {
+        public static BalanceSnapshot Unavailable { get; } = new(null, null, null, "Unavailable", 0, 0);
     }
 }

@@ -104,11 +104,16 @@ export class ExpensesPage implements OnInit {
   }
 
   openCategory(categoryId: string | null): void {
+    const value = this.form.getRawValue();
     void this.router.navigate(['/movimentacoes'], {
       queryParams: {
-        competenceMonth: this.form.controls.competenceMonth.value,
+        competenceMonth: value.competenceMonth,
         cashFlow: 'Expense',
         categoryId,
+        holderUserId: value.holderUserId || null,
+        institutionId: value.institutionId || null,
+        accountId: value.accountId || null,
+        creditCardId: value.creditCardId || null,
       },
     });
   }

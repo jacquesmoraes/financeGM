@@ -282,6 +282,9 @@ export interface PeriodComparisonDto {
   result: number;
   incomeChangePercent: number | null;
   expenseChangePercent: number | null;
+  previousHasCoverage: boolean;
+  isComparable: boolean;
+  note: string | null;
 }
 
 export interface MonthlyPointDto {
@@ -317,6 +320,22 @@ export interface DashboardDto {
   monthly: MonthlyPointDto[];
   expensesByCategory: CategorySliceDto[];
   indicatorNotes: string[];
+  view: string;
+  dateBasis: string;
+  cashInflow: number;
+  cashOutflow: number;
+  cashMovement: number;
+  declaredClosingBalance: number | null;
+  bankAvailableBalance: number | null;
+  balanceReferenceDate: string | null;
+  balanceKind: string;
+  accountsWithAvailableBalance: number;
+  indicatorsPartial: boolean;
+  unknownNatureCount: number;
+  missingDocumentCount: number;
+  invoiceTotalApplies: boolean;
+  futureCommitmentIsCurrent: boolean;
+  periodLabel: string;
 }
 
 export interface ExpensesAnalysisDto {
@@ -327,6 +346,9 @@ export interface ExpensesAnalysisDto {
   hasTransactions: boolean;
   byCategory: CategorySliceDto[];
   items: TransactionDto[];
+  previousHasCoverage: boolean;
+  isPartial: boolean;
+  notes: string[];
 }
 
 export interface CreditCardInvoiceSummaryDto {
@@ -391,6 +413,7 @@ export interface DashboardQuery {
   accountId?: string;
   creditCardId?: string;
   categoryId?: string;
+  view?: string;
 }
 
 export interface ExpectedDocumentDto {
