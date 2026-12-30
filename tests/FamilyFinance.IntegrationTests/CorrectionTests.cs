@@ -123,6 +123,10 @@ public sealed class CorrectionTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(1, first.Summary.NewRecords);
         Assert.Equal(1, first.Summary.Inconsistencies);
         Assert.Contains(first.Documents[0].Records, x => x.Status == ImportRecordStatus.Invalid && x.Inconsistency!.Contains("Linha"));
+        var invalid = first.Documents[0].Records.Single(x => x.Status == ImportRecordStatus.Invalid);
+        var blocked = await client.PostAsync($"/api/imports/{first.Id}/confirm", null);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        (await client.PatchAsJsonAsync($"/api/imports/{first.Id}/records/{invalid.Id}", new UpdateImportRecordRequest(false, true), JsonOptions)).EnsureSuccessStatusCode();
 
         (await client.PostAsync($"/api/imports/{first.Id}/confirm", null)).EnsureSuccessStatusCode();
 

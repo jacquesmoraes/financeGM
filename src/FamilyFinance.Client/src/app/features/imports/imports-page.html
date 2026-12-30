@@ -16,17 +16,21 @@
       <label>Arquivos
         <input type="file" multiple accept=".pdf,.ofx,.qfx,.csv" (change)="onFiles($event)">
       </label>
-      <label>Conta ou cartão de destino
-        <select formControlName="target">
-          <option value="">Selecionar depois da detecção</option>
-          @for (account of accounts(); track account.id) {
-            <option [value]="'account:' + account.id">Conta · {{ account.name }}</option>
-          }
-          @for (card of cards(); track card.id) {
-            <option [value]="'card:' + card.id">Cartão · {{ card.name }}</option>
-          }
-        </select>
-      </label>
+      @if (selectedFiles().length <= 1) {
+        <label>Conta ou cartão de destino
+          <select formControlName="target">
+            <option value="">Selecionar depois da detecção</option>
+            @for (account of accounts(); track account.id) {
+              <option [value]="'account:' + account.id">Conta · {{ account.name }}</option>
+            }
+            @for (card of cards(); track card.id) {
+              <option [value]="'card:' + card.id">Cartão · {{ card.name }}</option>
+            }
+          </select>
+        </label>
+      } @else {
+        <p class="muted">Vários arquivos no mesmo lote. O destino de cada documento será escolhido na prévia.</p>
+      }
       <button class="btn btn-primary" type="submit" [disabled]="uploading()">
         {{ uploading() ? 'Enviando…' : 'Gerar prévia' }}
       </button>

@@ -179,6 +179,7 @@ export interface CsvColumnMappingDto {
   debitColumn: string | null;
   creditColumn: string | null;
   externalIdColumn: string | null;
+  balanceColumn?: string | null;
 }
 
 export interface ImportRecordDto {

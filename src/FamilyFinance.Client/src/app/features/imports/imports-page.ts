@@ -55,7 +55,7 @@ export class ImportsPage implements OnInit {
     this.uploading.set(true);
     this.error.set(null);
     try {
-      const target = this.form.controls.target.value;
+      const target = this.selectedFiles().length === 1 ? this.form.controls.target.value : '';
       const preview = await firstValueFrom(
         this.api.uploadImport(this.selectedFiles(), {
           accountId: target.startsWith('account:') ? target.slice(8) : undefined,

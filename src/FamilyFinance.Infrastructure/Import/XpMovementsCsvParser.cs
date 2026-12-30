@@ -71,11 +71,22 @@ public sealed class XpMovementsCsvParser : IDocumentParser
                 continue;
             }
 
-            if (!BrazilianDateParser.TryParse(dateRaw, out var date)
-                || string.IsNullOrWhiteSpace(description)
-                || !BrazilianMoneyParser.TryParse(amountRaw, out var amount))
+            var content = string.Join(" | ", new[] { dateRaw, description, amountRaw }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (!BrazilianDateParser.TryParse(dateRaw, out var date))
             {
-                rejected.Add(new RejectedParseLine(line, string.Join(" | ", dateRaw, description, amountRaw), "Linha inválida."));
+                rejected.Add(new RejectedParseLine(line, content, "Data inválida."));
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(description))
+            {
+                rejected.Add(new RejectedParseLine(line, content, "Descrição vazia."));
+                continue;
+            }
+
+            if (!BrazilianMoneyParser.TryParse(amountRaw, out var amount))
+            {
+                rejected.Add(new RejectedParseLine(line, content, "Valor inválido."));
                 continue;
             }
 

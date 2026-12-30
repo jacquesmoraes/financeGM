@@ -91,37 +91,49 @@ public sealed class ImportService
         }
 
         await EnsureTargetAsync(accountId, creditCardId, institutionId, cancellationToken);
-
-        var now = DateTimeOffset.UtcNow;
-        var batch = new ImportBatch
+        if (files.Count > 1)
         {
-            Id = Guid.NewGuid(),
-            WorkspaceId = _currentUser.WorkspaceId!.Value,
-            CreatedByUserId = _currentUser.UserId,
-            Status = ImportBatchStatus.Preview,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
-        _db.ImportBatches.Add(batch);
-        await _db.SaveChangesAsync(cancellationToken);
+            accountId = null;
+            creditCardId = null;
+        }
 
-        try
+        ImportPreviewDto? preview = null;
+        await _db.ExecuteInTransactionAsync(async ct =>
         {
-            foreach (var file in files)
+            await _db.AcquireWorkspaceImportLockAsync(ct);
+            var now = DateTimeOffset.UtcNow;
+            var batch = new ImportBatch
             {
-                await AddDocumentAsync(batch, file, accountId, creditCardId, institutionId, documentType, cancellationToken);
-            }
-        }
-        catch
-        {
-            batch.Status = ImportBatchStatus.Cancelled;
-            batch.UpdatedAt = DateTimeOffset.UtcNow;
-            await _db.SaveChangesAsync(cancellationToken);
-            throw;
-        }
+                Id = Guid.NewGuid(),
+                WorkspaceId = _currentUser.WorkspaceId!.Value,
+                CreatedByUserId = _currentUser.UserId,
+                Status = ImportBatchStatus.Preview,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            _db.ImportBatches.Add(batch);
+            await _db.SaveChangesAsync(ct);
 
-        await _audit.WriteAsync("import.preview", nameof(ImportBatch), batch.Id, cancellationToken);
-        return await GetAsync(batch.Id, cancellationToken);
+            try
+            {
+                foreach (var file in files)
+                {
+                    await AddDocumentAsync(batch, file, accountId, creditCardId, institutionId, documentType, ct);
+                }
+            }
+            catch
+            {
+                batch.Status = ImportBatchStatus.Cancelled;
+                batch.UpdatedAt = DateTimeOffset.UtcNow;
+                await _db.SaveChangesAsync(ct);
+                throw;
+            }
+
+            await _audit.WriteAsync("import.preview", nameof(ImportBatch), batch.Id, ct);
+            preview = await GetAsync(batch.Id, ct);
+        }, cancellationToken);
+
+        return preview!;
     }
 
     public async Task<ImportPreviewDto> SelectTargetAsync(
@@ -141,14 +153,21 @@ public sealed class ImportService
             });
         }
 
-        EnsureCompatibleTarget(request.DocumentType, request.AccountId, request.CreditCardId, document.OriginalFileName);
+        await EnsureCompatibleDestinationAsync(
+            request.DocumentType,
+            request.AccountId,
+            request.CreditCardId,
+            request.InstitutionId,
+            document,
+            request.ConfirmInstitutionMismatch,
+            cancellationToken);
 
-        document.InstitutionId = request.InstitutionId;
         document.AccountId = request.AccountId;
         document.CreditCardId = request.CreditCardId;
         document.DocumentType = request.DocumentType;
         document.RequiresManualSelection = false;
         await ReparseAsync(document, cancellationToken);
+        document.InstitutionId ??= request.InstitutionId ?? await ResolveDestinationInstitutionIdAsync(request.AccountId, request.CreditCardId, cancellationToken);
         await ApplyTargetToRecordsAsync(document, cancellationToken);
         await FlagDuplicatesAsync(document.ImportBatch, cancellationToken);
         await CategorizeBatchAsync(document.ImportBatch, cancellationToken);
@@ -164,6 +183,7 @@ public sealed class ImportService
     {
         var document = await LoadDocumentAsync(batchId, documentId, cancellationToken);
         EnsurePreview(document.ImportBatch);
+        ValidateCsvMapping(document, mapping);
         document.CsvMappingJson = JsonSerializer.Serialize(mapping, JsonOptions);
         document.RequiresCsvMapping = false;
         await ReparseAsync(document, cancellationToken);
@@ -186,7 +206,15 @@ public sealed class ImportService
         var document = await LoadDocumentAsync(batchId, record.ImportedDocumentId, cancellationToken);
         EnsurePreview(document.ImportBatch);
 
-        if (record.Status is ImportRecordStatus.Invalid or ImportRecordStatus.NeedsMapping)
+        if (request.AcknowledgeInvalid && record.Status == ImportRecordStatus.Invalid)
+        {
+            record.Status = ImportRecordStatus.Skipped;
+            record.IncludeOnConfirm = false;
+            record.Inconsistency = string.IsNullOrWhiteSpace(record.Inconsistency)
+                ? "Linha ignorada após revisão."
+                : $"{record.Inconsistency} Linha ignorada após revisão.";
+        }
+        else if (record.Status is ImportRecordStatus.Invalid or ImportRecordStatus.NeedsMapping or ImportRecordStatus.Skipped)
         {
             record.IncludeOnConfirm = false;
         }
@@ -201,18 +229,43 @@ public sealed class ImportService
 
     public async Task<ImportPreviewDto> ConfirmAsync(Guid batchId, CancellationToken cancellationToken)
     {
+        ImportPreviewDto? preview = null;
+        await _db.ExecuteInTransactionAsync(async ct =>
+        {
+            await _db.AcquireWorkspaceImportLockAsync(ct);
+            preview = await ConfirmCoreAsync(batchId, ct);
+        }, cancellationToken);
+
+        if (preview!.Status == ImportBatchStatus.Preview)
+        {
+            throw new ConflictException("A confirmação reavaliou duplicidades. Revise os lançamentos marcados antes de confirmar.");
+        }
+
+        return preview;
+    }
+
+    private async Task<ImportPreviewDto> ConfirmCoreAsync(Guid batchId, CancellationToken cancellationToken)
+    {
         var batch = await LoadBatchAsync(batchId, cancellationToken);
         EnsurePreview(batch);
 
         foreach (var document in batch.Documents)
         {
             await _invoices.ApplyCardRulesAsync(document, cancellationToken);
+            RefreshFingerprints(document);
             if (document.RequiresManualSelection || document.AccountId is null && document.CreditCardId is null)
             {
                 throw new ConflictException($"Selecione a conta ou o cartão de {document.OriginalFileName}.");
             }
 
-            EnsureCompatibleTarget(document.DocumentType, document.AccountId, document.CreditCardId, document.OriginalFileName);
+            await EnsureCompatibleDestinationAsync(
+                document.DocumentType,
+                document.AccountId,
+                document.CreditCardId,
+                document.InstitutionId,
+                document,
+                confirmInstitutionMismatch: true,
+                cancellationToken);
 
             if (document.RequiresCsvMapping)
             {
@@ -233,6 +286,24 @@ public sealed class ImportService
             {
                 throw new ConflictException($"{document.OriginalFileName}: o saldo informado no documento não fecha com os lançamentos extraídos.");
             }
+
+            if (document.Records.Any(x => x.Status == ImportRecordStatus.Invalid))
+            {
+                throw new ConflictException($"{document.OriginalFileName}: há linhas não interpretadas. Revise ou ignore cada linha antes de confirmar.");
+            }
+        }
+
+        var previouslyIncluded = batch.Documents.SelectMany(x => x.Records)
+            .Where(x => x.IncludeOnConfirm && x.Status is ImportRecordStatus.Ready or ImportRecordStatus.DuplicateSuspect)
+            .Select(x => x.Id)
+            .ToHashSet();
+        await FlagDuplicatesAsync(batch, cancellationToken);
+        var newlyFlagged = batch.Documents.SelectMany(x => x.Records)
+            .Any(x => previouslyIncluded.Contains(x.Id) && x.Status == ImportRecordStatus.DuplicateSuspect && !x.IncludeOnConfirm);
+        if (newlyFlagged)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+            return await GetAsync(batch.Id, cancellationToken);
         }
 
         var includable = batch.Documents.SelectMany(x => x.Records)
@@ -324,16 +395,33 @@ public sealed class ImportService
 
     public async Task<ImportPreviewDto> CancelAsync(Guid batchId, CancellationToken cancellationToken)
     {
-        var batch = await LoadBatchAsync(batchId, cancellationToken);
-        EnsurePreview(batch);
-        batch.Status = ImportBatchStatus.Cancelled;
-        batch.UpdatedAt = DateTimeOffset.UtcNow;
-        await _db.SaveChangesAsync(cancellationToken);
-        await _audit.WriteAsync("import.cancelled", nameof(ImportBatch), batch.Id, cancellationToken);
-        return await GetAsync(batch.Id, cancellationToken);
+        ImportPreviewDto? preview = null;
+        await _db.ExecuteInTransactionAsync(async ct =>
+        {
+            await _db.AcquireWorkspaceImportLockAsync(ct);
+            var batch = await LoadBatchAsync(batchId, ct);
+            EnsurePreview(batch);
+            batch.Status = ImportBatchStatus.Cancelled;
+            batch.UpdatedAt = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync(ct);
+            await _audit.WriteAsync("import.cancelled", nameof(ImportBatch), batch.Id, ct);
+            preview = await GetAsync(batch.Id, ct);
+        }, cancellationToken);
+        return preview!;
     }
 
     public async Task<ImportPreviewDto> ReverseAsync(Guid batchId, CancellationToken cancellationToken)
+    {
+        ImportPreviewDto? preview = null;
+        await _db.ExecuteInTransactionAsync(async ct =>
+        {
+            await _db.AcquireWorkspaceImportLockAsync(ct);
+            preview = await ReverseCoreAsync(batchId, ct);
+        }, cancellationToken);
+        return preview!;
+    }
+
+    private async Task<ImportPreviewDto> ReverseCoreAsync(Guid batchId, CancellationToken cancellationToken)
     {
         var batch = await LoadBatchAsync(batchId, cancellationToken);
         if (batch.Status != ImportBatchStatus.Confirmed)
@@ -423,6 +511,7 @@ public sealed class ImportService
         await _db.SaveChangesAsync(cancellationToken);
 
         await ReparseAsync(document, cancellationToken);
+        await ClearIncompatibleUploadDestinationAsync(document, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await FlagDuplicatesAsync(batch, cancellationToken);
         await CategorizeBatchAsync(batch, cancellationToken);
@@ -487,7 +576,7 @@ public sealed class ImportService
             var dto = JsonSerializer.Deserialize<CsvColumnMappingDto>(document.CsvMappingJson, JsonOptions);
             if (dto is not null)
             {
-                mapping = new CsvColumnMapping(dto.DateColumn, dto.DescriptionColumn, dto.AmountColumn, dto.DebitColumn, dto.CreditColumn, dto.ExternalIdColumn);
+                mapping = new CsvColumnMapping(dto.DateColumn, dto.DescriptionColumn, dto.AmountColumn, dto.DebitColumn, dto.CreditColumn, dto.ExternalIdColumn, dto.BalanceColumn);
             }
         }
 
@@ -509,10 +598,13 @@ public sealed class ImportService
 
         document.RequiresManualSelection = document.AccountId is null && document.CreditCardId is null;
 
-        if (document.InstitutionId is null && result.InstitutionCode is not null)
+        if (result.InstitutionCode is not null)
         {
             var institution = await _db.Institutions.FirstOrDefaultAsync(x => x.Code == result.InstitutionCode, cancellationToken);
-            document.InstitutionId = institution?.Id;
+            if (institution is not null)
+            {
+                document.InstitutionId = institution.Id;
+            }
         }
 
         var previous = await _db.ImportRecords.Where(x => x.ImportedDocumentId == document.Id).ToListAsync(cancellationToken);
@@ -546,6 +638,7 @@ public sealed class ImportService
         }
 
         await _invoices.ApplyCardRulesAsync(document, cancellationToken);
+        RefreshFingerprints(document);
     }
 
     private ImportRecord CreateRecord(ImportedDocument document, ParsedTransaction parsed)
@@ -586,30 +679,38 @@ public sealed class ImportService
                 parsed.Date,
                 classified.AbsoluteAmount,
                 normalized,
-                parsed.ExternalId)
+                parsed.ExternalId,
+                parsed.Currency,
+                classified.Direction.ToString(),
+                competence,
+                parsed.InstallmentNumber,
+                parsed.InstallmentTotal)
         };
     }
 
     private async Task FlagDuplicatesAsync(ImportBatch batch, CancellationToken cancellationToken)
     {
         var records = await _db.ImportRecords.Where(x => x.ImportedDocument.ImportBatchId == batch.Id).ToListAsync(cancellationToken);
-        var fingerprints = records.Select(x => x.Fingerprint).Where(x => x.Length > 0).Distinct().ToList();
         var existing = await _db.Transactions
-            .Where(x => !x.IsReversed && fingerprints.Contains(x.Fingerprint))
+            .Where(x => !x.IsReversed)
             .Select(x => x.Fingerprint)
             .ToListAsync(cancellationToken);
+        var existingSet = existing.ToHashSet();
+        var pending = records.Where(x => x.Status is ImportRecordStatus.Ready or ImportRecordStatus.DuplicateSuspect).ToList();
 
-        var seen = new HashSet<string>(existing);
-        foreach (var record in records.Where(x => x.Status is ImportRecordStatus.Ready or ImportRecordStatus.DuplicateSuspect))
+        foreach (var record in pending)
         {
-            var duplicate = !seen.Add(record.Fingerprint)
-                || existing.Contains(record.Fingerprint)
-                || await HasLooseDuplicateAsync(record, cancellationToken);
+            var keepIncluded = record.Status == ImportRecordStatus.DuplicateSuspect && record.IncludeOnConfirm;
+            var candidates = CandidateFingerprints(record);
+            var duplicate = candidates.Any(existingSet.Contains)
+                || pending.Any(other => other.Id != record.Id && CandidateFingerprints(other).Intersect(candidates).Any())
+                || await HasLooseDuplicateAsync(record, cancellationToken)
+                || pending.Any(other => other.Id != record.Id && IsLooseMatch(record, other));
 
             if (duplicate)
             {
                 record.Status = ImportRecordStatus.DuplicateSuspect;
-                record.IncludeOnConfirm = false;
+                record.IncludeOnConfirm = keepIncluded;
                 record.Inconsistency = "Possível duplicidade. Marque incluir somente se o lançamento for legítimo.";
             }
             else
@@ -652,21 +753,11 @@ public sealed class ImportService
         {
             record.AccountId = document.AccountId;
             record.CreditCardId = document.CreditCardId;
-            if (record.TransactionDate is DateOnly date && record.Amount is decimal amount)
-            {
-                record.Fingerprint = TransactionFingerprint.Create(
-                    document.WorkspaceId,
-                    document.AccountId,
-                    document.CreditCardId,
-                    date,
-                    amount,
-                    record.NormalizedDescription,
-                    record.ExternalId);
-            }
         }
 
         document.Records = records;
         await _invoices.ApplyCardRulesAsync(document, cancellationToken);
+        RefreshFingerprints(document);
     }
 
     private async Task EnsureTargetAsync(Guid? accountId, Guid? creditCardId, Guid? institutionId, CancellationToken cancellationToken)
@@ -709,6 +800,49 @@ public sealed class ImportService
         if (repeated)
         {
             throw new ConflictException($"{Path.GetFileName(fileName)} já foi enviado e ainda está em prévia ou confirmado. Cancele ou reverta a importação anterior para reenviar.");
+        }
+    }
+
+    private static void ValidateCsvMapping(ImportedDocument document, CsvColumnMappingDto mapping)
+    {
+        var headers = string.IsNullOrWhiteSpace(document.DetectedCsvHeaders)
+            ? []
+            : JsonSerializer.Deserialize<List<string>>(document.DetectedCsvHeaders, JsonOptions) ?? [];
+        if (string.IsNullOrWhiteSpace(mapping.DateColumn) || string.IsNullOrWhiteSpace(mapping.DescriptionColumn))
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["dateColumn"] = ["Informe as colunas de data e descrição."]
+            });
+        }
+
+        if (string.IsNullOrWhiteSpace(mapping.AmountColumn)
+            && string.IsNullOrWhiteSpace(mapping.DebitColumn)
+            && string.IsNullOrWhiteSpace(mapping.CreditColumn))
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["amountColumn"] = ["Informe a coluna de valor ou as colunas de débito e crédito."]
+            });
+        }
+
+        var selected = new[]
+        {
+            mapping.DateColumn,
+            mapping.DescriptionColumn,
+            mapping.AmountColumn,
+            mapping.DebitColumn,
+            mapping.CreditColumn,
+            mapping.ExternalIdColumn,
+            mapping.BalanceColumn
+        }.Where(x => !string.IsNullOrWhiteSpace(x));
+
+        if (headers.Count > 0 && selected.Any(column => !headers.Contains(column!)))
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["dateColumn"] = ["O mapeamento usa uma coluna que não existe neste CSV."]
+            });
         }
     }
 
@@ -767,9 +901,190 @@ public sealed class ImportService
             Direction = CashDirection.Outflow,
             Status = ImportRecordStatus.Invalid,
             IncludeOnConfirm = false,
-            Inconsistency = $"Linha {rejected.LineNumber}: {rejected.Reason}",
+            SourcePage = rejected.Page,
+            Inconsistency = rejected.Page is int page
+                ? $"Página {page}, linha {rejected.LineNumber}: {rejected.Reason}"
+                : $"Linha {rejected.LineNumber}: {rejected.Reason}",
             Fingerprint = string.Empty
         };
+    }
+
+    private async Task EnsureCompatibleDestinationAsync(
+        FinancialDocumentType documentType,
+        Guid? accountId,
+        Guid? creditCardId,
+        Guid? institutionId,
+        ImportedDocument document,
+        bool confirmInstitutionMismatch,
+        CancellationToken cancellationToken)
+    {
+        EnsureCompatibleTarget(documentType, accountId, creditCardId, document.OriginalFileName);
+
+        Guid? destinationInstitutionId = institutionId;
+        if (accountId is Guid account)
+        {
+            var entity = await _db.Accounts.FirstAsync(x => x.Id == account, cancellationToken);
+            destinationInstitutionId ??= entity.InstitutionId;
+            if (!IsCompatibleAccountKind(documentType, entity.Kind))
+            {
+                throw new ValidationAppException(new Dictionary<string, string[]>
+                {
+                    ["accountId"] = [$"{document.OriginalFileName}: o tipo de conta não combina com o documento."]
+                });
+            }
+
+            if (destinationInstitutionId != entity.InstitutionId)
+            {
+                throw new ValidationAppException(new Dictionary<string, string[]>
+                {
+                    ["institutionId"] = [$"{document.OriginalFileName}: a instituição informada não é a da conta escolhida."]
+                });
+            }
+        }
+
+        if (creditCardId is Guid card)
+        {
+            var entity = await _db.CreditCards.FirstAsync(x => x.Id == card, cancellationToken);
+            destinationInstitutionId ??= entity.InstitutionId;
+            if (destinationInstitutionId != entity.InstitutionId)
+            {
+                throw new ValidationAppException(new Dictionary<string, string[]>
+                {
+                    ["institutionId"] = [$"{document.OriginalFileName}: a instituição informada não é a do cartão escolhido."]
+                });
+            }
+        }
+
+        if (document.InstitutionId is Guid detected
+            && destinationInstitutionId is Guid selected
+            && detected != selected
+            && !confirmInstitutionMismatch)
+        {
+            throw new ConflictException($"{document.OriginalFileName}: a instituição identificada no documento é diferente do destino. Confirme explicitamente se o destino estiver correto.");
+        }
+    }
+
+    private async Task ClearIncompatibleUploadDestinationAsync(ImportedDocument document, CancellationToken cancellationToken)
+    {
+        if (document.AccountId is null && document.CreditCardId is null)
+        {
+            document.RequiresManualSelection = true;
+            return;
+        }
+
+        try
+        {
+            await EnsureCompatibleDestinationAsync(
+                document.DocumentType,
+                document.AccountId,
+                document.CreditCardId,
+                document.InstitutionId,
+                document,
+                confirmInstitutionMismatch: false,
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is ValidationAppException or ConflictException)
+        {
+            document.AccountId = null;
+            document.CreditCardId = null;
+            document.RequiresManualSelection = true;
+            document.Notes = string.Join(" ", new[] { document.Notes, "O destino informado no envio não combina com este documento. Selecione a conta ou o cartão na prévia." }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        }
+    }
+
+    private async Task<Guid?> ResolveDestinationInstitutionIdAsync(Guid? accountId, Guid? creditCardId, CancellationToken cancellationToken)
+    {
+        if (accountId is Guid account)
+        {
+            return await _db.Accounts.Where(x => x.Id == account).Select(x => (Guid?)x.InstitutionId).FirstOrDefaultAsync(cancellationToken);
+        }
+
+        if (creditCardId is Guid card)
+        {
+            return await _db.CreditCards.Where(x => x.Id == card).Select(x => (Guid?)x.InstitutionId).FirstOrDefaultAsync(cancellationToken);
+        }
+
+        return null;
+    }
+
+    private static bool IsCompatibleAccountKind(FinancialDocumentType documentType, AccountKind kind) =>
+        documentType switch
+        {
+            FinancialDocumentType.InvestmentMovements or FinancialDocumentType.InvestmentPosition => kind == AccountKind.Investment,
+            FinancialDocumentType.BankStatement => kind is AccountKind.Checking or AccountKind.Savings,
+            FinancialDocumentType.Unknown => true,
+            _ => false
+        };
+
+    private static void RefreshFingerprints(ImportedDocument document)
+    {
+        foreach (var record in document.Records)
+        {
+            if (record.TransactionDate is DateOnly date && record.Amount is decimal amount)
+            {
+                record.Fingerprint = TransactionFingerprint.Create(
+                    document.WorkspaceId,
+                    record.AccountId,
+                    record.CreditCardId,
+                    date,
+                    amount,
+                    record.NormalizedDescription,
+                    record.ExternalId,
+                    record.Currency,
+                    record.Direction.ToString(),
+                    record.CompetenceMonth,
+                    record.InstallmentNumber,
+                    record.InstallmentTotal);
+            }
+        }
+    }
+
+    private static IReadOnlyList<string> CandidateFingerprints(ImportRecord record)
+    {
+        if (record.TransactionDate is not DateOnly date || record.Amount is not decimal amount)
+        {
+            return record.Fingerprint.Length == 0 ? [] : [record.Fingerprint];
+        }
+
+        return TransactionFingerprint.Candidates(
+            record.WorkspaceId,
+            record.AccountId,
+            record.CreditCardId,
+            date,
+            amount,
+            record.NormalizedDescription,
+            record.ExternalId,
+            record.Currency,
+            record.Direction.ToString(),
+            record.CompetenceMonth,
+            record.InstallmentNumber,
+            record.InstallmentTotal);
+    }
+
+    private static bool IsLooseMatch(ImportRecord left, ImportRecord right)
+    {
+        if (left.TransactionDate is null || right.TransactionDate is null || left.Amount is null || right.Amount is null)
+        {
+            return false;
+        }
+
+        if (left.TransactionDate != right.TransactionDate
+            || left.Amount != right.Amount
+            || left.NormalizedDescription != right.NormalizedDescription
+            || left.AccountId != right.AccountId
+            || left.CreditCardId != right.CreditCardId
+            || left.InstallmentNumber != right.InstallmentNumber
+            || left.InstallmentTotal != right.InstallmentTotal)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(left.ExternalId) && !string.IsNullOrWhiteSpace(right.ExternalId))
+        {
+            return left.ExternalId == right.ExternalId;
+        }
+
+        return true;
     }
 
     private async Task<ImportBatch> LoadBatchAsync(Guid id, CancellationToken cancellationToken)
@@ -922,6 +1237,15 @@ public sealed class ImportService
         document.ExpectedClosingBalance = check.ExpectedClosingBalance;
         document.BalanceDivergence = check.Divergence;
         document.BalanceValidationStatus = check.Status;
+        if (document.DocumentType == FinancialDocumentType.CreditCardInvoice
+            && check.Status == BalanceValidationStatus.DeclaredOnly)
+        {
+            const string note = "O total da fatura foi declarado, mas ainda não foi conferido com a composição completa do documento.";
+            if (string.IsNullOrWhiteSpace(document.Notes) || !document.Notes.Contains(note, StringComparison.Ordinal))
+            {
+                document.Notes = string.Join(" ", new[] { document.Notes, note }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            }
+        }
     }
 
     private static void ClearDeclaredBalances(ImportedDocument document)

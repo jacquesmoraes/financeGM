@@ -117,4 +117,17 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
             throw;
         }
     }
+
+    public async Task AcquireWorkspaceImportLockAsync(CancellationToken cancellationToken = default)
+    {
+        if (_workspaceContext.WorkspaceId is not Guid workspaceId)
+        {
+            throw new InvalidOperationException("Workspace não selecionado.");
+        }
+
+        var lockKey = workspaceId.ToString();
+        await Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))",
+            cancellationToken);
+    }
 }

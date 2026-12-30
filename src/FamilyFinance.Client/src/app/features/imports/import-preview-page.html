@@ -25,7 +25,7 @@
     </div>
 
     @if (batch.summary.pendingDestinations > 0) {
-      <p class="muted">Selecione a conta ou o cartão de destino. Isso não é uma inconsistência dos lançamentos.</p>
+      <p class="muted">Selecione a conta ou o cartão de cada documento. Isso não é uma inconsistência dos lançamentos.</p>
     }
 
     @for (document of batch.documents; track document.id) {
@@ -34,6 +34,7 @@
           <div>
             <h2>{{ document.originalFileName }}</h2>
             <p class="muted">{{ document.format }} · parser {{ document.parserId || 'não identificado' }} · confiança {{ document.detectionConfidence }}</p>
+            <p class="muted">Destino: {{ destinationLabel(document) }} · Titular: {{ holderLabel(document) }}</p>
           </div>
           <span class="pill">{{ documentTypeLabel(document.documentType) }}</span>
         </div>
@@ -48,13 +49,15 @@
               Saldo inicial {{ document.openingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
             }
             @if (document.closingBalance !== null) {
-              Saldo final informado {{ document.closingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
+              {{ document.documentType === 'CreditCardInvoice' ? 'Total declarado' : 'Saldo final informado' }}
+              {{ document.closingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
             }
             @if (document.availableBalance !== null) {
               Saldo disponível {{ document.availableBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
             }
             @if (document.movementNet !== null) {
-              Movimento líquido {{ document.movementNet | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
+              {{ document.documentType === 'CreditCardInvoice' ? 'Total calculado dos lançamentos extraídos' : 'Movimento líquido' }}
+              {{ document.movementNet | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
             }
           </p>
         }
@@ -64,7 +67,7 @@
         }
 
         @if (document.balanceValidationStatus === 'DeclaredOnly') {
-          <p class="muted">O documento informa saldo, mas não há saldo inicial e final suficientes para conferir o fechamento.</p>
+          <p class="muted">O documento informa um valor, mas a conferência completa ainda não foi possível. O valor declarado permanece separado do total calculado.</p>
         }
 
         @if (document.balanceValidationStatus === 'Divergent') {
@@ -83,8 +86,8 @@
           <pre class="preview-text">{{ document.extractedTextPreview }}</pre>
         }
 
-        @if (batch.status === 'Preview' && document.requiresManualSelection) {
-          <form class="grid-2" [formGroup]="targetForm" (ngSubmit)="saveTarget()">
+        @if (batch.status === 'Preview') {
+          <form class="grid-2" [formGroup]="targetForm(document.id)" (ngSubmit)="saveTarget(document)" (change)="onTargetFormChange()">
             <label>Instituição
               <select formControlName="institutionId">
                 <option value="">Não identificada</option>
@@ -96,28 +99,34 @@
             <label>Destino
               <select formControlName="target">
                 <option value="">Selecione</option>
-                @for (account of accounts(); track account.id) {
+                @for (account of accountsFor(document); track account.id) {
                   <option [value]="'account:' + account.id">Conta · {{ account.name }}</option>
                 }
-                @for (card of cards(); track card.id) {
+                @for (card of cardsFor(document); track card.id) {
                   <option [value]="'card:' + card.id">Cartão · {{ card.name }}</option>
                 }
               </select>
             </label>
             <label>Tipo
-              <select formControlName="documentType">
+              <select formControlName="documentType" (change)="onDocumentTypeChange(document.id)">
                 <option value="BankStatement">Extrato</option>
                 <option value="CreditCardInvoice">Fatura</option>
                 <option value="InvestmentMovements">Movimentações de investimento</option>
                 <option value="InvestmentPosition">Posição de investimentos</option>
               </select>
             </label>
+            @if (institutionMismatch(document)) {
+              <label>
+                <input type="checkbox" formControlName="confirmInstitutionMismatch">
+                Confirmo que este destino é o correto, mesmo com instituição diferente da identificada no documento.
+              </label>
+            }
             <button class="btn btn-primary" type="submit" [disabled]="busy()">Associar destino</button>
           </form>
         }
 
-        @if (batch.status === 'Preview' && document.requiresCsvMapping) {
-          <form class="grid-2" [formGroup]="mappingForm" (ngSubmit)="saveMapping()">
+        @if (batch.status === 'Preview' && document.csvHeaders.length > 0) {
+          <form class="grid-2" [formGroup]="mappingForm(document.id)" (ngSubmit)="saveMapping(document)">
             <label>Coluna de data
               <select formControlName="dateColumn">
                 <option value="">Selecione</option>
@@ -166,6 +175,14 @@
                 }
               </select>
             </label>
+            <label>Coluna de saldo
+              <select formControlName="balanceColumn">
+                <option value="">Não usar</option>
+                @for (header of document.csvHeaders; track header) {
+                  <option [value]="header">{{ header }}</option>
+                }
+              </select>
+            </label>
             <button class="btn btn-primary" type="submit" [disabled]="busy()">Aplicar mapeamento</button>
           </form>
         }
@@ -190,14 +207,14 @@
                       <input
                         type="checkbox"
                         [checked]="record.includeOnConfirm"
-                        [disabled]="busy() || batch.status !== 'Preview' || record.status === 'Invalid'"
+                        [disabled]="busy() || batch.status !== 'Preview' || record.status === 'Invalid' || record.status === 'Skipped'"
                         (change)="toggle(record.id, !record.includeOnConfirm)">
                     </td>
                     <td>{{ record.transactionDate | date:'dd/MM/yyyy' }}</td>
                     <td>{{ record.originalDescription }}</td>
                     <td>{{ (record.direction === 'Outflow' ? -1 : 1) * (record.amount || 0) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
                     <td>
-                      @if (batch.status === 'Preview') {
+                      @if (batch.status === 'Preview' && record.status !== 'Invalid') {
                         <select [value]="record.categoryId || ''" (change)="assignCategory(record.id, $any($event.target).value)">
                           <option value="">Pendente</option>
                           @for (category of categories(); track category.id) {
@@ -212,6 +229,9 @@
                       <span class="pill">{{ recordStatusLabel(record.status) }}</span>
                       @if (record.inconsistency) {
                         <div class="muted">{{ record.inconsistency }}</div>
+                      }
+                      @if (batch.status === 'Preview' && record.status === 'Invalid') {
+                        <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="acknowledgeInvalid(record.id)">Ignorar após revisão</button>
                       }
                     </td>
                   </tr>

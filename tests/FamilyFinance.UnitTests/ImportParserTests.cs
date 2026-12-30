@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using FamilyFinance.Core.Enums;
 using FamilyFinance.Core.Import;
@@ -577,6 +578,116 @@ public sealed class ImportParserTests
         Assert.Equal(new DateOnly(2026, 1, 15), result.Transactions[0].Date);
         Assert.Equal("Padaria", result.Transactions[0].Description);
         Assert.Equal(10.50m, result.Balances?.ClosingBalance);
+    }
+
+    [Fact]
+    public async Task Bradesco_amex_pdf_parser_does_not_use_today_when_reference_date_is_missing()
+    {
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+        var page = builder.AddPage(PageSize.A4);
+        page.AddText("Banco Bradesco American Express", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 800), font);
+        page.AddText("Lancamentos", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 740), font);
+        page.AddText("15/01 Padaria 10,50", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 700), font);
+        page.AddText("Total da fatura em Real 10,50", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 640), font);
+        var bytes = builder.Build();
+
+        var parser = new BradescoAmexInvoicePdfParser(new PdfPigTextExtractor());
+        await using var stream = new MemoryStream(bytes);
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-amex.pdf", DocumentFormat.Pdf, null),
+            CancellationToken.None);
+
+        Assert.Empty(result.Transactions);
+        Assert.NotNull(result.RejectedLines);
+        Assert.Contains(result.RejectedLines!, x => x.Reason.Contains("referência", StringComparison.OrdinalIgnoreCase) && x.Page == 1);
+        Assert.Contains(result.Warnings, x => x.Contains("vencimento", StringComparison.OrdinalIgnoreCase) || x.Contains("referência", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Generic_ofx_parser_keeps_invalid_blocks_for_preview()
+    {
+        const string ofx = """
+            OFXHEADER:100
+            <OFX>
+            <BANKMSGSRSV1>
+            <STMTTRNRS>
+            <STMTRS>
+            <CURDEF>BRL
+            <BANKACCTFROM><BANKID>001<ACCTID>12345</BANKACCTFROM>
+            <BANKTRANLIST>
+            <STMTTRN>
+            <TRNTYPE>DEBIT
+            <DTPOSTED>20260115
+            <TRNAMT>-10.50
+            <FITID>ABC1
+            <MEMO>Padaria
+            </STMTTRN>
+            <STMTTRN>
+            <TRNTYPE>DEBIT
+            <DTPOSTED>data-ruim
+            <TRNAMT>xx
+            <FITID>BAD1
+            <MEMO>Linha quebrada
+            </STMTTRN>
+            </BANKTRANLIST>
+            </STMTRS>
+            </STMTTRNRS>
+            </BANKMSGSRSV1>
+            </OFX>
+            """;
+
+        var parser = new GenericOfxParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", DocumentFormat.Ofx, null),
+            CancellationToken.None);
+
+        Assert.Single(result.Transactions);
+        Assert.NotNull(result.RejectedLines);
+        Assert.Contains(result.RejectedLines!, x => x.Content.Contains("Linha quebrada") || x.Reason.Contains("OFX"));
+    }
+
+    [Fact]
+    public async Task Inter_invoice_csv_parser_keeps_invalid_transaction_rows()
+    {
+        const string csv = """
+            "Descricao","Data","Cartao","Lançamento","Categoria","Tipo","Valor"
+            "","15/01/2026","","Padaria","COMPRAS","Compra à vista","-R$ 10,50"
+            "","data-ruim","","Linha quebrada","COMPRAS","Compra à vista","-R$ 1,00"
+            "Total","","","","","","R$ 11,50"
+            """;
+
+        var parser = new InterInvoiceCsvParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-inter.csv", DocumentFormat.Csv, null),
+            CancellationToken.None);
+
+        Assert.Single(result.Transactions);
+        Assert.Contains(result.RejectedLines!, x => x.Content.Contains("Linha quebrada"));
+    }
+
+    [Fact]
+    public void Fingerprint_is_invariant_and_keeps_legacy_candidates()
+    {
+        var workspaceId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
+            var current = TransactionFingerprint.Create(workspaceId, workspaceId, null, new DateOnly(2026, 1, 15), 10.50m, "PADARIA", null, "BRL", "Outflow", "2026-01", null, null);
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var again = TransactionFingerprint.Create(workspaceId, workspaceId, null, new DateOnly(2026, 1, 15), 10.50m, "PADARIA", null, "BRL", "Outflow", "2026-01", null, null);
+            Assert.Equal(current, again);
+
+            var candidates = TransactionFingerprint.Candidates(workspaceId, workspaceId, null, new DateOnly(2026, 1, 15), 10.50m, "PADARIA", null, "BRL", "Outflow", "2026-01", null, null);
+            Assert.Contains(TransactionFingerprint.CreateLegacy(workspaceId, workspaceId, null, new DateOnly(2026, 1, 15), 10.50m, "PADARIA", null), candidates);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     [Fact]

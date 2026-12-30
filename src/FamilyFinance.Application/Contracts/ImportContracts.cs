@@ -91,15 +91,17 @@ public sealed record CsvColumnMappingDto(
     string? AmountColumn,
     string? DebitColumn,
     string? CreditColumn,
-    string? ExternalIdColumn);
+    string? ExternalIdColumn,
+    string? BalanceColumn = null);
 
 public sealed record SelectImportTargetRequest(
     Guid? InstitutionId,
     Guid? AccountId,
     Guid? CreditCardId,
-    FinancialDocumentType DocumentType);
+    FinancialDocumentType DocumentType,
+    bool ConfirmInstitutionMismatch = false);
 
-public sealed record UpdateImportRecordRequest(bool IncludeOnConfirm);
+public sealed record UpdateImportRecordRequest(bool IncludeOnConfirm, bool AcknowledgeInvalid = false);
 
 public sealed record TransactionDto(
     Guid Id,

@@ -42,12 +42,18 @@ A consulta da prévia apenas lê o lote. A categorização ocorre no envio, na e
 - Mesma data, descrição e valor geram suspeita, nunca exclusão automática nem restrição única.
 - Duplicidade suspeita nasce desmarcada. O usuário inclui o item só se o lançamento for legítimo.
 - Documento com o mesmo hash fica bloqueado enquanto houver prévia ou importação confirmada. Cancelamento e reversão liberam o reenvio.
-- Linhas inválidas do CSV aparecem na prévia com número da linha, conteúdo e motivo.
-- Extrato exige conta; fatura exige cartão.
+- Linhas inválidas de CSV, OFX e PDF institucional aparecem na prévia com número da linha ou página, conteúdo e motivo.
+- Linha não interpretada impede a confirmação até ser revisada ou ignorada explicitamente.
+- Extrato exige conta; fatura exige cartão. Movimentação de investimento exige conta de investimento.
+- Cada documento do lote tem destino, tipo, mapeamento CSV e pendências próprios. Envio com vários arquivos não reutiliza um único destino.
+- Instituição identificada no documento precisa coincidir com a instituição da conta ou do cartão, salvo confirmação explícita do usuário.
+- O mapeamento CSV escolhido pelo usuário é preservado e pode incluir coluna de saldo.
 - No extrato, entrada vira receita e saída vira despesa. Na fatura, compra vira despesa e crédito vira pagamento de fatura.
 - Totais de receita e despesa consideram apenas lançamentos já classificados. Transferências, pagamentos de fatura e itens `Other` ficam separados.
 - Quando o OFX ou o CSV informa saldo inicial e saldo final, a prévia confere se o saldo inicial mais o movimento líquido fecha com o saldo final.
 - Divergência de saldo aparece na prévia e impede a confirmação. Sem os dois saldos, o valor declarado é só exibido.
+- Total de fatura declarado permanece separado do total calculado dos lançamentos extraídos. A soma das compras atuais não é tratada como conferência do total da fatura.
+- A confirmação reavalia duplicidades e usa bloqueio transacional por workspace. Fingerprint novo é independente de cultura; lançamentos antigos continuam reconhecidos pelo formato anterior.
 - A conferência usa todos os lançamentos extraídos do documento, inclusive duplicidades, e preserva o saldo original informado no arquivo.
 - Com o dia de fechamento informado, a compra no cartão entra na competência da fatura correspondente.
 - Parcelas são lidas da descrição quando o texto traz um marcador genérico como `n/m` ou `PARC n/m`.

@@ -12,6 +12,7 @@ public static class CsvHeaderMatcher
     private static readonly string[] DebitAliases = ["debito", "debit", "saida"];
     private static readonly string[] CreditAliases = ["credito", "credit", "entrada"];
     private static readonly string[] ExternalIdAliases = ["fitid", "id", "identificador", "documento"];
+    private static readonly string[] BalanceAliases = ["saldo", "balance", "saldodia", "saldofinal"];
 
     public static CsvColumnMapping? TryMatch(IReadOnlyList<string> headers)
     {
@@ -21,6 +22,7 @@ public static class CsvHeaderMatcher
         var debit = Find(headers, DebitAliases);
         var credit = Find(headers, CreditAliases);
         var externalId = Find(headers, ExternalIdAliases);
+        var balance = Find(headers, BalanceAliases);
 
         if (date is null || description is null)
         {
@@ -32,7 +34,7 @@ public static class CsvHeaderMatcher
             return null;
         }
 
-        return new CsvColumnMapping(date, description, amount, debit, credit, externalId);
+        return new CsvColumnMapping(date, description, amount, debit, credit, externalId, balance);
     }
 
     public static string NormalizeHeader(string header)

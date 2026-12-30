@@ -57,14 +57,24 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
 
         request.Content.Position = 0;
         var lines = ReadEntryColumnLines(request.Content);
-        var referenceDate = FindReferenceDate(lines) ?? DateOnly.FromDateTime(DateTime.Today);
+        var textLines = lines.Select(x => x.Text).ToList();
+        var referenceDate = FindReferenceDate(textLines);
         var records = new List<ParsedTransaction>();
+        var rejected = new List<RejectedParseLine>();
+        var warnings = new List<string>();
         var inEntries = false;
+        var lineNumber = 0;
+
+        if (referenceDate is null)
+        {
+            warnings.Add("A data de vencimento ou referência da fatura não foi encontrada. Os lançamentos ficam pendentes até a data ser identificada.");
+        }
 
         foreach (var line in lines)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var normalized = DescriptionNormalizer.Normalize(line);
+            lineNumber++;
+            var normalized = DescriptionNormalizer.Normalize(line.Text);
             if (normalized.Contains("LANCAMENTOS", StringComparison.Ordinal)
                 || normalized.Contains("HISTORICO DE LANCAMENTOS", StringComparison.Ordinal))
             {
@@ -83,13 +93,28 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
                 break;
             }
 
-            if (line.Contains('%'))
+            if (line.Text.Contains('%') || string.IsNullOrWhiteSpace(line.Text))
             {
                 continue;
             }
 
-            if (!TryParseEntry(line, referenceDate, out var parsed))
+            if (referenceDate is null)
             {
+                if (LooksLikeEntry(line.Text))
+                {
+                    rejected.Add(new RejectedParseLine(lineNumber, line.Text, "Data de referência da fatura ausente.", line.Page));
+                }
+
+                continue;
+            }
+
+            if (!TryParseEntry(line.Text, referenceDate.Value, line.Page, out var parsed, out var reason))
+            {
+                if (LooksLikeEntry(line.Text))
+                {
+                    rejected.Add(new RejectedParseLine(lineNumber, line.Text, reason, line.Page));
+                }
+
                 continue;
             }
 
@@ -97,10 +122,17 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
         }
 
         var preview = extraction.Text.Length > 1500 ? extraction.Text[..1500] : extraction.Text;
-        var warnings = records.Count == 0
-            ? new[] { "Nenhum lançamento da fatura Amex foi reconhecido neste PDF." }
-            : Array.Empty<string>();
-        var total = FindInvoiceTotal(lines);
+        if (records.Count == 0)
+        {
+            warnings.Add("Nenhum lançamento da fatura Amex foi reconhecido neste PDF.");
+        }
+
+        if (rejected.Count > 0)
+        {
+            warnings.Add("Há linhas da fatura que não foram interpretadas e precisam de revisão.");
+        }
+
+        var total = FindInvoiceTotal(textLines);
 
         return Task.FromResult(new ParseResult(
             FinancialDocumentType.CreditCardInvoice,
@@ -112,11 +144,11 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
             false,
             null,
             preview,
-            null,
+            rejected,
             total is null ? null : new DeclaredBalances(null, total, referenceDate, null)));
     }
 
-    private static IReadOnlyList<string> ReadEntryColumnLines(Stream content)
+    private static IReadOnlyList<PdfLine> ReadEntryColumnLines(Stream content)
     {
         if (content.CanSeek)
         {
@@ -124,7 +156,7 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
         }
 
         using var document = PdfDocument.Open(content);
-        var lines = new List<string>();
+        var lines = new List<PdfLine>();
         foreach (var page in document.GetPages())
         {
             var pageLines = page.GetWords()
@@ -132,7 +164,7 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
                 .GroupBy(word => Math.Round(word.BoundingBox.Bottom, 0))
                 .OrderByDescending(group => group.Key)
                 .Select(group => string.Join(" ", group.OrderBy(word => word.BoundingBox.Left).Select(word => word.Text)));
-            lines.AddRange(pageLines);
+            lines.AddRange(pageLines.Select(text => new PdfLine(page.Number, text)));
         }
 
         if (content.CanSeek)
@@ -143,9 +175,13 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
         return lines;
     }
 
-    private static bool TryParseEntry(string line, DateOnly referenceDate, out ParsedTransaction parsed)
+    private static bool LooksLikeEntry(string line) =>
+        EntryRegex().IsMatch(line) || AmountRegex().IsMatch(line);
+
+    private static bool TryParseEntry(string line, DateOnly referenceDate, int page, out ParsedTransaction parsed, out string reason)
     {
         parsed = null!;
+        reason = "Linha de lançamento não reconhecida.";
         var match = EntryRegex().Match(line);
         if (!match.Success)
         {
@@ -154,6 +190,7 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
 
         if (!TryParseDayMonth(match.Groups["date"].Value, referenceDate, out var date))
         {
+            reason = "Data do lançamento inválida.";
             return false;
         }
 
@@ -164,6 +201,7 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
             .ToList();
         if (amounts.Count == 0)
         {
+            reason = "Valor do lançamento ausente.";
             return false;
         }
 
@@ -173,6 +211,7 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
         var description = CleanDescription(match.Groups["body"].Value);
         if (string.IsNullOrWhiteSpace(description))
         {
+            reason = "Descrição vazia.";
             return false;
         }
 
@@ -186,9 +225,12 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
             TransactionKind.Other,
             null,
             null,
-            null);
+            page);
+        reason = string.Empty;
         return true;
     }
+
+    private sealed record PdfLine(int Page, string Text);
 
     private static string CleanDescription(string body)
     {

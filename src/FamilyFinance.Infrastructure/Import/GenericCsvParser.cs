@@ -72,6 +72,11 @@ public sealed class GenericCsvParser : IDocumentParser
             var description = csv.GetField(mapping.DescriptionColumn) ?? string.Empty;
             var amountRaw = mapping.AmountColumn is null ? null : csv.GetField(mapping.AmountColumn);
             var content = string.Join(" | ", new[] { dateRaw, description, amountRaw }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (string.IsNullOrWhiteSpace(dateRaw) && string.IsNullOrWhiteSpace(description) && string.IsNullOrWhiteSpace(amountRaw))
+            {
+                continue;
+            }
+
             if (!BrazilianDateParser.TryParse(dateRaw, out var date))
             {
                 rejected.Add(new RejectedParseLine(line, content, "Data inválida."));
@@ -107,6 +112,14 @@ public sealed class GenericCsvParser : IDocumentParser
                 null,
                 null,
                 null));
+
+            if (!string.IsNullOrWhiteSpace(mapping.BalanceColumn)
+                && BrazilianMoneyParser.TryParse(csv.GetField(mapping.BalanceColumn), out var runningBalance))
+            {
+                openingBalance ??= runningBalance - signedAmount;
+                closingBalance = runningBalance;
+                closingBalanceDate = date;
+            }
         }
 
         return new ParseResult(

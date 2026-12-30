@@ -18,7 +18,8 @@ public sealed record ParsedTransaction(
 public sealed record RejectedParseLine(
     int LineNumber,
     string Content,
-    string Reason);
+    string Reason,
+    int? Page = null);
 
 public sealed record DeclaredBalances(
     decimal? OpeningBalance,
@@ -59,7 +60,8 @@ public sealed record CsvColumnMapping(
     string? AmountColumn,
     string? DebitColumn,
     string? CreditColumn,
-    string? ExternalIdColumn);
+    string? ExternalIdColumn,
+    string? BalanceColumn = null);
 
 public sealed record PdfExtractionResult(
     string Text,

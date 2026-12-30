@@ -83,17 +83,22 @@ public sealed partial class GenericOfxParser : IDocumentParser
             return FromStandardTags(raw);
         }
 
+        var tagged = FromStandardTags(raw);
+        var rejected = tagged.RejectedLines ?? [];
+        var warnings = rejected.Count == 0
+            ? Array.Empty<string>()
+            : new[] { "Há lançamentos OFX que não foram interpretados e precisam de revisão." };
         return new ParseResult(
             documentType,
             DetectInstitution(raw),
             accountHint,
             transactions,
-            [],
+            warnings,
             false,
             false,
             null,
             null,
-            null,
+            rejected,
             ReadDeclaredBalances(raw));
     }
 
@@ -108,7 +113,7 @@ public sealed partial class GenericOfxParser : IDocumentParser
         if (amounts.Count != result.Transactions.Count)
         {
             var fallback = FromStandardTags(raw);
-            return fallback.Transactions.Count > 0 ? fallback : result;
+            return fallback.Transactions.Count > 0 || (fallback.RejectedLines?.Count ?? 0) > 0 ? fallback : result;
         }
 
         var corrected = result.Transactions.Select((transaction, index) =>
@@ -166,14 +171,25 @@ public sealed partial class GenericOfxParser : IDocumentParser
             blocks = UnclosedStmtTrnRegex().Matches(raw).Cast<Match>().Select(match => match.Value).ToList();
         }
 
+        var rejected = new List<RejectedParseLine>();
+        var blockNumber = 0;
         foreach (var block in blocks)
         {
+            blockNumber++;
             var dateRaw = ReadTag(block, "DTPOSTED") ?? ReadTag(block, "DTUSER");
             var amountRaw = ReadTag(block, "TRNAMT");
             var description = System.Net.WebUtility.HtmlDecode(
                 FirstNonEmpty(ReadTag(block, "NAME"), ReadTag(block, "MEMO"), ReadTag(block, "FITID")) ?? "Lançamento OFX");
-            if (!BrazilianDateParser.TryParse(dateRaw, out var date) || !BrazilianMoneyParser.TryParse(amountRaw, out var amount))
+            var content = string.Join(" | ", new[] { dateRaw, description, amountRaw }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (!BrazilianDateParser.TryParse(dateRaw, out var date))
             {
+                rejected.Add(new RejectedParseLine(blockNumber, content, "Data OFX inválida."));
+                continue;
+            }
+
+            if (!BrazilianMoneyParser.TryParse(amountRaw, out var amount))
+            {
+                rejected.Add(new RejectedParseLine(blockNumber, content, "Valor OFX inválido."));
                 continue;
             }
 
@@ -193,9 +209,16 @@ public sealed partial class GenericOfxParser : IDocumentParser
                 sourceType));
         }
 
-        var warnings = transactions.Count == 0
-            ? new[] { "Nenhuma transação OFX padrão foi encontrada." }
-            : Array.Empty<string>();
+        var warnings = new List<string>();
+        if (transactions.Count == 0)
+        {
+            warnings.Add("Nenhuma transação OFX padrão foi encontrada.");
+        }
+
+        if (rejected.Count > 0)
+        {
+            warnings.Add("Há lançamentos OFX que não foram interpretados e precisam de revisão.");
+        }
 
         return new ParseResult(
             documentType,
@@ -207,7 +230,7 @@ public sealed partial class GenericOfxParser : IDocumentParser
             false,
             null,
             null,
-            null,
+            rejected,
             ReadDeclaredBalances(raw));
     }
 

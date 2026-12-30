@@ -140,7 +140,13 @@ export class FinanceApiService {
   selectImportTarget(
     batchId: string,
     documentId: string,
-    payload: { institutionId: string | null; accountId: string | null; creditCardId: string | null; documentType: FinancialDocumentType },
+    payload: {
+      institutionId: string | null;
+      accountId: string | null;
+      creditCardId: string | null;
+      documentType: FinancialDocumentType;
+      confirmInstitutionMismatch?: boolean;
+    },
   ) {
     return this.http.post<ImportPreviewDto>(`/api/imports/${batchId}/documents/${documentId}/target`, payload);
   }
@@ -149,8 +155,8 @@ export class FinanceApiService {
     return this.http.post<ImportPreviewDto>(`/api/imports/${batchId}/documents/${documentId}/csv-mapping`, mapping);
   }
 
-  updateImportRecord(batchId: string, recordId: string, includeOnConfirm: boolean) {
-    return this.http.patch<ImportPreviewDto>(`/api/imports/${batchId}/records/${recordId}`, { includeOnConfirm });
+  updateImportRecord(batchId: string, recordId: string, includeOnConfirm: boolean, acknowledgeInvalid = false) {
+    return this.http.patch<ImportPreviewDto>(`/api/imports/${batchId}/records/${recordId}`, { includeOnConfirm, acknowledgeInvalid });
   }
 
   assignImportRecordCategory(batchId: string, recordId: string, categoryId: string) {

@@ -80,11 +80,27 @@ public sealed class InterCheckingCsvParser : IDocumentParser
             var description = csv.GetField("Descrição");
             var amountRaw = csv.GetField("Valor");
             var balanceRaw = csv.GetField("Saldo");
-            if (!BrazilianDateParser.TryParse(dateRaw, out var date)
-                || !BrazilianMoneyParser.TryParse(amountRaw, out var amount)
-                || string.IsNullOrWhiteSpace(description))
+            if (string.IsNullOrWhiteSpace(dateRaw) && string.IsNullOrWhiteSpace(description) && string.IsNullOrWhiteSpace(amountRaw))
             {
-                rejected.Add(new RejectedParseLine(lineNumber, string.Join(" | ", dateRaw, description, amountRaw), "Linha inválida."));
+                continue;
+            }
+
+            var content = string.Join(" | ", new[] { dateRaw, description, amountRaw }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (!BrazilianDateParser.TryParse(dateRaw, out var date))
+            {
+                rejected.Add(new RejectedParseLine(lineNumber, content, "Data inválida."));
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(description))
+            {
+                rejected.Add(new RejectedParseLine(lineNumber, content, "Descrição vazia."));
+                continue;
+            }
+
+            if (!BrazilianMoneyParser.TryParse(amountRaw, out var amount))
+            {
+                rejected.Add(new RejectedParseLine(lineNumber, content, "Valor inválido."));
                 continue;
             }
 

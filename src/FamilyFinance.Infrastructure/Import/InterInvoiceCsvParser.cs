@@ -75,19 +75,29 @@ public sealed class InterInvoiceCsvParser : IDocumentParser
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(description) || string.IsNullOrWhiteSpace(amountRaw))
+            var content = string.Join(" | ", new[] { dateRaw, description, amountRaw }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            var hasDescription = !string.IsNullOrWhiteSpace(description);
+            var hasAmount = !string.IsNullOrWhiteSpace(amountRaw);
+            if (!hasDescription && !hasAmount)
             {
+                continue;
+            }
+
+            if (!hasDescription)
+            {
+                rejected.Add(new RejectedParseLine(line, content, "Descrição vazia."));
+                continue;
+            }
+
+            if (!hasAmount || !BrazilianMoneyParser.TryParse(amountRaw, out var amount))
+            {
+                rejected.Add(new RejectedParseLine(line, content, "Valor inválido."));
                 continue;
             }
 
             if (!BrazilianDateParser.TryParse(dateRaw, out var date))
             {
-                continue;
-            }
-
-            if (!BrazilianMoneyParser.TryParse(amountRaw, out var amount))
-            {
-                rejected.Add(new RejectedParseLine(line, string.Join(" | ", dateRaw, description, amountRaw), "Lançamento ou valor inválido."));
+                rejected.Add(new RejectedParseLine(line, content, "Data inválida."));
                 continue;
             }
 

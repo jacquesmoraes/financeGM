@@ -51,9 +51,11 @@ Concluída nesta etapa: fechamento mensal com documentos esperados derivados das
 
 ## Estabilização técnica e financeira
 
-Etapa 1 concluída nesta passagem: consultas GET deixam de gravar recategorização, faturas, parcelas, sugestões de conciliação e reabertura de mês. Os dados derivados passam a ser atualizados na confirmação e na reversão de importação, na alteração de cartão e na atribuição de categoria.
+Etapa 1 concluída: consultas GET deixam de gravar recategorização, faturas, parcelas, sugestões de conciliação e reabertura de mês. Os dados derivados passam a ser atualizados na confirmação e na reversão de importação, na alteração de cartão e na atribuição de categoria.
 
-As etapas seguintes permanecem: confiabilidade das importações, inteligência financeira, cartões e parcelamentos, dashboard, fechamento mensal e validação geral.
+Etapa 2 concluída nesta passagem: cada documento do lote tem destino e mapeamento próprios; linhas não interpretadas aparecem na prévia; a data da fatura Amex não cai no dia corrente; totais declarados ficam separados dos conferidos; duplicidades são reavaliadas na confirmação com proteção transacional.
+
+As etapas seguintes permanecem: inteligência financeira, cartões e parcelamentos, dashboard, fechamento mensal e validação geral.
 
 ## Fora desta etapa
 
