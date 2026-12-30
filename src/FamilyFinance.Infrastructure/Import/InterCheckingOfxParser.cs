@@ -10,12 +10,12 @@ public sealed class InterCheckingOfxParser : IDocumentParser
     public string ParserId => "inter-checking-ofx";
     public string? InstitutionCode => "INTER";
     public FinancialDocumentType DocumentType => FinancialDocumentType.BankStatement;
-    public DocumentFormat Format => DocumentFormat.Ofx;
+    public FamilyFinance.Core.Enums.DocumentFormat Format => FamilyFinance.Core.Enums.DocumentFormat.Ofx;
     public string LayoutVersion => "inter-ofx-1";
 
-    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
+    public decimal Score(string fileName, FamilyFinance.Core.Enums.DocumentFormat format, string? sampleText)
     {
-        if (format != DocumentFormat.Ofx || string.IsNullOrWhiteSpace(sampleText))
+        if (format != FamilyFinance.Core.Enums.DocumentFormat.Ofx || string.IsNullOrWhiteSpace(sampleText))
         {
             return 0m;
         }

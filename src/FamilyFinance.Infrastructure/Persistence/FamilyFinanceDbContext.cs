@@ -36,6 +36,7 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
     public DbSet<Merchant> Merchants => Set<Merchant>();
     public DbSet<TransactionReconciliation> TransactionReconciliations => Set<TransactionReconciliation>();
     public DbSet<CreditCardInvoice> CreditCardInvoices => Set<CreditCardInvoice>();
+    public DbSet<InvoicePaymentAllocation> InvoicePaymentAllocations => Set<InvoicePaymentAllocation>();
     public DbSet<InstallmentPlan> InstallmentPlans => Set<InstallmentPlan>();
     public DbSet<Installment> Installments => Set<Installment>();
     public DbSet<MonthlyClose> MonthlyCloses => Set<MonthlyClose>();
@@ -91,6 +92,9 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<CreditCardInvoice>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<InvoicePaymentAllocation>().HasQueryFilter(x =>
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<InstallmentPlan>().HasQueryFilter(x =>

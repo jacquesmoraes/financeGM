@@ -21,7 +21,7 @@ A importação é o principal módulo do sistema. A Fase 2 entrega upload, hash,
 
 O usuário pode cancelar a prévia. Uma importação confirmada pode ser revertida, mantendo auditoria.
 
-A consulta da prévia apenas lê o lote. A categorização ocorre no envio, na escolha de destino, no mapeamento CSV e na atribuição manual de categoria.
+A consulta da prévia apenas lê o lote. A categorização ocorre no envio, na escolha de destino, no mapeamento de colunas e na atribuição manual de categoria.
 
 ## Resumo da prévia
 
@@ -42,15 +42,15 @@ A consulta da prévia apenas lê o lote. A categorização ocorre no envio, na e
 - Mesma data, descrição e valor geram suspeita, nunca exclusão automática nem restrição única.
 - Duplicidade suspeita nasce desmarcada. O usuário inclui o item só se o lançamento for legítimo.
 - Documento com o mesmo hash fica bloqueado enquanto houver prévia ou importação confirmada. Cancelamento e reversão liberam o reenvio.
-- Linhas inválidas de CSV, OFX e PDF institucional aparecem na prévia com número da linha ou página, conteúdo e motivo.
+- Linhas inválidas de CSV, XLSX, OFX e PDF institucional aparecem na prévia com número da linha ou página, conteúdo e motivo.
 - Linha não interpretada impede a confirmação até ser revisada ou ignorada explicitamente.
 - Extrato exige conta; fatura exige cartão. Movimentação de investimento exige conta de investimento.
-- Cada documento do lote tem destino, tipo, mapeamento CSV e pendências próprios. Envio com vários arquivos não reutiliza um único destino.
+- Cada documento do lote tem destino, tipo, mapeamento de colunas e pendências próprios. Envio com vários arquivos não reutiliza um único destino.
 - Instituição identificada no documento precisa coincidir com a instituição da conta ou do cartão, salvo confirmação explícita do usuário.
-- O mapeamento CSV escolhido pelo usuário é preservado e pode incluir coluna de saldo.
+- O mapeamento de colunas escolhido pelo usuário é preservado para CSV e XLSX e pode incluir coluna de saldo.
 - No extrato, o sinal sugere receita ou despesa, mas PIX, TED e transferência genérica ficam pendentes até revisão. Pagamento de fatura reconhecido no texto vira pagamento, não despesa nova. Na fatura, compra vira despesa; crédito pode ser pagamento, estorno ou outro ajuste.
 - Totais de receita e despesa consideram apenas lançamentos já classificados. Transferências, pagamentos de fatura e itens `Other` ficam separados.
-- Quando o OFX ou o CSV informa saldo inicial e saldo final, a prévia confere se o saldo inicial mais o movimento líquido fecha com o saldo final.
+- Quando o OFX, o CSV ou o XLSX informa saldo inicial e saldo final, a prévia confere se o saldo inicial mais o movimento líquido fecha com o saldo final.
 - Divergência de saldo aparece na prévia e impede a confirmação. Sem os dois saldos, o valor declarado é só exibido.
 - Total de fatura declarado permanece separado do total calculado dos lançamentos extraídos. A soma das compras atuais não é tratada como conferência do total da fatura.
 - A confirmação reavalia duplicidades e usa bloqueio transacional por workspace. Fingerprint novo é independente de cultura; lançamentos antigos continuam reconhecidos pelo formato anterior.
@@ -75,4 +75,4 @@ Documentos previstos para o ambiente pessoal:
 4. Extrato de movimentações da XP Investimentos
 5. Relatório de posição de investimentos da XP
 
-Os layouts observados cobrem extrato e fatura Mastercard do BB via OFX/CSV genéricos, fatura Amex do Bradesco em PDF, movimentações da XP em CSV/OFX e extrato/fatura do Inter. O relatório de posição da XP permanece pendente de amostra.
+Os layouts observados cobrem extrato e fatura Mastercard do BB via OFX/CSV genéricos, fatura Amex do Bradesco em PDF, movimentações da XP em CSV/OFX, posição da XP em XLSX e extrato/fatura do Inter. Planilhas XLSX tabulares usam o parser genérico e o mesmo mapeamento de colunas do CSV. A posição da XP reconhece a aba observada, as seções de fundos e ações e os totais declarados. A confirmação registra o documento sem criar lançamentos de caixa.

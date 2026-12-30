@@ -12,12 +12,12 @@ public sealed class InterCheckingCsvParser : IDocumentParser
     public string ParserId => "inter-checking-csv";
     public string? InstitutionCode => "INTER";
     public FinancialDocumentType DocumentType => FinancialDocumentType.BankStatement;
-    public DocumentFormat Format => DocumentFormat.Csv;
+    public FamilyFinance.Core.Enums.DocumentFormat Format => FamilyFinance.Core.Enums.DocumentFormat.Csv;
     public string LayoutVersion => "inter-checking-1";
 
-    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
+    public decimal Score(string fileName, FamilyFinance.Core.Enums.DocumentFormat format, string? sampleText)
     {
-        if (format != DocumentFormat.Csv || string.IsNullOrWhiteSpace(sampleText))
+        if (format != FamilyFinance.Core.Enums.DocumentFormat.Csv || string.IsNullOrWhiteSpace(sampleText))
         {
             return 0m;
         }

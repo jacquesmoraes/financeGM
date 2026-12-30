@@ -19,7 +19,7 @@ Cada parser implementa `IDocumentParser` e declara:
 
 Um detector pontua os parsers candidatos. Sem confiança suficiente, o usuário escolhe instituição, conta e tipo.
 
-Formatos estruturados (OFX e CSV) têm prioridade sobre PDF quando disponíveis.
+Formatos estruturados (OFX, CSV e XLSX) têm prioridade sobre PDF quando disponíveis.
 
 ## Consequências
 

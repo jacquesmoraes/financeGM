@@ -10,12 +10,12 @@ public sealed class XpMovementsOfxParser : IDocumentParser
     public string ParserId => "xp-movements-ofx";
     public string? InstitutionCode => "XP";
     public FinancialDocumentType DocumentType => FinancialDocumentType.InvestmentMovements;
-    public DocumentFormat Format => DocumentFormat.Ofx;
+    public FamilyFinance.Core.Enums.DocumentFormat Format => FamilyFinance.Core.Enums.DocumentFormat.Ofx;
     public string LayoutVersion => "xp-ofx-1";
 
-    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
+    public decimal Score(string fileName, FamilyFinance.Core.Enums.DocumentFormat format, string? sampleText)
     {
-        if (format != DocumentFormat.Ofx || string.IsNullOrWhiteSpace(sampleText))
+        if (format != FamilyFinance.Core.Enums.DocumentFormat.Ofx || string.IsNullOrWhiteSpace(sampleText))
         {
             return 0m;
         }

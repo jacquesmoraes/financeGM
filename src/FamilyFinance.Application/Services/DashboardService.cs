@@ -58,6 +58,7 @@ public sealed class DashboardService
         var previousExpenses = FinancialTotals.Expenses(previousItems);
         var pending = await CountPendingAsync(period, filter, useCompetence, accounts, cards, cancellationToken);
         var unknownNature = currentItems.Count(x => x.Kind == TransactionKind.Other);
+        var contributions = await CalculateContributionsAsync(period, filter, useCompetence, accounts, cards, cancellationToken);
         var hasTransactions = await _db.Transactions.AnyAsync(x => !x.IsReversed, cancellationToken);
         var balances = await ResolveBalancesAsync(period, filter, accounts, today, cancellationToken);
         var invoiceMonths = period.MonthsCovered().Select(month => $"{month.Year:D4}-{month.Month:D2}").ToList();
@@ -71,7 +72,7 @@ public sealed class DashboardService
         var missingDocuments = useCompetence && period.IsSingleFullMonth
             ? await CountMissingDocumentsAsync(period.FromCompetence, filter, cancellationToken)
             : 0;
-        var partial = pending > 0 || unknownNature > 0 || missingDocuments > 0;
+        var partial = pending > 0 || unknownNature > 0 || missingDocuments > 0 || contributions.IsPartial;
         var comparable = currentCoverage && previousCoverage;
         decimal? incomeChange = comparable ? ChangePercent(income, previousIncome) : null;
         decimal? expenseChange = comparable ? ChangePercent(expenses, previousExpenses) : null;
@@ -87,7 +88,11 @@ public sealed class DashboardService
             income,
             expenses,
             income - expenses,
-            FinancialTotals.Contributions(currentItems),
+            contributions.Net,
+            contributions.Gross,
+            contributions.ExternalRedemptions,
+            contributions.IsPartial,
+            contributions.PendingCount,
             FinancialTotals.CardExpenses(currentItems),
             invoiceTotal,
             futureCommitment,
@@ -109,7 +114,7 @@ public sealed class DashboardService
                 comparisonNote),
             MonthlySeries(history, historyItems, useCompetence),
             CategorySlices(currentItems, categories),
-            await IndicatorNotesAsync(accounts, filter, useCompetence, invoiceApplies, partial, balances, cancellationToken),
+            await IndicatorNotesAsync(accounts, filter, useCompetence, invoiceApplies, partial, contributions, balances, cancellationToken),
             view,
             dateBasis,
             FinancialTotals.AccountCashInflow(cashItems),
@@ -195,6 +200,68 @@ public sealed class DashboardService
             previousCoverage,
             partial,
             notes);
+    }
+
+    private async Task<ExternalContributionResult> CalculateContributionsAsync(
+        PeriodRange period,
+        DashboardFilter filter,
+        bool useCompetence,
+        IReadOnlyList<FinancialAccount> accounts,
+        IReadOnlyList<CreditCard> cards,
+        CancellationToken cancellationToken)
+    {
+        if (filter.CreditCardId is not null)
+        {
+            return new ExternalContributionResult(0, 0, 0, false, 0, new HashSet<Guid>(), new HashSet<Guid>(), new HashSet<Guid>());
+        }
+
+        var queryFilter = useCompetence
+            ? new TransactionFilter(
+                null,
+                null,
+                filter.AccountId,
+                null,
+                null,
+                null,
+                filter.CategoryId,
+                filter.InstitutionId,
+                filter.HolderUserId,
+                null,
+                null,
+                null,
+                period.FromCompetence,
+                period.ToCompetence)
+            : new TransactionFilter(
+                period.From,
+                period.To,
+                filter.AccountId,
+                null,
+                null,
+                null,
+                filter.CategoryId,
+                filter.InstitutionId,
+                filter.HolderUserId);
+        var periodTransactions = await TransactionQuery.Apply(_db.Transactions, queryFilter, accounts, cards)
+            .Where(x => x.AccountId != null)
+            .ToListAsync(cancellationToken);
+        var periodIds = periodTransactions.Select(x => x.Id).ToHashSet();
+        var links = await _db.TransactionReconciliations
+            .Where(x => x.Status == ReconciliationStatus.Confirmed && x.Kind == ReconciliationKind.InternalTransfer)
+            .Where(x => periodIds.Contains(x.LeftTransactionId) || periodIds.Contains(x.RightTransactionId))
+            .ToListAsync(cancellationToken);
+        var relatedIds = links
+            .SelectMany(x => new[] { x.LeftTransactionId, x.RightTransactionId })
+            .Where(id => !periodIds.Contains(id))
+            .Distinct()
+            .ToList();
+        var related = relatedIds.Count == 0
+            ? []
+            : await _db.Transactions.Where(x => relatedIds.Contains(x.Id) && !x.IsReversed).ToListAsync(cancellationToken);
+        var accountMap = accounts.ToDictionary(x => x.Id);
+        var movements = periodTransactions.Concat(related).Select(x => ContributionReviewService.ToMovement(x, accountMap)).ToList();
+        return ExternalContributionCalculator.Calculate(
+            movements,
+            links.Select(x => new ContributionLink(x.LeftTransactionId, x.RightTransactionId, x.Kind, x.Status, x.Amount)).ToList());
     }
 
     private async Task<List<MovementSlice>> LoadPeriodSlicesAsync(
@@ -532,6 +599,7 @@ public sealed class DashboardService
         bool useCompetence,
         bool invoiceApplies,
         bool partial,
+        ExternalContributionResult contributions,
         BalanceSnapshot balances,
         CancellationToken cancellationToken)
     {
@@ -572,9 +640,16 @@ public sealed class DashboardService
             notes.Add($"O saldo usa a data de referência {reference:dd/MM/yyyy}.");
         }
 
+        notes.Add("Aportes líquidos usam dinheiro novo destinado às contas de investimento menos os resgates externos. Aplicações, resgates para o saldo da corretora, rendimentos e transferências entre contas de investimento não entram como novo aporte.");
+
+        if (contributions.IsPartial)
+        {
+            notes.Add("O indicador de aportes está parcial: há lançamentos sem informação suficiente para distinguir aporte externo, resgate ou movimento interno. Essas pendências ficam disponíveis para revisão.");
+        }
+
         if (accounts.Any(x => x.Kind == AccountKind.Investment && x.IsActive))
         {
-            notes.Add("Aportes e resgates usam as movimentações importadas. Compra de ativo com saldo já na corretora e rentabilidade da posição ficam para a fase de investimentos.");
+            notes.Add("Compra de ativo com saldo já na corretora e rentabilidade da posição ficam para a fase de investimentos.");
         }
 
         await Task.CompletedTask;

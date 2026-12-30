@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddScoped<CategorizationService>();
         services.AddScoped<CategoryService>();
         services.AddScoped<ReconciliationService>();
+        services.AddScoped<ContributionReviewService>();
         services.AddScoped<MonthlyCloseService>();
         return services;
     }

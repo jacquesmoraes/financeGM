@@ -12,12 +12,12 @@ public sealed class InterInvoiceCsvParser : IDocumentParser
     public string ParserId => "inter-invoice-csv";
     public string? InstitutionCode => "INTER";
     public FinancialDocumentType DocumentType => FinancialDocumentType.CreditCardInvoice;
-    public DocumentFormat Format => DocumentFormat.Csv;
+    public FamilyFinance.Core.Enums.DocumentFormat Format => FamilyFinance.Core.Enums.DocumentFormat.Csv;
     public string LayoutVersion => "inter-invoice-1";
 
-    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
+    public decimal Score(string fileName, FamilyFinance.Core.Enums.DocumentFormat format, string? sampleText)
     {
-        if (format != DocumentFormat.Csv || string.IsNullOrWhiteSpace(sampleText))
+        if (format != FamilyFinance.Core.Enums.DocumentFormat.Csv || string.IsNullOrWhiteSpace(sampleText))
         {
             return 0m;
         }

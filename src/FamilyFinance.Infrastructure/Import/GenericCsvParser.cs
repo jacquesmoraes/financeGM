@@ -12,11 +12,11 @@ public sealed class GenericCsvParser : IDocumentParser
     public string ParserId => "generic-csv";
     public string? InstitutionCode => null;
     public FinancialDocumentType DocumentType => FinancialDocumentType.Unknown;
-    public DocumentFormat Format => DocumentFormat.Csv;
+    public FamilyFinance.Core.Enums.DocumentFormat Format => FamilyFinance.Core.Enums.DocumentFormat.Csv;
     public string LayoutVersion => "generic-1";
 
-    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
-        => format == DocumentFormat.Csv ? 0.72m : 0m;
+    public decimal Score(string fileName, FamilyFinance.Core.Enums.DocumentFormat format, string? sampleText)
+        => format == FamilyFinance.Core.Enums.DocumentFormat.Csv ? 0.72m : 0m;
 
     public async Task<ParseResult> ParseAsync(ParseRequest request, CancellationToken cancellationToken)
     {

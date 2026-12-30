@@ -79,7 +79,7 @@ export interface CreditCardDto {
   isActive: boolean;
 }
 
-export type DocumentFormat = 'Pdf' | 'Ofx' | 'Csv';
+export type DocumentFormat = 'Pdf' | 'Ofx' | 'Csv' | 'Xlsx';
 export type FinancialDocumentType = 'Unknown' | 'BankStatement' | 'CreditCardInvoice' | 'InvestmentMovements' | 'InvestmentPosition';
 export type ImportBatchStatus = 'Preview' | 'Confirmed' | 'Cancelled' | 'Reversed';
 export type ImportRecordStatus = 'Ready' | 'DuplicateSuspect' | 'Invalid' | 'NeedsMapping' | 'Confirmed' | 'Skipped';
@@ -308,6 +308,10 @@ export interface DashboardDto {
   expenses: number;
   result: number;
   contributions: number;
+  grossContributions: number;
+  externalRedemptions: number;
+  contributionsPartial: boolean;
+  contributionPendingCount: number;
   cardExpenses: number;
   invoiceTotal: number;
   futureCommitment: number;

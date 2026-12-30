@@ -22,6 +22,7 @@ public interface IAppDbContext
     DbSet<Merchant> Merchants { get; }
     DbSet<TransactionReconciliation> TransactionReconciliations { get; }
     DbSet<CreditCardInvoice> CreditCardInvoices { get; }
+    DbSet<InvoicePaymentAllocation> InvoicePaymentAllocations { get; }
     DbSet<InstallmentPlan> InstallmentPlans { get; }
     DbSet<Installment> Installments { get; }
     DbSet<MonthlyClose> MonthlyCloses { get; }

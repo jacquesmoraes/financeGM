@@ -22,6 +22,21 @@ public sealed class CreditCardInvoiceConfiguration : IEntityTypeConfiguration<Cr
     }
 }
 
+public sealed class InvoicePaymentAllocationConfiguration : IEntityTypeConfiguration<InvoicePaymentAllocation>
+{
+    public void Configure(EntityTypeBuilder<InvoicePaymentAllocation> builder)
+    {
+        builder.ToTable("invoice_payment_allocations");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Amount).HasPrecision(18, 2);
+        builder.HasIndex(x => new { x.TransactionId, x.InvoiceId }).IsUnique();
+        builder.HasIndex(x => x.InvoiceId);
+        builder.HasOne<FinancialWorkspace>().WithMany().HasForeignKey(x => x.WorkspaceId);
+        builder.HasOne<Transaction>().WithMany().HasForeignKey(x => x.TransactionId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<CreditCardInvoice>().WithMany().HasForeignKey(x => x.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class InstallmentPlanConfiguration : IEntityTypeConfiguration<InstallmentPlan>
 {
     public void Configure(EntityTypeBuilder<InstallmentPlan> builder)

@@ -92,7 +92,40 @@ public sealed class CardInvoiceTests
             [new InvoicePaymentCandidate(paymentId, cardId, 100m, new DateOnly(2026, 12, 10), "2026-12", true)]));
 
         Assert.Equal(november.InvoiceId, allocation.InvoiceId);
+        Assert.Equal(100m, allocation.Amount);
         Assert.False(allocation.Ambiguous);
+    }
+
+    [Fact]
+    public void Payment_above_open_balance_leaves_the_remainder_unallocated()
+    {
+        var cardId = Guid.NewGuid();
+        var invoice = new InvoiceObligation(Guid.NewGuid(), cardId, "2026-12", 100m, 0, new DateOnly(2026, 12, 17));
+        var paymentId = Guid.NewGuid();
+
+        var allocations = InvoicePaymentAllocator.Allocate(
+            [invoice],
+            [new InvoicePaymentCandidate(paymentId, cardId, 150m, new DateOnly(2026, 12, 17), null, false)]);
+
+        Assert.Equal(2, allocations.Count);
+        Assert.Contains(allocations, x => x.InvoiceId == invoice.InvoiceId && x.Amount == 100m && !x.Ambiguous);
+        Assert.Contains(allocations, x => x.InvoiceId is null && x.Amount == 50m && !x.Ambiguous);
+    }
+
+    [Fact]
+    public void Leftover_payment_moves_to_the_next_unambiguous_invoice()
+    {
+        var cardId = Guid.NewGuid();
+        var november = new InvoiceObligation(Guid.NewGuid(), cardId, "2026-11", 100m, 0, new DateOnly(2026, 11, 17));
+        var december = new InvoiceObligation(Guid.NewGuid(), cardId, "2026-12", 40m, 0, new DateOnly(2026, 12, 17));
+        var paymentId = Guid.NewGuid();
+
+        var allocations = InvoicePaymentAllocator.Allocate(
+            [november, december],
+            [new InvoicePaymentCandidate(paymentId, cardId, 140m, new DateOnly(2026, 12, 10), "2026-12", true)]);
+
+        Assert.Contains(allocations, x => x.InvoiceId == november.InvoiceId && x.Amount == 100m);
+        Assert.Contains(allocations, x => x.InvoiceId == december.InvoiceId && x.Amount == 40m);
     }
 
     [Fact]
@@ -107,7 +140,36 @@ public sealed class CardInvoiceTests
             [new InvoicePaymentCandidate(Guid.NewGuid(), cardId, 50m, new DateOnly(2026, 12, 1), null, false)]));
 
         Assert.Null(allocation.InvoiceId);
+        Assert.Equal(50m, allocation.Amount);
         Assert.True(allocation.Ambiguous);
+    }
+
+    [Fact]
+    public void Later_independent_installment_does_not_join_an_old_incomplete_plan()
+    {
+        var cardId = Guid.NewGuid();
+        var plans = InstallmentPlanGrouper.Group(
+        [
+            Candidate(cardId, 3, new DateOnly(2026, 1, 5), "2026-01"),
+            Candidate(cardId, 1, new DateOnly(2026, 7, 5), "2026-07")
+        ]);
+
+        Assert.Equal(2, plans.Count);
+        Assert.All(plans, plan => Assert.Single(plan.Posted));
+    }
+
+    [Fact]
+    public void Sequential_installments_require_matching_competence_and_dates()
+    {
+        var cardId = Guid.NewGuid();
+        var plans = InstallmentPlanGrouper.Group(
+        [
+            Candidate(cardId, 1, new DateOnly(2026, 2, 5), "2026-02"),
+            Candidate(cardId, 2, new DateOnly(2026, 1, 20), "2026-03")
+        ]);
+
+        Assert.Equal(2, plans.Count);
+        Assert.All(plans, plan => Assert.Single(plan.Posted));
     }
 
     private static InstallmentCandidate Candidate(Guid cardId, int number, DateOnly date, string competence)

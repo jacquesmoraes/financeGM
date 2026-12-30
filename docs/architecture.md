@@ -4,7 +4,7 @@
 
 Family Finance é uma aplicação web de gestão financeira familiar. O backend é uma API ASP.NET Core em camadas. O frontend é uma SPA Angular. O banco é PostgreSQL.
 
-Não há integração com Open Finance, Pluggy, Belvo ou qualquer agregador bancário. A alimentação de dados ocorre por importação de arquivos (PDF, OFX, CSV).
+Não há integração com Open Finance, Pluggy, Belvo ou qualquer agregador bancário. A alimentação de dados ocorre por importação de arquivos (PDF, OFX, CSV, XLSX).
 
 ## Camadas
 
@@ -60,7 +60,7 @@ A interface é em português brasileiro, com formatação monetária `pt-BR` e e
 
 Consultas GET não alteram dados financeiros. Recategorização, faturas, parcelas, sugestões de conciliação e reabertura de mês fechado ocorrem em operações de escrita, como confirmação de importação, atribuição de categoria e alteração de cartão. O status exibido da fatura pode ser recalculado na leitura a partir da data corrente, sem gravar essa mudança.
 
-A importação valida destino por documento, preserva o mapeamento CSV e reavalia duplicidades na confirmação sob bloqueio transacional do workspace.
+A importação valida destino por documento, preserva o mapeamento de colunas de CSV e XLSX e reavalia duplicidades na confirmação sob bloqueio transacional do workspace.
 
 Natureza, categoria e conciliação são decisões distintas. Pagamento de fatura e transferência interna não duplicam despesa. A descrição original do documento permanece depois da correção manual.
 

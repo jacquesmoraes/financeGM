@@ -48,7 +48,7 @@ export class ImportsPage implements OnInit {
 
   async upload(): Promise<void> {
     if (this.selectedFiles().length === 0) {
-      this.error.set('Selecione ao menos um arquivo PDF, OFX ou CSV.');
+      this.error.set('Selecione ao menos um arquivo PDF, OFX, CSV ou XLSX.');
       return;
     }
 

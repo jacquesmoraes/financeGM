@@ -70,7 +70,7 @@ public sealed class ImportParserTests
         var parser = new GenericCsvParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", DocumentFormat.Csv, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", FamilyFinance.Core.Enums.DocumentFormat.Csv, null),
             CancellationToken.None);
 
         Assert.False(result.RequiresCsvMapping);
@@ -92,7 +92,7 @@ public sealed class ImportParserTests
         var parser = new GenericCsvParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", DocumentFormat.Csv, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", FamilyFinance.Core.Enums.DocumentFormat.Csv, null),
             CancellationToken.None);
 
         Assert.Single(result.Transactions);
@@ -110,7 +110,7 @@ public sealed class ImportParserTests
         var parser = new GenericCsvParser();
         await using var stream = new MemoryStream(Encoding.GetEncoding(1252).GetBytes(csv));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", DocumentFormat.Csv, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", FamilyFinance.Core.Enums.DocumentFormat.Csv, null),
             CancellationToken.None);
 
         Assert.False(result.RequiresCsvMapping);
@@ -138,7 +138,7 @@ public sealed class ImportParserTests
         var parser = new GenericCsvParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "arquivo.csv", DocumentFormat.Csv, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "arquivo.csv", FamilyFinance.Core.Enums.DocumentFormat.Csv, null),
             CancellationToken.None);
 
         Assert.True(result.RequiresCsvMapping);
@@ -198,7 +198,7 @@ public sealed class ImportParserTests
         var parser = new GenericOfxParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", DocumentFormat.Ofx, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", FamilyFinance.Core.Enums.DocumentFormat.Ofx, null),
             CancellationToken.None);
 
         Assert.Equal("BB", result.InstitutionCode);
@@ -221,7 +221,7 @@ public sealed class ImportParserTests
         var parser = new GenericCsvParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", DocumentFormat.Csv, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.csv", FamilyFinance.Core.Enums.DocumentFormat.Csv, null),
             CancellationToken.None);
 
         Assert.Single(result.Transactions);
@@ -269,7 +269,7 @@ public sealed class ImportParserTests
         var parser = new GenericOfxParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", DocumentFormat.Ofx, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", FamilyFinance.Core.Enums.DocumentFormat.Ofx, null),
             CancellationToken.None);
 
         Assert.Equal(89.50m, result.Balances?.ClosingBalance);
@@ -337,7 +337,7 @@ public sealed class ImportParserTests
         var parser = new GenericOfxParser();
         await using var stream = new MemoryStream(Encoding.GetEncoding(1252).GetBytes(ofx));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", DocumentFormat.Ofx, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", FamilyFinance.Core.Enums.DocumentFormat.Ofx, null),
             CancellationToken.None);
 
         Assert.Equal("BB", result.InstitutionCode);
@@ -400,7 +400,7 @@ public sealed class ImportParserTests
         var parser = new GenericOfxParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", DocumentFormat.Ofx, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", FamilyFinance.Core.Enums.DocumentFormat.Ofx, null),
             CancellationToken.None);
 
         Assert.Equal("BRADESCO", result.InstitutionCode);
@@ -424,7 +424,7 @@ public sealed class ImportParserTests
         var parser = new InterInvoiceCsvParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-inter.csv", DocumentFormat.Csv, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-inter.csv", FamilyFinance.Core.Enums.DocumentFormat.Csv, null),
             CancellationToken.None);
 
         Assert.Equal(2, result.Transactions.Count);
@@ -492,7 +492,7 @@ public sealed class ImportParserTests
         var parser = new InterCheckingOfxParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato-inter.ofx", DocumentFormat.Ofx, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato-inter.ofx", FamilyFinance.Core.Enums.DocumentFormat.Ofx, null),
             CancellationToken.None);
 
         Assert.Equal("INTER", result.InstitutionCode);
@@ -515,7 +515,7 @@ public sealed class ImportParserTests
         var parser = new XpMovementsCsvParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "xp.csv", DocumentFormat.Csv, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "xp.csv", FamilyFinance.Core.Enums.DocumentFormat.Csv, null),
             CancellationToken.None);
 
         Assert.Equal("XP", result.InstitutionCode);
@@ -541,7 +541,7 @@ public sealed class ImportParserTests
         var parser = new InterCheckingCsvParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato-inter.csv", DocumentFormat.Csv, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato-inter.csv", FamilyFinance.Core.Enums.DocumentFormat.Csv, null),
             CancellationToken.None);
 
         Assert.Single(result.Transactions);
@@ -569,7 +569,7 @@ public sealed class ImportParserTests
         var parser = new BradescoAmexInvoicePdfParser(new PdfPigTextExtractor());
         await using var stream = new MemoryStream(bytes);
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-amex.pdf", DocumentFormat.Pdf, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-amex.pdf", FamilyFinance.Core.Enums.DocumentFormat.Pdf, null),
             CancellationToken.None);
 
         Assert.Equal(2, result.Transactions.Count);
@@ -595,7 +595,7 @@ public sealed class ImportParserTests
         var parser = new BradescoAmexInvoicePdfParser(new PdfPigTextExtractor());
         await using var stream = new MemoryStream(bytes);
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-amex.pdf", DocumentFormat.Pdf, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-amex.pdf", FamilyFinance.Core.Enums.DocumentFormat.Pdf, null),
             CancellationToken.None);
 
         Assert.Empty(result.Transactions);
@@ -640,7 +640,7 @@ public sealed class ImportParserTests
         var parser = new GenericOfxParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", DocumentFormat.Ofx, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.ofx", FamilyFinance.Core.Enums.DocumentFormat.Ofx, null),
             CancellationToken.None);
 
         Assert.Single(result.Transactions);
@@ -661,7 +661,7 @@ public sealed class ImportParserTests
         var parser = new InterInvoiceCsvParser();
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
         var result = await parser.ParseAsync(
-            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-inter.csv", DocumentFormat.Csv, null),
+            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-inter.csv", FamilyFinance.Core.Enums.DocumentFormat.Csv, null),
             CancellationToken.None);
 
         Assert.Single(result.Transactions);
@@ -709,6 +709,186 @@ public sealed class ImportParserTests
     {
         var detector = new DocumentFormatDetector();
         var detection = detector.Detect("fatura.pdf", "%PDF-1.4"u8);
-        Assert.Equal(DocumentFormat.Pdf, detection.Format);
+        Assert.Equal(FamilyFinance.Core.Enums.DocumentFormat.Pdf, detection.Format);
+    }
+
+    [Fact]
+    public void Detector_recognizes_xlsx_and_rejects_legacy_xls()
+    {
+        var detector = new DocumentFormatDetector();
+        var xlsx = detector.Detect("posicao.xlsx", [0x50, 0x4B, 0x03, 0x04]);
+        Assert.Equal(FamilyFinance.Core.Enums.DocumentFormat.Xlsx, xlsx.Format);
+
+        var error = Assert.Throws<InvalidOperationException>(() => detector.Detect("posicao.xls", [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]));
+        Assert.Contains("xlsx", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Generic_xlsx_parser_reads_header_and_rows()
+    {
+        await using var stream = CreateWorkbook(
+        [
+            ["data", "descricao", "valor"],
+            ["15/01/2026", "Padaria", "-10,50"],
+            ["16/01/2026", "Salario", "1000,00"]
+        ]);
+
+        var parser = new GenericXlsxParser();
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.xlsx", FamilyFinance.Core.Enums.DocumentFormat.Xlsx, null),
+            CancellationToken.None);
+
+        Assert.False(result.RequiresCsvMapping);
+        Assert.Equal(2, result.Transactions.Count);
+        Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
+        Assert.Equal("Padaria", result.Transactions[0].Description);
+        Assert.Equal(new DateOnly(2026, 1, 15), result.Transactions[0].Date);
+    }
+
+    [Fact]
+    public async Task Generic_xlsx_parser_requests_mapping_when_headers_are_unknown()
+    {
+        await using var stream = CreateWorkbook(
+        [
+            ["campo a", "campo b", "campo c"],
+            ["15/01/2026", "Padaria", "-10,50"]
+        ]);
+
+        var parser = new GenericXlsxParser();
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "planilha.xlsx", FamilyFinance.Core.Enums.DocumentFormat.Xlsx, null),
+            CancellationToken.None);
+
+        Assert.True(result.RequiresCsvMapping);
+        Assert.Empty(result.Transactions);
+        Assert.Equal(["campo a", "campo b", "campo c"], result.CsvHeaders);
+    }
+
+    [Fact]
+    public async Task Xp_position_xlsx_parser_reads_observed_wallet_layout()
+    {
+        await using var stream = CreateXpPositionWorkbook();
+        var sample = XlsxWorkbookReader.ReadSample(stream);
+        stream.Position = 0;
+
+        var parser = new XpPositionXlsxParser();
+        Assert.True(parser.Score("posicao.xlsx", FamilyFinance.Core.Enums.DocumentFormat.Xlsx, sample) > 0.9m);
+
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "posicao.xlsx", FamilyFinance.Core.Enums.DocumentFormat.Xlsx, null),
+            CancellationToken.None);
+
+        Assert.Equal("XP", result.InstitutionCode);
+        Assert.Equal(FinancialDocumentType.InvestmentPosition, result.DocumentType);
+        Assert.Equal(2, result.Transactions.Count);
+        Assert.All(result.Transactions, x => Assert.Equal(TransactionKind.Investment, x.Kind));
+        Assert.Equal(new DateOnly(2026, 1, 15), result.Transactions[0].Date);
+        Assert.Equal(150.00m, result.Balances?.ClosingBalance);
+        Assert.Equal(20.00m, result.Balances?.AvailableBalance);
+        Assert.Equal(100.00m, result.Transactions[0].SignedAmount);
+        Assert.Equal(50.00m, result.Transactions[1].SignedAmount);
+        Assert.Empty(result.RejectedLines ?? []);
+    }
+
+    [Fact]
+    public async Task Generic_xlsx_parser_reads_excel_dates_and_numeric_amounts()
+    {
+        using var workbook = new ClosedXML.Excel.XLWorkbook();
+        var sheet = workbook.AddWorksheet("Extrato");
+        sheet.Cell(1, 1).Value = "data";
+        sheet.Cell(1, 2).Value = "descricao";
+        sheet.Cell(1, 3).Value = "valor";
+        sheet.Cell(2, 1).Value = new DateTime(2026, 1, 15);
+        sheet.Cell(2, 2).Value = "Padaria";
+        sheet.Cell(2, 3).Value = -10.50;
+        sheet.Cell(3, 1).Value = new DateTime(2026, 1, 16);
+        sheet.Cell(3, 2).Value = "Salario";
+        sheet.Cell(3, 3).Value = 1000.00;
+
+        await using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var parser = new GenericXlsxParser();
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "extrato.xlsx", FamilyFinance.Core.Enums.DocumentFormat.Xlsx, null),
+            CancellationToken.None);
+
+        Assert.False(result.RequiresCsvMapping);
+        Assert.Equal(2, result.Transactions.Count);
+        Assert.Equal(new DateOnly(2026, 1, 15), result.Transactions[0].Date);
+        Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
+        Assert.Equal(1000.00m, result.Transactions[1].SignedAmount);
+    }
+
+    private static MemoryStream CreateWorkbook(IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        using var workbook = new ClosedXML.Excel.XLWorkbook();
+        var sheet = workbook.AddWorksheet("Planilha");
+        for (var row = 0; row < rows.Count; row++)
+        {
+            for (var column = 0; column < rows[row].Count; column++)
+            {
+                sheet.Cell(row + 1, column + 1).Value = rows[row][column];
+            }
+        }
+
+        var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+        return stream;
+    }
+
+    private static MemoryStream CreateXpPositionWorkbook()
+    {
+        using var workbook = new ClosedXML.Excel.XLWorkbook();
+        var sheet = workbook.AddWorksheet("Sua carteira");
+        sheet.Range("A1:E1").Merge();
+        sheet.Range("F1:G1").Merge();
+        sheet.Cell(1, 6).Value = "Conta: 000 | 15/01/2026, 10:00";
+        sheet.Cell(3, 1).Value = "Posicao detalhada sintetica";
+        sheet.Cell(3, 2).Value = "Total investido";
+        sheet.Cell(3, 3).Value = "Saldo Disponível";
+        sheet.Cell(3, 4).Value = "Saldo projetado";
+        sheet.Cell(3, 6).Value = "Código do Assessor";
+        sheet.Cell(3, 7).Value = "Nome do assessor";
+        sheet.Cell(4, 2).Value = "150,00";
+        sheet.Cell(4, 3).Value = "20,00";
+        sheet.Cell(4, 4).Value = "170,00";
+        sheet.Range("A6:F6").Merge();
+        sheet.Cell(6, 1).Value = "Fundos de Investimentos";
+        sheet.Cell(6, 7).Value = "100,00";
+        sheet.Cell(8, 1).Value = "10% | Renda Fixa";
+        sheet.Cell(8, 4).Value = "Saldo";
+        sheet.Cell(8, 5).Value = "% Alocação";
+        sheet.Cell(8, 6).Value = "Valor aplicado";
+        sheet.Cell(8, 7).Value = "Saldo líquido";
+        sheet.Cell(9, 1).Value = "Fundo Sintetico RF";
+        sheet.Cell(9, 4).Value = "100,00";
+        sheet.Cell(9, 5).Value = "66,7%";
+        sheet.Cell(9, 6).Value = "90,00";
+        sheet.Cell(9, 7).Value = "95,00";
+        sheet.Range("A12:F12").Merge();
+        sheet.Cell(12, 1).Value = "Ações";
+        sheet.Cell(12, 7).Value = "50,00";
+        sheet.Cell(14, 1).Value = "5% | Renda Variável Brasil";
+        sheet.Cell(14, 2).Value = "Saldo";
+        sheet.Cell(14, 3).Value = "% Alocação";
+        sheet.Cell(14, 4).Value = "Rentabilidade";
+        sheet.Cell(14, 5).Value = "Preço médio";
+        sheet.Cell(14, 6).Value = "Último preço (R$)";
+        sheet.Cell(14, 7).Value = "Qtd. total";
+        sheet.Cell(15, 1).Value = "ABCD3";
+        sheet.Cell(15, 2).Value = "50,00";
+        sheet.Cell(15, 3).Value = "33,3%";
+        sheet.Cell(15, 4).Value = "1,0%";
+        sheet.Cell(15, 5).Value = "10,00";
+        sheet.Cell(15, 6).Value = "10,00";
+        sheet.Cell(15, 7).Value = "5";
+
+        var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+        return stream;
     }
 }

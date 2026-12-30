@@ -20,12 +20,12 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
     public string ParserId => "bradesco-amex-pdf";
     public string? InstitutionCode => "BRADESCO";
     public FinancialDocumentType DocumentType => FinancialDocumentType.CreditCardInvoice;
-    public DocumentFormat Format => DocumentFormat.Pdf;
+    public FamilyFinance.Core.Enums.DocumentFormat Format => FamilyFinance.Core.Enums.DocumentFormat.Pdf;
     public string LayoutVersion => "bradesco-amex-1";
 
-    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
+    public decimal Score(string fileName, FamilyFinance.Core.Enums.DocumentFormat format, string? sampleText)
     {
-        if (format != DocumentFormat.Pdf)
+        if (format != FamilyFinance.Core.Enums.DocumentFormat.Pdf)
         {
             return 0m;
         }

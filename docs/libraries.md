@@ -22,6 +22,7 @@ O OpenAPI é gerado pelo suporte nativo do .NET 10, com Swagger UI.
 | PdfPig | Extração de texto e posição em PDF | Apache 2.0 |
 | CsvHelper | Leitura de CSV | MS-PL / Apache 2.0 |
 | OfxNet | Leitura de OFX | MIT |
+| ClosedXML | Leitura de XLSX | MIT |
 
 iText não será usado por causa da licença AGPL. Serviços pagos de PDF estão fora do escopo.
 

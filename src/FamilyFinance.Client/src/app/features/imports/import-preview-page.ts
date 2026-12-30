@@ -97,6 +97,7 @@ export class ImportPreviewPage implements OnInit {
     const form = this.targetForm(document.id);
     if (!preview || form.invalid) {
       form.markAllAsTouched();
+      this.error.set(this.missingDestinationMessage(document));
       return;
     }
 
@@ -166,7 +167,7 @@ export class ImportPreviewPage implements OnInit {
       );
       this.error.set(null);
     } catch (err) {
-      this.error.set(this.readError(err, 'Não foi possível aplicar o mapeamento do CSV.'));
+      this.error.set(this.readError(err, 'Não foi possível aplicar o mapeamento das colunas.'));
     } finally {
       this.busy.set(false);
     }
@@ -206,6 +207,25 @@ export class ImportPreviewPage implements OnInit {
       return this.accounts().find((account) => account.id === document.accountId)?.ownerDisplayName ?? 'Conta conjunta ou sem titular individual';
     }
     return 'Selecione o destino para identificar o titular';
+  }
+
+  hasCompatibleDestination(document: ImportedDocumentDto): boolean {
+    return this.accountsFor(document).length > 0 || this.cardsFor(document).length > 0;
+  }
+
+  missingDestinationMessage(document: ImportedDocumentDto): string {
+    if (!this.hasCompatibleDestination(document)) {
+      const type = this.selectedDocumentType(document.id);
+      if (type === 'InvestmentPosition' || type === 'InvestmentMovements') {
+        return 'Cadastre uma conta do tipo Investimentos em Configurações e depois associe esse destino. A instituição XP sozinha não substitui a conta.';
+      }
+      if (type === 'CreditCardInvoice') {
+        return 'Cadastre o cartão em Configurações e depois associe esse destino.';
+      }
+      return 'Cadastre a conta corrente ou poupança em Configurações e depois associe esse destino.';
+    }
+
+    return 'Selecione a conta ou o cartão e clique em Associar destino antes de confirmar.';
   }
 
   destinationLabel(document: ImportedDocumentDto): string {
@@ -294,6 +314,12 @@ export class ImportPreviewPage implements OnInit {
   async confirm(): Promise<void> {
     const preview = this.preview();
     if (!preview || preview.status !== 'Preview' || this.busy()) {
+      return;
+    }
+
+    const pending = preview.documents.find((document) => document.requiresManualSelection || (!document.accountId && !document.creditCardId));
+    if (pending) {
+      this.error.set(this.missingDestinationMessage(pending));
       return;
     }
 

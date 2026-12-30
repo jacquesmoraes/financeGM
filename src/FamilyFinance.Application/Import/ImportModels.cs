@@ -91,6 +91,11 @@ public interface IPdfTextExtractor
     PdfExtractionResult Extract(Stream content);
 }
 
+public interface ISpreadsheetTextExtractor
+{
+    string? ExtractSample(Stream content);
+}
+
 public interface IFileStorage
 {
     Task<string> SaveAsync(Guid workspaceId, Guid batchId, Guid documentId, string extension, Stream content, CancellationToken cancellationToken);

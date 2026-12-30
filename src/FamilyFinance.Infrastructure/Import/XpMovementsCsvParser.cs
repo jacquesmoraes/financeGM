@@ -12,12 +12,12 @@ public sealed class XpMovementsCsvParser : IDocumentParser
     public string ParserId => "xp-movements-csv";
     public string? InstitutionCode => "XP";
     public FinancialDocumentType DocumentType => FinancialDocumentType.InvestmentMovements;
-    public DocumentFormat Format => DocumentFormat.Csv;
+    public FamilyFinance.Core.Enums.DocumentFormat Format => FamilyFinance.Core.Enums.DocumentFormat.Csv;
     public string LayoutVersion => "xp-movements-1";
 
-    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
+    public decimal Score(string fileName, FamilyFinance.Core.Enums.DocumentFormat format, string? sampleText)
     {
-        if (format != DocumentFormat.Csv || string.IsNullOrWhiteSpace(sampleText))
+        if (format != FamilyFinance.Core.Enums.DocumentFormat.Csv || string.IsNullOrWhiteSpace(sampleText))
         {
             return 0m;
         }

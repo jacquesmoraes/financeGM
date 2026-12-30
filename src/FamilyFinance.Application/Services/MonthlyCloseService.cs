@@ -161,6 +161,19 @@ public sealed class MonthlyCloseService
                 confirmedDocuments,
                 recordsByDocument,
                 month));
+            if (account.Kind == AccountKind.Investment)
+            {
+                expected.Add(MatchExpected(
+                    account.InstitutionId,
+                    InstitutionName(institutions, account.InstitutionId),
+                    account.Id,
+                    null,
+                    account.Name,
+                    FinancialDocumentType.InvestmentPosition,
+                    confirmedDocuments,
+                    recordsByDocument,
+                    month));
+            }
         }
 
         foreach (var card in cards)
@@ -226,7 +239,7 @@ public sealed class MonthlyCloseService
 
         var notes = new List<string>
         {
-            "O relatório de posição de investimentos permanece fora dos documentos esperados até existir amostra e parser."
+            "A posição de investimentos entra na conferência do mês quando houver conta de investimento ativa."
         };
         if (close?.Status == MonthlyCloseStatus.Closed && !MonthlyCloseRules.CanClose(readiness))
         {

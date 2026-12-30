@@ -29,6 +29,12 @@ storage/
 *.QFX
 *.pdf
 *.PDF
+*.xlsx
+*.XLSX
+*.xls
+*.XLS
+*.csv
+*.CSV
 extratos/
 faturas/
 amostras/

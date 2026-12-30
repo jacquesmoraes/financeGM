@@ -12,10 +12,17 @@ namespace FamilyFinance.API.Controllers;
 public sealed class ReconciliationsController : ControllerBase
 {
     private readonly ReconciliationService _reconciliations;
+    private readonly InvoiceService _invoices;
+    private readonly ContributionReviewService _contributions;
 
-    public ReconciliationsController(ReconciliationService reconciliations)
+    public ReconciliationsController(
+        ReconciliationService reconciliations,
+        InvoiceService invoices,
+        ContributionReviewService contributions)
     {
         _reconciliations = reconciliations;
+        _invoices = invoices;
+        _contributions = contributions;
     }
 
     [HttpGet]
@@ -28,7 +35,11 @@ public sealed class ReconciliationsController : ControllerBase
 
     [HttpPost("{id:guid}/confirm")]
     public async Task<ActionResult<ReconciliationDto>> Confirm(Guid id, CancellationToken cancellationToken)
-        => Ok(await _reconciliations.ConfirmAsync(id, cancellationToken));
+    {
+        var result = await _reconciliations.ConfirmAsync(id, cancellationToken);
+        await RebuildAsync(cancellationToken);
+        return Ok(result);
+    }
 
     [HttpPost("{id:guid}/reject")]
     public async Task<ActionResult<ReconciliationDto>> Reject(Guid id, CancellationToken cancellationToken)
@@ -36,13 +47,24 @@ public sealed class ReconciliationsController : ControllerBase
 
     [HttpPost("{id:guid}/undo")]
     public async Task<ActionResult<ReconciliationDto>> Undo(Guid id, CancellationToken cancellationToken)
-        => Ok(await _reconciliations.UndoAsync(id, cancellationToken));
+    {
+        var result = await _reconciliations.UndoAsync(id, cancellationToken);
+        await RebuildAsync(cancellationToken);
+        return Ok(result);
+    }
 
     [HttpPost("manual")]
     public async Task<IActionResult> Manual(ManualReconciliationRequest request, CancellationToken cancellationToken)
     {
         await _reconciliations.LinkManualAsync(request.LeftTransactionId, request.RightTransactionId, request.Kind, request.Amount, cancellationToken);
+        await RebuildAsync(cancellationToken);
         return NoContent();
+    }
+
+    private async Task RebuildAsync(CancellationToken cancellationToken)
+    {
+        await _invoices.RebuildAsync(cancellationToken);
+        await _contributions.RefreshAsync(cancellationToken);
     }
 }
 

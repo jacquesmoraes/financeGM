@@ -4,7 +4,8 @@ public enum DocumentFormat
 {
     Pdf = 1,
     Ofx = 2,
-    Csv = 3
+    Csv = 3,
+    Xlsx = 4
 }
 
 public enum FinancialDocumentType

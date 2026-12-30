@@ -49,7 +49,7 @@
               Saldo inicial {{ document.openingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
             }
             @if (document.closingBalance !== null) {
-              {{ document.documentType === 'CreditCardInvoice' ? 'Total declarado' : 'Saldo final informado' }}
+              {{ document.documentType === 'CreditCardInvoice' ? 'Total declarado' : document.documentType === 'InvestmentPosition' ? 'Total investido' : 'Saldo final informado' }}
               {{ document.closingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.
             }
             @if (document.availableBalance !== null) {
@@ -123,6 +123,9 @@
             }
             <button class="btn btn-primary" type="submit" [disabled]="busy()">Associar destino</button>
           </form>
+          @if (!hasCompatibleDestination(document)) {
+            <p class="error">{{ missingDestinationMessage(document) }}</p>
+          }
         }
 
         @if (batch.status === 'Preview' && document.csvHeaders.length > 0) {

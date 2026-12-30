@@ -77,6 +77,8 @@ public sealed class ReconciliationService
                 pair.Amount = suggestion.Amount;
                 pair.LeftPreviousKind = null;
                 pair.RightPreviousKind = null;
+                pair.LeftPreviousReviewStatus = null;
+                pair.RightPreviousReviewStatus = null;
                 pair.UpdatedAt = now;
                 continue;
             }
@@ -146,7 +148,7 @@ public sealed class ReconciliationService
         entity.Confidence = 1m;
         entity.Amount = linkedAmount;
         entity.UpdatedAt = DateTimeOffset.UtcNow;
-        ApplyConfirmedKinds(entity, left, right);
+        await ApplyConfirmedKindsAsync(entity, left, right, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("reconciliation.manual", nameof(TransactionReconciliation), entity.Id, cancellationToken);
     }
@@ -197,7 +199,7 @@ public sealed class ReconciliationService
             var amount = entity.Amount > 0 ? entity.Amount : Math.Min(left.Amount, right.Amount);
             await EnsureCompatibleAsync(left, right, entity.Kind, amount, entity.Id, cancellationToken);
             entity.Amount = amount;
-            ApplyConfirmedKinds(entity, left, right);
+            await ApplyConfirmedKindsAsync(entity, left, right, cancellationToken);
         }
         else if (status == ReconciliationStatus.Undone)
         {
@@ -264,26 +266,48 @@ public sealed class ReconciliationService
         }
     }
 
-    private static void ApplyConfirmedKinds(TransactionReconciliation entity, Transaction left, Transaction right)
+    private async Task ApplyConfirmedKindsAsync(
+        TransactionReconciliation entity,
+        Transaction left,
+        Transaction right,
+        CancellationToken cancellationToken)
     {
         entity.LeftPreviousKind ??= left.Kind;
         entity.RightPreviousKind ??= right.Kind;
+        entity.LeftPreviousReviewStatus ??= left.ReviewStatus;
+        entity.RightPreviousReviewStatus ??= right.ReviewStatus;
+        var confirmed = await _db.TransactionReconciliations
+            .Where(x => x.Status == ReconciliationStatus.Confirmed && x.Id != entity.Id)
+            .Where(x => x.LeftTransactionId == left.Id || x.RightTransactionId == left.Id
+                || x.LeftTransactionId == right.Id || x.RightTransactionId == right.Id)
+            .ToListAsync(cancellationToken);
+        var amount = entity.Amount > 0 ? entity.Amount : Math.Min(left.Amount, right.Amount);
+        var confirmedKind = entity.Kind == ReconciliationKind.InternalTransfer
+            ? TransactionKind.Transfer
+            : TransactionKind.InvoicePayment;
+        ApplySide(left, confirmedKind, UsedAmount(left, confirmed) + amount);
+        ApplySide(right, confirmedKind, UsedAmount(right, confirmed) + amount);
+    }
+
+    private static void ApplySide(Transaction transaction, TransactionKind confirmedKind, decimal covered)
+    {
         var now = DateTimeOffset.UtcNow;
-        if (entity.Kind == ReconciliationKind.InternalTransfer)
+        if (covered < transaction.Amount)
         {
-            left.Kind = TransactionKind.Transfer;
-            right.Kind = TransactionKind.Transfer;
+            if (!transaction.ManualKind)
+            {
+                transaction.Kind = TransactionKind.Other;
+            }
+
+            transaction.ReviewStatus = ReviewStatus.Pending;
         }
         else
         {
-            left.Kind = TransactionKind.InvoicePayment;
-            right.Kind = TransactionKind.InvoicePayment;
+            transaction.Kind = confirmedKind;
+            transaction.ReviewStatus = ReviewStatus.Confirmed;
         }
 
-        left.ReviewStatus = ReviewStatus.Confirmed;
-        right.ReviewStatus = ReviewStatus.Confirmed;
-        left.UpdatedAt = now;
-        right.UpdatedAt = now;
+        transaction.UpdatedAt = now;
     }
 
     private async Task RestoreKindsAsync(TransactionReconciliation entity, CancellationToken cancellationToken)
@@ -301,21 +325,25 @@ public sealed class ReconciliationService
             : TransactionKind.InvoicePayment;
         if (!left.IsReversed && others.All(x => x.LeftTransactionId != left.Id && x.RightTransactionId != left.Id))
         {
-            if (!left.ManualKind || left.Kind == confirmedKind)
+            if (!left.ManualKind || left.Kind == confirmedKind || left.Kind == TransactionKind.Other)
             {
                 left.Kind = entity.LeftPreviousKind ?? left.OriginalKind;
             }
 
+            left.ReviewStatus = entity.LeftPreviousReviewStatus
+                ?? (left.Kind == TransactionKind.Other ? ReviewStatus.Pending : left.ReviewStatus);
             left.UpdatedAt = DateTimeOffset.UtcNow;
         }
 
         if (!right.IsReversed && others.All(x => x.LeftTransactionId != right.Id && x.RightTransactionId != right.Id))
         {
-            if (!right.ManualKind || right.Kind == confirmedKind)
+            if (!right.ManualKind || right.Kind == confirmedKind || right.Kind == TransactionKind.Other)
             {
                 right.Kind = entity.RightPreviousKind ?? right.OriginalKind;
             }
 
+            right.ReviewStatus = entity.RightPreviousReviewStatus
+                ?? (right.Kind == TransactionKind.Other ? ReviewStatus.Pending : right.ReviewStatus);
             right.UpdatedAt = DateTimeOffset.UtcNow;
         }
     }

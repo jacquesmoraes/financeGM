@@ -57,6 +57,8 @@ public sealed class TransactionReconciliationConfiguration : IEntityTypeConfigur
         builder.Property(x => x.Amount).HasPrecision(18, 2);
         builder.Property(x => x.LeftPreviousKind).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.RightPreviousKind).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.LeftPreviousReviewStatus).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.RightPreviousReviewStatus).HasConversion<string>().HasMaxLength(32);
         builder.HasIndex(x => new { x.WorkspaceId, x.Status });
         builder.HasIndex(x => new { x.LeftTransactionId, x.RightTransactionId }).IsUnique();
     }

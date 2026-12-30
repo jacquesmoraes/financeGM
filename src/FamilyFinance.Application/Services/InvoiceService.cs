@@ -139,17 +139,22 @@ public sealed class InvoiceService
         var items = await _transactions.ListAsync(
             new TransactionFilter(null, null, null, invoice.CreditCardId, null, null, null, null, null, null, invoice.CompetenceMonth),
             cancellationToken);
-        var paymentIds = await _db.Transactions
-            .Where(x => !x.IsReversed && x.SettledInvoiceId == invoice.Id)
-            .Select(x => x.Id)
+        var paymentIds = await _db.InvoicePaymentAllocations
+            .Where(x => x.InvoiceId == invoice.Id)
+            .Select(x => x.TransactionId)
+            .Distinct()
             .ToListAsync(cancellationToken);
-        var unallocatedIds = await _db.Transactions
-            .Where(x => !x.IsReversed
-                && x.Kind == TransactionKind.InvoicePayment
-                && x.SettledInvoiceId == null
-                && x.CreditCardId == invoice.CreditCardId)
-            .Select(x => x.Id)
+        var allocatedByPayment = await _db.InvoicePaymentAllocations
+            .GroupBy(x => x.TransactionId)
+            .Select(group => new { TransactionId = group.Key, Amount = group.Sum(x => x.Amount) })
+            .ToDictionaryAsync(x => x.TransactionId, x => x.Amount, cancellationToken);
+        var cardPayments = await _db.Transactions
+            .Where(x => !x.IsReversed && x.Kind == TransactionKind.InvoicePayment && x.CreditCardId == invoice.CreditCardId)
             .ToListAsync(cancellationToken);
+        var unallocatedIds = cardPayments
+            .Where(x => !allocatedByPayment.TryGetValue(x.Id, out var allocated) || allocated < x.Amount)
+            .Select(x => x.Id)
+            .ToList();
         var invoicePayments = await _transactions.ListAsync(new TransactionFilter(null, null, null, null, TransactionKind.InvoicePayment), cancellationToken);
         var paymentDtos = invoicePayments.Where(x => paymentIds.Contains(x.Id)).ToList();
         var unallocated = invoicePayments.Where(x => unallocatedIds.Contains(x.Id)).ToList();
@@ -343,6 +348,9 @@ public sealed class InvoiceService
             .Where(x => x.Status == ReconciliationStatus.Confirmed && x.Kind == ReconciliationKind.InvoicePayment)
             .ToListAsync(cancellationToken);
 
+        var existingAllocations = await _db.InvoicePaymentAllocations.ToListAsync(cancellationToken);
+        _db.InvoicePaymentAllocations.RemoveRange(existingAllocations);
+
         foreach (var payment in payments)
         {
             payment.SettledInvoiceId = null;
@@ -382,18 +390,33 @@ public sealed class InvoiceService
                 document?.DocumentType == FinancialDocumentType.CreditCardInvoice);
         }).ToList();
 
-        foreach (var allocation in InvoicePaymentAllocator.Allocate(
+        var shares = InvoicePaymentAllocator.Allocate(
             invoices.Select(x => new InvoiceObligation(x.Id, x.CreditCardId, x.CompetenceMonth, x.TotalAmount, 0, x.DueDate)).ToList(),
-            candidates))
+            candidates);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var group in shares.GroupBy(x => x.TransactionId))
         {
-            var payment = payments.First(x => x.Id == allocation.TransactionId);
-            payment.SettledInvoiceId = allocation.InvoiceId;
+            var payment = payments.First(x => x.Id == group.Key);
+            var allocated = group.Where(x => x.InvoiceId is not null).ToList();
+            payment.SettledInvoiceId = allocated.Count == 1 ? allocated[0].InvoiceId : allocated.OrderByDescending(x => x.Amount).FirstOrDefault()?.InvoiceId;
+            foreach (var share in allocated)
+            {
+                _db.InvoicePaymentAllocations.Add(new InvoicePaymentAllocation
+                {
+                    Id = Guid.NewGuid(),
+                    WorkspaceId = payment.WorkspaceId,
+                    TransactionId = payment.Id,
+                    InvoiceId = share.InvoiceId!.Value,
+                    Amount = share.Amount,
+                    CreatedAt = now
+                });
+            }
         }
 
         var today = BrazilToday();
         foreach (var invoice in invoices)
         {
-            invoice.PaidAmount = payments.Where(x => x.SettledInvoiceId == invoice.Id).Sum(x => x.Amount);
+            invoice.PaidAmount = shares.Where(x => x.InvoiceId == invoice.Id).Sum(x => x.Amount);
             invoice.Status = ResolveStatus(invoice, today);
             invoice.UpdatedAt = DateTimeOffset.UtcNow;
         }

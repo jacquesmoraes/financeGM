@@ -39,7 +39,8 @@ public static class InstallmentPlanGrouper
                     && plan.Stem == candidate.Stem
                     && plan.Total == candidate.Total
                     && !plan.Numbers.Contains(candidate.Number)
-                    && AmountsClose(plan.TypicalAmount, candidate.Amount))
+                    && AmountsClose(plan.TypicalAmount, candidate.Amount)
+                    && FitsSequence(plan.Posted, candidate))
                 .ToList();
 
             if (matches.Count == 1)
@@ -66,6 +67,33 @@ public static class InstallmentPlanGrouper
 
     public static bool AmountsClose(decimal left, decimal right)
         => Math.Abs(left - right) <= AmountTolerance;
+
+    public static bool FitsSequence(InstallmentPlanDraft plan, InstallmentCandidate candidate)
+        => FitsSequence(plan.Posted, candidate);
+
+    private static bool FitsSequence(IReadOnlyList<InstallmentCandidate> posted, InstallmentCandidate candidate)
+    {
+        if (posted.Count == 0)
+        {
+            return true;
+        }
+
+        var anchor = posted.OrderBy(x => x.Number).ThenBy(x => x.Date).First();
+        var expected = InvoiceCompetence.AddMonths(anchor.CompetenceMonth, candidate.Number - anchor.Number);
+        if (!string.Equals(candidate.CompetenceMonth, expected, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var earlier = posted.Where(x => x.Number < candidate.Number).OrderByDescending(x => x.Number).FirstOrDefault();
+        if (earlier is not null && candidate.Date < earlier.Date)
+        {
+            return false;
+        }
+
+        var later = posted.Where(x => x.Number > candidate.Number).OrderBy(x => x.Number).FirstOrDefault();
+        return later is null || candidate.Date <= later.Date;
+    }
 
     private sealed class MutablePlan
     {

@@ -5,11 +5,11 @@ Este roteiro posiciona o que já existe, a etapa intermediária de correções e
 ## Concluído
 
 - Fase 1: autenticação, workspace, instituições, contas e cartões.
-- Fase 2 inicial: upload, prévia, parsers genéricos OFX/CSV e extração de PDF.
+- Fase 2 inicial: upload, prévia, parsers genéricos OFX/CSV/XLSX e extração de PDF.
 - Etapa intermediária: correções de segurança, confiabilidade de importação e integridade financeira.
 - Fase 2: validação de totais e saldos em OFX/CSV, quando o arquivo trouxer esses valores. Divergência aparece na prévia e não persiste em silêncio.
 
-- Fase 2: parsers institucionais dos layouts observados, com o relatório de posição da XP ainda pendente de amostra.
+- Fase 2: parsers institucionais dos layouts observados, inclusive a posição da XP em XLSX.
 - Fase 3: categorias, regras, revisão de pendências, conciliação sugerida e rastreabilidade inicial.
 - Fase 4: dashboard, filtros, histórico de movimentações e análise de despesas.
 - Fase 5: faturas, competência do cartão, parcelas e projeções.
@@ -19,7 +19,7 @@ Este roteiro posiciona o que já existe, a etapa intermediária de correções e
 
 ### Fase 2 restante
 
-- Relatório de posição de investimentos da XP, quando houver amostra.
+- Relatório de posição de investimentos da XP, observado em XLSX. A gestão completa de ativos permanece na fase de investimentos.
 
 ### Fase 3
 
@@ -61,7 +61,9 @@ Etapa 4 concluída nesta passagem: fatura atual só aparece com dados da compet�
 
 Etapa 5 concluída nesta passagem: dashboard, despesas e movimentações usam competência ou data do lançamento de forma explícita; o gráfico mensal segue o mesmo critério dos indicadores; intervalo de datas não inclui o mês inteiro da fatura; saldo respeita a data de referência do período; indicadores parciais e comparação sem cobertura ficam sinalizados.
 
-As etapas seguintes permanecem: fechamento mensal e validação geral.
+Correções de auditoria nesta passagem: aportes líquidos distinguem dinheiro novo, resgate externo e giro interno da carteira; faturas são reconstruídas após natureza e conciliação; parcelas usam competência e data; pagamento respeita o saldo em aberto; conciliação parcial não reclassifica o lançamento inteiro; desfazer conciliação restaura a pendência de revisão.
+
+As etapas seguintes permanecem: fechamento mensal e validação geral. A comparação de cobertura com o fechamento mensal continua adiada.
 
 ## Fora desta etapa
 

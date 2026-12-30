@@ -15,6 +15,8 @@ public class TransactionReconciliation
     public decimal Amount { get; set; }
     public TransactionKind? LeftPreviousKind { get; set; }
     public TransactionKind? RightPreviousKind { get; set; }
+    public ReviewStatus? LeftPreviousReviewStatus { get; set; }
+    public ReviewStatus? RightPreviousReviewStatus { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }

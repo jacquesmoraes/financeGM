@@ -102,9 +102,11 @@ internal static class TransactionQuery
         {
             query = query.Where(x => x.Kind == TransactionKind.Expense || x.Kind == TransactionKind.Fee || x.Kind == TransactionKind.Refund);
         }
-        else if (string.Equals(filter.CashFlow, "Contribution", StringComparison.OrdinalIgnoreCase))
+        else if (string.Equals(filter.CashFlow, "Contribution", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(filter.CashFlow, "GrossContribution", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(filter.CashFlow, "ExternalRedemption", StringComparison.OrdinalIgnoreCase))
         {
-            query = query.Where(x => x.Kind == TransactionKind.Investment && x.Direction == CashDirection.Outflow);
+            query = query.Where(x => x.AccountId != null);
         }
         else if (string.Equals(filter.CashFlow, "CardExpense", StringComparison.OrdinalIgnoreCase))
         {

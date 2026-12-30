@@ -55,6 +55,9 @@ public static class FinancialNatureRules
     public static bool LooksLikeInvestmentRedemption(string normalized)
         => ContainsAny(normalized, "RESGATE");
 
+    public static bool LooksLikeInvestmentApplication(string normalized)
+        => ContainsAny(normalized, "APLICACAO");
+
     public static bool IsGenericLearningText(string normalized)
     {
         var tokens = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);

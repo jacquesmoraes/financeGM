@@ -89,8 +89,39 @@ public sealed class FinancialIntelligenceTests : IClassFixture<ApiFactory>, IAsy
         undone.EnsureSuccessStatusCode();
         var afterUndo = await undone.Content.ReadFromJsonAsync<ReconciliationDto>(JsonOptions);
         Assert.Equal(ReconciliationStatus.Undone, afterUndo!.Status);
+        var restored = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        Assert.All(restored!.Where(x => x.Amount == 200m), x => Assert.Equal(TransactionKind.InvoicePayment, x.Kind));
         dashboard = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=1", JsonOptions);
         Assert.Equal(10.50m, dashboard!.Expenses);
+    }
+
+    [Fact]
+    public async Task Undo_internal_transfer_restores_pending_review()
+    {
+        var client = await AuthenticatedClientAsync();
+        var first = await CreateAccountAsync(client, "Conta A");
+        var second = await CreateAccountAsync(client, "Conta B");
+        var outgoing = await ImportStatementAsync(client, first.Id, """
+            data;descricao;valor
+            10/01/2026;PIX ENVIADO;-150,00
+            """);
+        var incoming = await ImportStatementAsync(client, second.Id, """
+            data;descricao;valor
+            10/01/2026;PIX RECEBIDO;150,00
+            """);
+        (await client.PostAsync($"/api/imports/{outgoing.Id}/confirm", null)).EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/imports/{incoming.Id}/confirm", null)).EnsureSuccessStatusCode();
+
+        var suggestions = await (await client.PostAsync("/api/reconciliations/suggest", null))
+            .Content.ReadFromJsonAsync<List<ReconciliationDto>>(JsonOptions);
+        var pair = Assert.Single(suggestions!, x => x.Status == ReconciliationStatus.Suggested);
+        (await client.PostAsync($"/api/reconciliations/{pair.Id}/confirm", null)).EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/reconciliations/{pair.Id}/undo", null)).EnsureSuccessStatusCode();
+
+        var pending = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions?pendingOnly=true", JsonOptions);
+        Assert.Equal(2, pending!.Count);
+        Assert.All(pending, item => Assert.Equal(ReviewStatus.Pending, item.ReviewStatus));
+        Assert.All(pending, item => Assert.Equal(TransactionKind.Other, item.Kind));
     }
 
     [Fact]

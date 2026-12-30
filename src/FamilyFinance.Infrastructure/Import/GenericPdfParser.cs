@@ -15,11 +15,11 @@ public sealed class GenericPdfParser : IDocumentParser
     public string ParserId => "generic-pdf-extract";
     public string? InstitutionCode => null;
     public FinancialDocumentType DocumentType => FinancialDocumentType.Unknown;
-    public DocumentFormat Format => DocumentFormat.Pdf;
+    public FamilyFinance.Core.Enums.DocumentFormat Format => FamilyFinance.Core.Enums.DocumentFormat.Pdf;
     public string LayoutVersion => "extract-only";
 
-    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
-        => format == DocumentFormat.Pdf ? 0.4m : 0m;
+    public decimal Score(string fileName, FamilyFinance.Core.Enums.DocumentFormat format, string? sampleText)
+        => format == FamilyFinance.Core.Enums.DocumentFormat.Pdf ? 0.4m : 0m;
 
     public Task<ParseResult> ParseAsync(ParseRequest request, CancellationToken cancellationToken)
     {

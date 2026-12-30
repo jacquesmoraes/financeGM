@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Importações</h1>
-      <p class="muted">Envie OFX, CSV ou a fatura Amex em PDF para gerar a prévia. O relatório de posição da XP ainda aguarda amostra.</p>
+      <p class="muted">Envie OFX, CSV, XLSX ou a fatura Amex em PDF para gerar a prévia. A posição da XP é lida a partir do relatório XLSX observado.</p>
     </div>
   </header>
 
@@ -14,7 +14,7 @@
     <h2>Novo lote</h2>
     <form class="stack" [formGroup]="form" (ngSubmit)="upload()">
       <label>Arquivos
-        <input type="file" multiple accept=".pdf,.ofx,.qfx,.csv" (change)="onFiles($event)">
+        <input type="file" multiple accept=".pdf,.ofx,.qfx,.csv,.xlsx" (change)="onFiles($event)">
       </label>
       @if (selectedFiles().length <= 1) {
         <label>Conta ou cartão de destino

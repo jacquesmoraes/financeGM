@@ -40,6 +40,7 @@ public sealed class TransactionService
             .OrderByDescending(x => x.TransactionDate)
             .ThenBy(x => x.OriginalDescription)
             .ToListAsync(cancellationToken);
+        transactions = await FilterContributionCashFlowAsync(transactions, filter.CashFlow, accountsForFilter, cancellationToken);
 
         var accountIds = transactions.Where(x => x.AccountId.HasValue).Select(x => x.AccountId!.Value).Distinct().ToList();
         var cardIds = transactions.Where(x => x.CreditCardId.HasValue).Select(x => x.CreditCardId!.Value).Distinct().ToList();
@@ -149,6 +150,55 @@ public sealed class TransactionService
         return (await ListAsync(new TransactionFilter(null, null, null, null, null), cancellationToken))
             .First(x => x.Id == id);
     }
+
+    private async Task<List<FamilyFinance.Core.Entities.Transaction>> FilterContributionCashFlowAsync(
+        List<FamilyFinance.Core.Entities.Transaction> transactions,
+        string? cashFlow,
+        IReadOnlyList<FamilyFinance.Core.Entities.FinancialAccount> accounts,
+        CancellationToken cancellationToken)
+    {
+        if (!IsContributionCashFlow(cashFlow) || transactions.Count == 0)
+        {
+            return transactions;
+        }
+
+        var ids = transactions.Select(x => x.Id).ToHashSet();
+        var links = await _db.TransactionReconciliations
+            .Where(x => x.Status == FamilyFinance.Core.Enums.ReconciliationStatus.Confirmed
+                && x.Kind == FamilyFinance.Core.Enums.ReconciliationKind.InternalTransfer)
+            .Where(x => ids.Contains(x.LeftTransactionId) || ids.Contains(x.RightTransactionId))
+            .ToListAsync(cancellationToken);
+        var relatedIds = links
+            .SelectMany(x => new[] { x.LeftTransactionId, x.RightTransactionId })
+            .Where(id => !ids.Contains(id))
+            .Distinct()
+            .ToList();
+        var related = relatedIds.Count == 0
+            ? []
+            : await _db.Transactions.Where(x => relatedIds.Contains(x.Id)).ToListAsync(cancellationToken);
+        var accountMap = accounts.ToDictionary(x => x.Id);
+        var result = FamilyFinance.Core.Reporting.ExternalContributionCalculator.Calculate(
+            transactions.Concat(related).Select(x => ContributionReviewService.ToMovement(x, accountMap)).ToList(),
+            links.Select(x => new FamilyFinance.Core.Reporting.ContributionLink(
+                x.LeftTransactionId,
+                x.RightTransactionId,
+                x.Kind,
+                x.Status,
+                x.Amount)).ToList());
+
+        var selected = cashFlow switch
+        {
+            "GrossContribution" => result.GrossIds,
+            "ExternalRedemption" => result.RedemptionIds,
+            _ => result.GrossIds.Concat(result.RedemptionIds).ToHashSet()
+        };
+        return transactions.Where(x => selected.Contains(x.Id)).ToList();
+    }
+
+    private static bool IsContributionCashFlow(string? cashFlow) =>
+        string.Equals(cashFlow, "Contribution", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(cashFlow, "GrossContribution", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(cashFlow, "ExternalRedemption", StringComparison.OrdinalIgnoreCase);
 
     public async Task<TransactionTraceDto> TraceAsync(Guid id, CancellationToken cancellationToken)
     {

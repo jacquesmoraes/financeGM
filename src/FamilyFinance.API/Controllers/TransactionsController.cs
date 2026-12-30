@@ -12,10 +12,17 @@ namespace FamilyFinance.API.Controllers;
 public sealed class TransactionsController : ControllerBase
 {
     private readonly TransactionService _transactions;
+    private readonly InvoiceService _invoices;
+    private readonly ContributionReviewService _contributions;
 
-    public TransactionsController(TransactionService transactions)
+    public TransactionsController(
+        TransactionService transactions,
+        InvoiceService invoices,
+        ContributionReviewService contributions)
     {
         _transactions = transactions;
+        _invoices = invoices;
+        _contributions = contributions;
     }
 
     [HttpGet]
@@ -59,12 +66,21 @@ public sealed class TransactionsController : ControllerBase
         Guid id,
         AssignCategoryRequest request,
         CancellationToken cancellationToken)
-        => Ok(await _transactions.AssignCategoryAsync(id, request, cancellationToken));
+    {
+        var updated = await _transactions.AssignCategoryAsync(id, request, cancellationToken);
+        await _contributions.RefreshAsync(cancellationToken);
+        return Ok(updated);
+    }
 
     [HttpPost("{id:guid}/kind")]
     public async Task<ActionResult<TransactionDto>> AssignKind(
         Guid id,
         AssignKindRequest request,
         CancellationToken cancellationToken)
-        => Ok(await _transactions.AssignKindAsync(id, request, cancellationToken));
+    {
+        var updated = await _transactions.AssignKindAsync(id, request, cancellationToken);
+        await _invoices.RebuildAsync(cancellationToken);
+        await _contributions.RefreshAsync(cancellationToken);
+        return Ok(updated);
+    }
 }

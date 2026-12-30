@@ -25,10 +25,12 @@ public sealed class ImportService
     private readonly IFileStorage _storage;
     private readonly IDocumentFormatDetector _detector;
     private readonly IPdfTextExtractor _pdfTextExtractor;
+    private readonly ISpreadsheetTextExtractor _spreadsheetTextExtractor;
     private readonly IReadOnlyList<IDocumentParser> _parsers;
     private readonly CategorizationService _categorization;
     private readonly ReconciliationService _reconciliation;
     private readonly InvoiceService _invoices;
+    private readonly ContributionReviewService _contributions;
     private readonly MonthlyCloseService _monthlyCloses;
 
     public ImportService(
@@ -38,10 +40,12 @@ public sealed class ImportService
         IFileStorage storage,
         IDocumentFormatDetector detector,
         IPdfTextExtractor pdfTextExtractor,
+        ISpreadsheetTextExtractor spreadsheetTextExtractor,
         IEnumerable<IDocumentParser> parsers,
         CategorizationService categorization,
         ReconciliationService reconciliation,
         InvoiceService invoices,
+        ContributionReviewService contributions,
         MonthlyCloseService monthlyCloses)
     {
         _db = db;
@@ -50,10 +54,12 @@ public sealed class ImportService
         _storage = storage;
         _detector = detector;
         _pdfTextExtractor = pdfTextExtractor;
+        _spreadsheetTextExtractor = spreadsheetTextExtractor;
         _parsers = parsers.ToList();
         _categorization = categorization;
         _reconciliation = reconciliation;
         _invoices = invoices;
+        _contributions = contributions;
         _monthlyCloses = monthlyCloses;
     }
 
@@ -255,7 +261,9 @@ public sealed class ImportService
             RefreshFingerprints(document);
             if (document.RequiresManualSelection || document.AccountId is null && document.CreditCardId is null)
             {
-                throw new ConflictException($"Selecione a conta ou o cartão de {document.OriginalFileName}.");
+                throw new ConflictException(document.DocumentType is FinancialDocumentType.InvestmentPosition or FinancialDocumentType.InvestmentMovements
+                    ? $"Associe uma conta de investimentos a {document.OriginalFileName}."
+                    : $"Selecione a conta ou o cartão de {document.OriginalFileName}.");
             }
 
             await EnsureCompatibleDestinationAsync(
@@ -309,6 +317,10 @@ public sealed class ImportService
         var includable = batch.Documents.SelectMany(x => x.Records)
             .Where(x => x.IncludeOnConfirm && x.Status is ImportRecordStatus.Ready or ImportRecordStatus.DuplicateSuspect)
             .ToList();
+        var positionDocumentIds = batch.Documents
+            .Where(x => x.DocumentType == FinancialDocumentType.InvestmentPosition)
+            .Select(x => x.Id)
+            .ToHashSet();
 
         if (includable.Count == 0)
         {
@@ -325,6 +337,12 @@ public sealed class ImportService
         var cardHolders = await _db.CreditCards.ToDictionaryAsync(x => x.Id, x => x.HolderUserId, cancellationToken);
         foreach (var record in includable)
         {
+            if (positionDocumentIds.Contains(record.ImportedDocumentId))
+            {
+                record.Status = ImportRecordStatus.Confirmed;
+                continue;
+            }
+
             Guid? holderUserId = null;
             if (record.CreditCardId is Guid cardId && cardHolders.TryGetValue(cardId, out var cardHolder))
             {
@@ -390,6 +408,7 @@ public sealed class ImportService
         await _audit.WriteAsync("import.confirmed", nameof(ImportBatch), batch.Id, cancellationToken);
         await _reconciliation.SuggestAsync(cancellationToken);
         await _invoices.RebuildAsync(cancellationToken);
+        await _contributions.RefreshAsync(cancellationToken);
         await _monthlyCloses.ReopenMonthsTouchedByBatchAsync(batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }
@@ -446,6 +465,7 @@ public sealed class ImportService
         await _audit.WriteAsync("import.reversed", nameof(ImportBatch), batch.Id, cancellationToken);
         await _reconciliation.InvalidateForTransactionsAsync(transactions.Select(x => x.Id).ToList(), cancellationToken);
         await _invoices.RebuildAsync(cancellationToken);
+        await _contributions.RefreshAsync(cancellationToken);
         await _monthlyCloses.ReopenMonthsTouchedByBatchAsync(batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }
@@ -504,6 +524,7 @@ public sealed class ImportService
         {
             DocumentFormat.Pdf => ".pdf",
             DocumentFormat.Ofx => ".ofx",
+            DocumentFormat.Xlsx => ".xlsx",
             _ => ".csv"
         };
 
@@ -560,9 +581,12 @@ public sealed class ImportService
         await using var buffer = new MemoryStream();
         await stored.CopyToAsync(buffer, cancellationToken);
         buffer.Position = 0;
-        var sample = document.Format == DocumentFormat.Pdf
-            ? _pdfTextExtractor.Extract(buffer).Text
-            : ReadSample(buffer);
+        var sample = document.Format switch
+        {
+            DocumentFormat.Pdf => _pdfTextExtractor.Extract(buffer).Text,
+            DocumentFormat.Xlsx => _spreadsheetTextExtractor.ExtractSample(buffer),
+            _ => ReadSample(buffer)
+        };
         buffer.Position = 0;
 
         var parser = _parsers
@@ -649,7 +673,7 @@ public sealed class ImportService
             ? FinancialDocumentType.CreditCardInvoice
             : document.DocumentType;
         var classified = TransactionClassifier.Classify(parsed.SignedAmount, parsed.SourceType, documentType);
-        var kind = classified.Kind;
+        var kind = documentType == FinancialDocumentType.InvestmentPosition ? TransactionKind.Investment : classified.Kind;
         var normalized = DescriptionNormalizer.Normalize(parsed.Description);
         var competence = CompetenceMonth.From(parsed.Date).ToString();
         return new ImportRecord
@@ -844,7 +868,7 @@ public sealed class ImportService
         {
             throw new ValidationAppException(new Dictionary<string, string[]>
             {
-                ["dateColumn"] = ["O mapeamento usa uma coluna que não existe neste CSV."]
+                ["dateColumn"] = ["O mapeamento usa uma coluna que não existe neste arquivo."]
             });
         }
     }

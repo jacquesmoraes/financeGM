@@ -12,11 +12,11 @@ public sealed partial class GenericOfxParser : IDocumentParser
     public string ParserId => "generic-ofx";
     public string? InstitutionCode => null;
     public FinancialDocumentType DocumentType => FinancialDocumentType.Unknown;
-    public DocumentFormat Format => DocumentFormat.Ofx;
+    public FamilyFinance.Core.Enums.DocumentFormat Format => FamilyFinance.Core.Enums.DocumentFormat.Ofx;
     public string LayoutVersion => "ofx-sgml";
 
-    public decimal Score(string fileName, DocumentFormat format, string? sampleText)
-        => format == DocumentFormat.Ofx ? 0.9m : 0m;
+    public decimal Score(string fileName, FamilyFinance.Core.Enums.DocumentFormat format, string? sampleText)
+        => format == FamilyFinance.Core.Enums.DocumentFormat.Ofx ? 0.9m : 0m;
 
     public async Task<ParseResult> ParseAsync(ParseRequest request, CancellationToken cancellationToken)
     {

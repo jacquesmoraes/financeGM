@@ -204,11 +204,11 @@ public sealed class CategorizationService
             record.CreditCardId ?? document.CreditCardId,
             context,
             cancellationToken);
-        record.Kind = result.Kind;
+        record.Kind = document.DocumentType == FinancialDocumentType.InvestmentPosition ? TransactionKind.Investment : result.Kind;
         record.CategoryId = result.CategoryId;
         record.CategoryConfidence = result.Confidence;
         record.CategorizationSource = result.Source;
-        record.NeedsCategoryReview = result.NeedsReview;
+        record.NeedsCategoryReview = document.DocumentType != FinancialDocumentType.InvestmentPosition && result.NeedsReview;
     }
 
     private async Task<CategorizationResult> CategorizeAsync(

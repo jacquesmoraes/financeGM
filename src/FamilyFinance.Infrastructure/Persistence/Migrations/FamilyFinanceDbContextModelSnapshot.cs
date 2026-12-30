@@ -778,6 +778,40 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("installment_plans", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.InvoicePaymentAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("TransactionId", "InvoiceId")
+                        .IsUnique();
+
+                    b.ToTable("invoice_payment_allocations", (string)null);
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.Merchant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1075,10 +1109,18 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("LeftPreviousReviewStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<Guid>("LeftTransactionId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("RightPreviousKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("RightPreviousReviewStatus")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
@@ -1533,6 +1575,27 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.HasOne("FamilyFinance.Core.Entities.CreditCard", null)
                         .WithMany()
                         .HasForeignKey("CreditCardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.InvoicePaymentAllocation", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.CreditCardInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.Transaction", null)
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

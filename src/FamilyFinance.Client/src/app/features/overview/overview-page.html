@@ -84,7 +84,7 @@
     @if (!data.hasTransactions) {
       <article class="card empty-state">
         <h2>Sem movimentações importadas</h2>
-        <p class="muted">Envie um OFX, CSV ou PDF de fatura, revise a prévia e confirme. Nenhum valor fictício é exibido.</p>
+        <p class="muted">Envie um OFX, CSV, XLSX ou PDF de fatura, revise a prévia e confirme. Nenhum valor fictício é exibido.</p>
         <a class="btn btn-primary" routerLink="/importacoes">Importar extrato</a>
       </article>
     } @else {
@@ -126,8 +126,12 @@
           <p class="muted">Entradas {{ data.cashInflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · saídas {{ data.cashOutflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
         </article>
         <button class="card indicator" type="button" (click)="openMovements('Contribution')">
-          <p class="muted">Aportes realizados</p>
+          <p class="muted">Aportes líquidos externos</p>
           <h2>{{ data.contributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+          <p class="muted">Brutos {{ data.grossContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · resgates {{ data.externalRedemptions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          @if (data.contributionsPartial) {
+            <p class="pill">Indicador parcial: {{ data.contributionPendingCount }} pendência(s) para revisão</p>
+          }
         </button>
         <article class="card">
           <p class="muted">{{ balanceKindLabel(data.balanceKind) }}</p>
