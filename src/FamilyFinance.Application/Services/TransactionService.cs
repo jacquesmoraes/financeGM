@@ -32,9 +32,6 @@ public sealed class TransactionService
             throw new ForbiddenException("Workspace não selecionado.");
         }
 
-        await CategoryCatalogSeeder.EnsureAsync(_db, _currentUser.WorkspaceId.Value, cancellationToken);
-        await _categorization.ApplyToUncategorizedTransactionsAsync(cancellationToken);
-
         var accountsForFilter = await _db.Accounts.ToListAsync(cancellationToken);
         var cardsForFilter = await _db.CreditCards.ToListAsync(cancellationToken);
         var query = TransactionQuery.Apply(_db.Transactions, filter, accountsForFilter, cardsForFilter);
@@ -92,6 +89,7 @@ public sealed class TransactionService
 
         await _categorization.AssignTransactionAsync(transaction, request.CategoryId, request.CreateRule, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
+        await _categorization.ApplyToUncategorizedTransactionsAsync(cancellationToken);
         await _audit.WriteAsync("transaction.categorized", nameof(FamilyFinance.Core.Entities.Transaction), transaction.Id, cancellationToken);
         return (await ListAsync(new TransactionFilter(null, null, null, null, null), cancellationToken))
             .First(x => x.Id == id);

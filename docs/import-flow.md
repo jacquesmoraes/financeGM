@@ -21,6 +21,8 @@ A importação é o principal módulo do sistema. A Fase 2 entrega upload, hash,
 
 O usuário pode cancelar a prévia. Uma importação confirmada pode ser revertida, mantendo auditoria.
 
+A consulta da prévia apenas lê o lote. A categorização ocorre no envio, na escolha de destino, no mapeamento CSV e na atribuição manual de categoria.
+
 ## Resumo da prévia
 
 - Movimentações encontradas

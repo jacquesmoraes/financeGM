@@ -34,9 +34,7 @@ public sealed class MonthlyCloseService
     {
         EnsureWorkspace();
         var month = NormalizeMonth(competenceMonth);
-        await _reconciliation.SuggestAsync(cancellationToken);
         var snapshot = await BuildSnapshotAsync(month, cancellationToken);
-        await ReopenIfStaleAsync(snapshot, cancellationToken);
         return await ToDtoAsync(snapshot, cancellationToken);
     }
 
@@ -127,26 +125,6 @@ public sealed class MonthlyCloseService
         }
 
         await _db.SaveChangesAsync(cancellationToken);
-    }
-
-    private async Task ReopenIfStaleAsync(CloseSnapshot snapshot, CancellationToken cancellationToken)
-    {
-        if (snapshot.Close?.Status != MonthlyCloseStatus.Closed)
-        {
-            return;
-        }
-
-        if (MonthlyCloseRules.CanClose(snapshot.Readiness))
-        {
-            return;
-        }
-
-        snapshot.Close.Status = MonthlyCloseStatus.Open;
-        snapshot.Close.ClosedAt = null;
-        snapshot.Close.ClosedByUserId = null;
-        snapshot.Close.UpdatedAt = DateTimeOffset.UtcNow;
-        await _db.SaveChangesAsync(cancellationToken);
-        await _audit.WriteAsync("monthlyclose.reopened", nameof(MonthlyClose), snapshot.Close.Id, cancellationToken);
     }
 
     private async Task<CloseSnapshot> BuildSnapshotAsync(string month, CancellationToken cancellationToken)
@@ -250,6 +228,10 @@ public sealed class MonthlyCloseService
         {
             "O relatório de posição de investimentos permanece fora dos documentos esperados até existir amostra e parser."
         };
+        if (close?.Status == MonthlyCloseStatus.Closed && !MonthlyCloseRules.CanClose(readiness))
+        {
+            notes.Add("O mês permanece fechado, mas a conferência atual já não está completa. Reabra o mês para corrigir os dados.");
+        }
 
         return new CloseSnapshot(month, close, expected, pendingInstitutions, readiness, notes);
     }

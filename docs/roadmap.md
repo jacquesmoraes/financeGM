@@ -49,6 +49,12 @@ Concluída nesta etapa: fechamento mensal com documentos esperados derivados das
 - Backup e restauração do PostgreSQL e dos documentos originais.
 - Os backups não entram no Git e não usam dados reais em testes automatizados.
 
+## Estabilização técnica e financeira
+
+Etapa 1 concluída nesta passagem: consultas GET deixam de gravar recategorização, faturas, parcelas, sugestões de conciliação e reabertura de mês. Os dados derivados passam a ser atualizados na confirmação e na reversão de importação, na alteração de cartão e na atribuição de categoria.
+
+As etapas seguintes permanecem: confiabilidade das importações, inteligência financeira, cartões e parcelamentos, dashboard, fechamento mensal e validação geral.
+
 ## Fora desta etapa
 
 Patrimônio, investimentos, orçamento, metas e Open Finance continuam depois da estabilização das fases acima.

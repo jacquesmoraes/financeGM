@@ -11,10 +11,12 @@ namespace FamilyFinance.API.Controllers;
 public sealed class CreditCardsController : ControllerBase
 {
     private readonly CreditCardService _creditCardService;
+    private readonly InvoiceService _invoices;
 
-    public CreditCardsController(CreditCardService creditCardService)
+    public CreditCardsController(CreditCardService creditCardService, InvoiceService invoices)
     {
         _creditCardService = creditCardService;
+        _invoices = invoices;
     }
 
     [HttpGet]
@@ -29,12 +31,16 @@ public sealed class CreditCardsController : ControllerBase
     [HttpPost]
     public async Task<ActionResult<CreditCardDto>> Create(UpsertCreditCardRequest request, CancellationToken cancellationToken)
     {
-        return Ok(await _creditCardService.CreateAsync(request, cancellationToken));
+        var card = await _creditCardService.CreateAsync(request, cancellationToken);
+        await _invoices.RebuildAsync(cancellationToken);
+        return Ok(card);
     }
 
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<CreditCardDto>> Update(Guid id, UpsertCreditCardRequest request, CancellationToken cancellationToken)
     {
-        return Ok(await _creditCardService.UpdateAsync(id, request, cancellationToken));
+        var card = await _creditCardService.UpdateAsync(id, request, cancellationToken);
+        await _invoices.RebuildAsync(cancellationToken);
+        return Ok(card);
     }
 }

@@ -13,29 +13,23 @@ public sealed class DashboardService
     private readonly IAppDbContext _db;
     private readonly ICurrentUser _currentUser;
     private readonly TransactionService _transactions;
-    private readonly CategorizationService _categorization;
     private readonly InvoiceService _invoices;
 
     public DashboardService(
         IAppDbContext db,
         ICurrentUser currentUser,
         TransactionService transactions,
-        CategorizationService categorization,
         InvoiceService invoices)
     {
         _db = db;
         _currentUser = currentUser;
         _transactions = transactions;
-        _categorization = categorization;
         _invoices = invoices;
     }
 
     public async Task<DashboardDto> GetAsync(DashboardFilter filter, CancellationToken cancellationToken)
     {
         EnsureWorkspace();
-        await CategoryCatalogSeeder.EnsureAsync(_db, _currentUser.WorkspaceId!.Value, cancellationToken);
-        await _categorization.ApplyToUncategorizedTransactionsAsync(cancellationToken);
-        await _invoices.RebuildAsync(cancellationToken);
 
         var today = BrazilToday();
         var period = PeriodRange.Resolve(filter.Year, filter.Month, filter.From, filter.To, today);
@@ -91,9 +85,6 @@ public sealed class DashboardService
     public async Task<ExpensesAnalysisDto> GetExpensesAsync(string? competenceMonth, DashboardFilter filter, CancellationToken cancellationToken)
     {
         EnsureWorkspace();
-        await CategoryCatalogSeeder.EnsureAsync(_db, _currentUser.WorkspaceId!.Value, cancellationToken);
-        await _categorization.ApplyToUncategorizedTransactionsAsync(cancellationToken);
-        await _invoices.RebuildAsync(cancellationToken);
 
         var month = string.IsNullOrWhiteSpace(competenceMonth)
             ? FamilyFinance.Core.ValueObjects.CompetenceMonth.From(BrazilToday()).ToString()

@@ -56,6 +56,10 @@ Angular standalone, signals, Reactive Forms e SCSS. Design system próprio. Angu
 
 A interface é em português brasileiro, com formatação monetária `pt-BR` e estados vazios sem valores fictícios.
 
+## Leitura e escrita
+
+Consultas GET não alteram dados financeiros. Recategorização, faturas, parcelas, sugestões de conciliação e reabertura de mês fechado ocorrem em operações de escrita, como confirmação de importação, atribuição de categoria e alteração de cartão. O status exibido da fatura pode ser recalculado na leitura a partir da data corrente, sem gravar essa mudança.
+
 ## Infraestrutura local
 
 Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.

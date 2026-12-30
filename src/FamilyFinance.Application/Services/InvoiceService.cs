@@ -82,7 +82,6 @@ public sealed class InvoiceService
     public async Task<IReadOnlyList<CardOverviewDto>> ListCardsAsync(CancellationToken cancellationToken)
     {
         EnsureWorkspace();
-        await RebuildAsync(cancellationToken);
         var cards = await _cards.ListAsync(new CreditCardFilter(null, null), cancellationToken);
         var invoices = await _db.CreditCardInvoices.ToListAsync(cancellationToken);
         var projections = await ListProjectionsAsync(cancellationToken);
@@ -93,7 +92,7 @@ public sealed class InvoiceService
             var cardInvoices = invoices
                 .Where(x => x.CreditCardId == card.Id)
                 .OrderByDescending(x => x.CompetenceMonth)
-                .Select(ToSummary)
+                .Select(invoice => ToSummary(invoice, today))
                 .ToList();
             var currentCompetence = InvoiceCompetence.ForPurchase(today, card.ClosingDay).ToString();
             var current = cardInvoices.FirstOrDefault(x => x.CompetenceMonth == currentCompetence)
@@ -116,13 +115,13 @@ public sealed class InvoiceService
     public async Task<CreditCardInvoiceDto> GetInvoiceAsync(Guid id, CancellationToken cancellationToken)
     {
         EnsureWorkspace();
-        await RebuildAsync(cancellationToken);
         var invoice = await _db.CreditCardInvoices.FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new NotFoundException("Fatura não encontrada.");
         var card = await _db.CreditCards.FirstAsync(x => x.Id == invoice.CreditCardId, cancellationToken);
         var items = await _transactions.ListAsync(
             new TransactionFilter(null, null, null, invoice.CreditCardId, null, null, null, null, null, null, invoice.CompetenceMonth),
             cancellationToken);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         return new CreditCardInvoiceDto(
             invoice.Id,
             invoice.CreditCardId,
@@ -132,7 +131,7 @@ public sealed class InvoiceService
             invoice.DueDate,
             invoice.TotalAmount,
             invoice.PaidAmount,
-            invoice.Status,
+            ResolveStatus(invoice, today),
             items.Where(x => x.Kind is TransactionKind.Expense or TransactionKind.Fee).ToList(),
             items.Where(x => x.Kind == TransactionKind.Refund).ToList(),
             items.Where(x => x.Kind == TransactionKind.InvoicePayment).ToList());
@@ -383,8 +382,8 @@ public sealed class InvoiceService
         return InvoiceStatus.Open;
     }
 
-    private static CreditCardInvoiceSummaryDto ToSummary(CreditCardInvoice invoice) =>
-        new(invoice.Id, invoice.CreditCardId, invoice.CompetenceMonth, invoice.ClosingDate, invoice.DueDate, invoice.TotalAmount, invoice.PaidAmount, invoice.Status);
+    private static CreditCardInvoiceSummaryDto ToSummary(CreditCardInvoice invoice, DateOnly today) =>
+        new(invoice.Id, invoice.CreditCardId, invoice.CompetenceMonth, invoice.ClosingDate, invoice.DueDate, invoice.TotalAmount, invoice.PaidAmount, ResolveStatus(invoice, today));
 
     private void EnsureWorkspace()
     {

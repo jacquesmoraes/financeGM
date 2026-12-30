@@ -36,7 +36,6 @@ public sealed class CategoryService
     public async Task<IReadOnlyList<CategoryDto>> ListCategoriesAsync(CancellationToken cancellationToken)
     {
         EnsureWorkspace();
-        await CategoryCatalogSeeder.EnsureAsync(_db, _currentUser.WorkspaceId!.Value, cancellationToken);
         var categories = await _db.Categories.OrderBy(x => x.Name).ToListAsync(cancellationToken);
         return categories.Select(item => ToDto(item, categories)).ToList();
     }

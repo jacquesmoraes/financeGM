@@ -73,13 +73,6 @@ public sealed class ImportService
     {
         EnsureWorkspace();
         var batch = await LoadBatchAsync(id, cancellationToken);
-        if (batch.Status == ImportBatchStatus.Preview)
-        {
-            await CategorizeBatchAsync(batch, cancellationToken);
-            await _db.SaveChangesAsync(cancellationToken);
-            batch = await LoadBatchAsync(id, cancellationToken);
-        }
-
         return ToPreview(batch);
     }
 
