@@ -102,6 +102,7 @@ public sealed class TransactionConfiguration : IEntityTypeConfiguration<Transact
         builder.HasIndex(x => new { x.WorkspaceId, x.TransactionDate });
         builder.HasIndex(x => new { x.WorkspaceId, x.Fingerprint });
         builder.HasIndex(x => x.ImportBatchId);
+        builder.HasIndex(x => x.SettledInvoiceId);
         builder.HasOne(x => x.Workspace).WithMany().HasForeignKey(x => x.WorkspaceId);
     }
 }

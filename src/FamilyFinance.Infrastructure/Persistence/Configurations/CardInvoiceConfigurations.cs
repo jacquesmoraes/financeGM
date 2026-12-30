@@ -12,8 +12,10 @@ public sealed class CreditCardInvoiceConfiguration : IEntityTypeConfiguration<Cr
         builder.HasKey(x => x.Id);
         builder.Property(x => x.CompetenceMonth).HasMaxLength(7).IsRequired();
         builder.Property(x => x.TotalAmount).HasPrecision(18, 2);
+        builder.Property(x => x.DeclaredTotal).HasPrecision(18, 2);
         builder.Property(x => x.PaidAmount).HasPrecision(18, 2);
-        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+        builder.Property(x => x.PreviousBalance).HasPrecision(18, 2);
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
         builder.HasIndex(x => new { x.CreditCardId, x.CompetenceMonth }).IsUnique();
         builder.HasOne<FinancialWorkspace>().WithMany().HasForeignKey(x => x.WorkspaceId);
         builder.HasOne(x => x.CreditCard).WithMany().HasForeignKey(x => x.CreditCardId);
@@ -29,6 +31,7 @@ public sealed class InstallmentPlanConfiguration : IEntityTypeConfiguration<Inst
         builder.Property(x => x.Description).HasMaxLength(240).IsRequired();
         builder.Property(x => x.NormalizedDescription).HasMaxLength(240).IsRequired();
         builder.Property(x => x.InstallmentAmount).HasPrecision(18, 2);
+        builder.Property(x => x.FirstCompetenceMonth).HasMaxLength(7);
         builder.HasIndex(x => new { x.CreditCardId, x.NormalizedDescription, x.TotalInstallments });
         builder.HasOne<FinancialWorkspace>().WithMany().HasForeignKey(x => x.WorkspaceId);
         builder.HasOne<CreditCard>().WithMany().HasForeignKey(x => x.CreditCardId);

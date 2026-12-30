@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Cartões de crédito</h1>
-      <p class="muted">Faturas, competência e parcelas usam só lançamentos confirmados. Parcelas projetadas não entram como despesa realizada.</p>
+      <p class="muted">Faturas, competência e parcelas usam só lançamentos confirmados. Parcelas projetadas não entram como despesa realizada. O limite disponível é uma estimativa do FinanceGM, não o saldo oficial do banco.</p>
     </div>
     <a class="btn btn-primary" routerLink="/configuracoes">Gerenciar cartões</a>
   </header>
@@ -31,19 +31,33 @@
           } @else {
             <p class="muted">Edite o cartão nas configurações e informe o dia de fechamento para definir a competência da fatura.</p>
           }
-          @if (item.card.creditLimit) {
-            <p>Limite informado: {{ item.card.creditLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          <p class="muted">Referência {{ item.referenceDate | date:'dd/MM/yyyy' }}</p>
+          @if (item.contractedLimit !== null) {
+            <p>Limite contratado informado: {{ item.contractedLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          }
+          @if (item.estimatedUsedLimit !== null) {
+            <p>Limite usado estimado: {{ item.estimatedUsedLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
           }
           @if (item.availableLimit !== null) {
             <p>Limite disponível estimado: {{ item.availableLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            <p class="muted">Estimativa do FinanceGM na data de referência. Não é o limite declarado pela instituição.</p>
+          }
+          @if (item.declaredAvailableLimit === null) {
+            <p class="muted">Limite disponível declarado pela instituição: indisponível.</p>
           }
           @if (item.currentInvoice; as invoice) {
             <p>Fatura {{ invoice.competenceMonth }} · {{ statusLabel(invoice.status) }}</p>
             <h2>{{ invoice.totalAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+            @if (invoice.declaredTotal !== null) {
+              <p class="muted">Total declarado {{ invoice.declaredTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · calculado {{ invoice.totalAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            }
+            <p>Em aberto {{ invoice.openAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · pago {{ invoice.paidAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
             @if (invoice.dueDate) {
               <p class="muted">Vencimento {{ invoice.dueDate | date:'dd/MM/yyyy' }}</p>
             }
             <button class="btn btn-ghost" type="button" (click)="openInvoice(invoice.id)">Abrir fatura atual</button>
+          } @else if (item.currentInvoiceMissing) {
+            <p class="muted">Não há fatura confirmada para a competência atual deste cartão.</p>
           } @else {
             <p class="muted">Nenhuma fatura confirmada para este cartão.</p>
           }
@@ -54,7 +68,7 @@
             <div class="list">
               @for (invoice of item.previousInvoices; track invoice.id) {
                 <button class="list-item invoice-row" type="button" (click)="openInvoice(invoice.id)">
-                  <span>Fatura {{ invoice.competenceMonth }}</span>
+                  <span>Fatura {{ invoice.competenceMonth }} · {{ statusLabel(invoice.status) }}</span>
                   <strong>{{ invoice.totalAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
                 </button>
               }
@@ -65,7 +79,7 @@
             <div class="list">
               @for (installment of item.futureInstallments; track installment.planId + installment.number) {
                 <div class="list-item">
-                  <span>{{ installment.description }} · {{ installment.number }}/{{ installment.totalInstallments }} · {{ installment.competenceMonth }}</span>
+                  <span>{{ installment.description }} · {{ installment.number }}/{{ installment.totalInstallments }} · {{ installment.competenceMonth }}@if (installment.needsReview) { · revisar agrupamento }</span>
                   <strong>{{ installment.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
                 </div>
               }
@@ -78,8 +92,19 @@
 
   @if (invoice(); as current) {
     <article class="card stack">
-      <h2>Fatura {{ current.competenceMonth }} · {{ current.creditCardName }}</h2>
-      <p>Total {{ current.totalAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · pago {{ current.paidAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+      <h2>Fatura {{ current.competenceMonth }} · {{ current.creditCardName }} · {{ statusLabel(current.status) }}</h2>
+      <p>Calculado {{ current.calculatedTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · pago {{ current.paidAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · em aberto {{ current.openAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+      @if (current.declaredTotal !== null) {
+        <p>Total declarado no documento {{ current.declaredTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+      } @else {
+        <p class="muted">O documento desta fatura não trouxe total declarado.</p>
+      }
+      @if (current.previousBalance !== null) {
+        <p>Saldo anterior {{ current.previousBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+      }
+      @if (current.closingDate) {
+        <p class="muted">Fechamento {{ current.closingDate | date:'dd/MM/yyyy' }}@if (current.dueDate) { · vencimento {{ current.dueDate | date:'dd/MM/yyyy' }}}</p>
+      }
       <h3>Compras</h3>
       @if (current.purchases.length === 0) {
         <p class="muted">Nenhuma compra nesta competência.</p>
@@ -96,12 +121,19 @@
           <p>{{ item.originalDescription }} · {{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
         }
       }
-      <h3>Pagamentos</h3>
+      <h3>Pagamentos associados</h3>
       @if (current.payments.length === 0) {
-        <p class="muted">Nenhum pagamento lançado nesta fatura.</p>
+        <p class="muted">Nenhum pagamento associado a esta fatura.</p>
       } @else {
         @for (item of current.payments; track item.id) {
-          <p>{{ item.originalDescription }} · {{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          <p>{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.originalDescription }} · {{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+        }
+      }
+      @if (current.unallocatedPayments.length > 0) {
+        <h3>Pagamentos deste cartão ainda sem fatura</h3>
+        <p class="muted">Esses créditos do cartão não foram associados automaticamente porque a fatura correspondente ficou ambígua. Pagamento no extrato sem conciliação com o cartão também permanece sem fatura.</p>
+        @for (item of current.unallocatedPayments; track item.id) {
+          <p>{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.originalDescription }} · {{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
         }
       }
     </article>

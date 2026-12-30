@@ -27,6 +27,7 @@ public class Transaction
     public Guid? ImportRecordId { get; set; }
     public int? SourcePage { get; set; }
     public Guid? ImportBatchId { get; set; }
+    public Guid? SettledInvoiceId { get; set; }
     public ReviewStatus ReviewStatus { get; set; } = ReviewStatus.Pending;
     public Guid? CategoryId { get; set; }
     public decimal? CategoryConfidence { get; set; }

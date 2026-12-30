@@ -20,4 +20,4 @@ Consultas GET do dashboard, das movimentações, dos cartões, da prévia de imp
 
 - Abrir o dashboard ou a tela de cartões deixa de alterar competências, faturas ou planos.
 - Dados derivados ficam estáveis entre consultas.
-- A reconstrução destrutiva dos planos de parcelamento permanece na escrita até a etapa de cartões e parcelamentos.
+- A reconstrução dos planos de parcelamento ocorre na escrita e atualiza o plano existente, sem apagar e recriar todos os identificadores.

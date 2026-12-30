@@ -50,7 +50,7 @@ A Fase 3 persiste Category, CategorizationRule, Merchant e TransactionReconcilia
 
 A Fase 4 não cria entidades novas. Dashboard e despesas agregam transações confirmadas: caixa por `TransactionDate` e despesas por `CompetenceMonth`. Pagamento de fatura, transferência e investimento ficam fora de receitas e despesas.
 
-A Fase 5 persiste CreditCardInvoice, InstallmentPlan e Installment. A competência do cartão usa o dia de fechamento quando informado. Parcelas projetadas não são despesas realizadas.
+A Fase 5 persiste CreditCardInvoice, InstallmentPlan e Installment. A competência do cartão usa o dia de fechamento quando informado. Parcelas projetadas não são despesas realizadas. A fatura guarda total declarado e calculado, documento de origem e pagamentos associados. O plano de parcelamento guarda a primeira competência e o sinal de revisão. O lançamento de pagamento aponta para a fatura quitada.
 
 A Fase 6 persiste MonthlyClose. Os documentos esperados do mês saem das contas e cartões ativos. Um mês só fecha com esses documentos conferidos.
 

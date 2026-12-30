@@ -38,6 +38,10 @@ export class CardsPage implements OnInit {
         return 'Paga';
       case 'Closed':
         return 'Fechada';
+      case 'PartiallyPaid':
+        return 'Parcialmente paga';
+      case 'Overdue':
+        return 'Vencida';
       default:
         return 'Aberta';
     }

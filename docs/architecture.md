@@ -64,6 +64,8 @@ A importação valida destino por documento, preserva o mapeamento CSV e reavali
 
 Natureza, categoria e conciliação são decisões distintas. Pagamento de fatura e transferência interna não duplicam despesa. A descrição original do documento permanece depois da correção manual.
 
+A fatura do cartão guarda competência, datas importadas, total declarado e total calculado. O pagamento é associado a uma fatura específica. Parcelamentos mantêm o plano original e só projetam parcelas ainda não lançadas. O limite disponível exibido é uma estimativa com data de referência.
+
 ## Infraestrutura local
 
 Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.

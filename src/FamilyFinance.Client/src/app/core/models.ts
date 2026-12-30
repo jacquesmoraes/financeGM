@@ -91,7 +91,7 @@ export type RuleMatchType = 'Exact' | 'Contains' | 'StartsWith' | 'Regex';
 export type CategorizationSource = 'None' | 'UserRule' | 'Merchant' | 'ExactDescription' | 'Keyword' | 'FuzzyMerchant' | 'ExternalProvider' | 'Manual';
 export type ReconciliationKind = 'InvoicePayment' | 'InternalTransfer';
 export type ReconciliationStatus = 'Suggested' | 'Confirmed' | 'Rejected' | 'Undone' | 'Invalidated';
-export type InvoiceStatus = 'Open' | 'Closed' | 'Paid';
+export type InvoiceStatus = 'Open' | 'Closed' | 'Paid' | 'PartiallyPaid' | 'Overdue';
 export type InstallmentStatus = 'Projected' | 'Posted' | 'Cancelled';
 export type MonthlyCloseStatus = 'Open' | 'Closed';
 
@@ -338,6 +338,8 @@ export interface CreditCardInvoiceSummaryDto {
   totalAmount: number;
   paidAmount: number;
   status: InvoiceStatus;
+  declaredTotal: number | null;
+  openAmount: number;
 }
 
 export interface CreditCardInvoiceDto extends CreditCardInvoiceSummaryDto {
@@ -345,6 +347,10 @@ export interface CreditCardInvoiceDto extends CreditCardInvoiceSummaryDto {
   purchases: TransactionDto[];
   refunds: TransactionDto[];
   payments: TransactionDto[];
+  calculatedTotal: number;
+  previousBalance: number | null;
+  sourceDocumentId: string | null;
+  unallocatedPayments: TransactionDto[];
 }
 
 export interface InstallmentProjectionDto {
@@ -357,6 +363,7 @@ export interface InstallmentProjectionDto {
   competenceMonth: string;
   amount: number;
   status: InstallmentStatus;
+  needsReview: boolean;
 }
 
 export interface CardOverviewDto {
@@ -366,6 +373,12 @@ export interface CardOverviewDto {
   futureInstallments: InstallmentProjectionDto[];
   futureCommitment: number;
   availableLimit: number | null;
+  currentInvoiceMissing: boolean;
+  availableLimitIsEstimate: boolean;
+  contractedLimit: number | null;
+  declaredAvailableLimit: number | null;
+  estimatedUsedLimit: number | null;
+  referenceDate: string;
 }
 
 export interface DashboardQuery {

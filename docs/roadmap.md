@@ -57,7 +57,9 @@ Etapa 2 concluída nesta passagem: cada documento do lote tem destino e mapeamen
 
 Etapa 3 concluída nesta passagem: natureza financeira separada da categoria e do sinal; PIX genérico permanece pendente; pagamento de fatura e transferência interna não entram como nova despesa; conciliação pode ser desfeita, parcial, rejeitada ou invalidada na reversão; regras respeitam escopo, desativação e mês fechado.
 
-As etapas seguintes permanecem: cartões e parcelamentos, dashboard, fechamento mensal e validação geral.
+Etapa 4 concluída nesta passagem: fatura atual só aparece com dados da competência corrente; pagamento pode quitar fatura anterior; status inclui parcial e vencida; competência histórica não muda com o dia de fechamento; parcelamentos mantêm identidade estável; o limite disponível é apresentado como estimativa.
+
+As etapas seguintes permanecem: dashboard, fechamento mensal e validação geral.
 
 ## Fora desta etapa
 

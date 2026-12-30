@@ -10,6 +10,8 @@ public class InstallmentPlan
     public int TotalInstallments { get; set; }
     public decimal InstallmentAmount { get; set; }
     public DateOnly? PurchaseDate { get; set; }
+    public string FirstCompetenceMonth { get; set; } = string.Empty;
+    public bool NeedsReview { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

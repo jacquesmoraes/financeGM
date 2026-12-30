@@ -71,9 +71,14 @@ public sealed class CardInvoiceTests : IClassFixture<ApiFactory>, IAsyncLifetime
 
         var cards = await client.GetFromJsonAsync<List<CardOverviewDto>>("/api/cards", JsonOptions);
         var overview = Assert.Single(cards!);
-        Assert.NotNull(overview.CurrentInvoice);
+        Assert.True(overview.CurrentInvoiceMissing);
+        Assert.Null(overview.CurrentInvoice);
+        Assert.Contains(overview.PreviousInvoices, invoice => invoice.CompetenceMonth == "2026-01");
         Assert.Equal(60.00m, overview.FutureCommitment);
         Assert.Equal(2, overview.FutureInstallments.Count);
+        Assert.True(overview.AvailableLimitIsEstimate);
+        Assert.Equal(1000m, overview.ContractedLimit);
+        Assert.Null(overview.DeclaredAvailableLimit);
 
         var dashboard = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=1", JsonOptions);
         Assert.Equal(60.00m, dashboard!.FutureCommitment);
@@ -136,6 +141,135 @@ public sealed class CardInvoiceTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Empty(overview.FutureInstallments);
         Assert.Contains(overview.PreviousInvoices.Concat(overview.CurrentInvoice is null ? [] : [overview.CurrentInvoice]),
             invoice => invoice.CompetenceMonth == "2026-12");
+    }
+
+    [Fact]
+    public async Task Payment_on_later_invoice_settles_previous_unpaid_invoice()
+    {
+        var client = await AuthenticatedClientAsync();
+        var card = await CreateCardAsync(client);
+
+        await ImportInvoiceAsync(client, card.Id, """
+            data;descricao;valor
+            05/11/2026;LOJA NOVEMBRO;-100,00
+            """);
+        await ImportInvoiceAsync(client, card.Id, """
+            data;descricao;valor
+            10/12/2026;PAGAMENTO FATURA;100,00
+            08/12/2026;PADARIA;-40,00
+            """);
+
+        var cards = await client.GetFromJsonAsync<List<CardOverviewDto>>("/api/cards", JsonOptions);
+        var overview = Assert.Single(cards!);
+        var november = Assert.Single(overview.PreviousInvoices.Concat(overview.CurrentInvoice is null ? [] : [overview.CurrentInvoice]),
+            invoice => invoice.CompetenceMonth == "2026-11");
+        var december = Assert.Single(overview.PreviousInvoices.Concat(overview.CurrentInvoice is null ? [] : [overview.CurrentInvoice]),
+            invoice => invoice.CompetenceMonth == "2026-12");
+
+        Assert.Equal(100.00m, november.PaidAmount);
+        Assert.Equal(0.00m, november.OpenAmount);
+        Assert.Equal(InvoiceStatus.Paid, november.Status);
+        Assert.Equal(0.00m, december.PaidAmount);
+        Assert.Equal(40.00m, december.OpenAmount);
+    }
+
+    [Fact]
+    public async Task Partial_payment_keeps_remaining_open_amount()
+    {
+        var client = await AuthenticatedClientAsync();
+        var card = await CreateCardAsync(client);
+        await ImportInvoiceAsync(client, card.Id, """
+            data;descricao;valor
+            15/12/2026;LOJA ATUAL;-100,00
+            20/12/2026;PAGAMENTO FATURA;40,00
+            """);
+
+        var cards = await client.GetFromJsonAsync<List<CardOverviewDto>>("/api/cards", JsonOptions);
+        var overview = Assert.Single(cards!);
+        var invoice = overview.CurrentInvoice
+            ?? Assert.Single(overview.PreviousInvoices, x => x.CompetenceMonth == "2027-01");
+        Assert.Equal(100.00m, invoice.TotalAmount);
+        Assert.Equal(40.00m, invoice.PaidAmount);
+        Assert.Equal(60.00m, invoice.OpenAmount);
+        Assert.Equal(InvoiceStatus.PartiallyPaid, invoice.Status);
+        Assert.Equal(940.00m, overview.AvailableLimit);
+    }
+
+    [Fact]
+    public async Task Independent_installment_purchases_keep_separate_plans()
+    {
+        var client = await AuthenticatedClientAsync();
+        var card = await CreateCardAsync(client);
+        await ImportInvoiceAsync(client, card.Id, """
+            data;descricao;valor
+            05/01/2026;LOJA ABC 1/3;-30,00
+            08/01/2026;LOJA ABC 1/3;-30,00
+            """);
+
+        var cards = await client.GetFromJsonAsync<List<CardOverviewDto>>("/api/cards", JsonOptions);
+        var overview = Assert.Single(cards!);
+        Assert.Equal(4, overview.FutureInstallments.Count);
+        Assert.Equal(120.00m, overview.FutureCommitment);
+    }
+
+    [Fact]
+    public async Task Changing_closing_day_does_not_rewrite_historical_competence()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var members = await client.GetFromJsonAsync<List<MemberDto>>("/api/members", JsonOptions);
+        var card = await CreateCardAsync(client);
+        await ImportInvoiceAsync(client, card.Id, """
+            data;descricao;valor
+            15/01/2026;LOJA FEVEREIRO;-25,00
+            """);
+
+        var update = await client.PutAsJsonAsync($"/api/credit-cards/{card.Id}", new UpsertCreditCardRequest(
+            institutions!.First(x => x.Code == "BRADESCO").Id,
+            members![0].UserId,
+            "Cartao teste",
+            "1234",
+            1000m,
+            20,
+            27), JsonOptions);
+        update.EnsureSuccessStatusCode();
+
+        var february = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions?competenceMonth=2026-02", JsonOptions);
+        Assert.Contains(february!, x => x.OriginalDescription == "LOJA FEVEREIRO" && x.CompetenceMonth == "2026-02");
+
+        var cards = await client.GetFromJsonAsync<List<CardOverviewDto>>("/api/cards", JsonOptions);
+        var overview = Assert.Single(cards!);
+        Assert.Contains(overview.PreviousInvoices, invoice => invoice.CompetenceMonth == "2026-02" && invoice.ClosingDate == new DateOnly(2026, 2, 10));
+    }
+
+    private async Task<CreditCardDto> CreateCardAsync(HttpClient client)
+    {
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var members = await client.GetFromJsonAsync<List<MemberDto>>("/api/members", JsonOptions);
+        var cardResponse = await client.PostAsJsonAsync("/api/credit-cards", new UpsertCreditCardRequest(
+            institutions!.First(x => x.Code == "BRADESCO").Id,
+            members![0].UserId,
+            "Cartao teste",
+            "1234",
+            1000m,
+            10,
+            17), JsonOptions);
+        cardResponse.EnsureSuccessStatusCode();
+        return (await cardResponse.Content.ReadFromJsonAsync<CreditCardDto>(JsonOptions))!;
+    }
+
+    private static async Task ImportInvoiceAsync(HttpClient client, Guid cardId, string csv)
+    {
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+        content.Add(file, "files", "fatura.csv");
+        content.Add(new StringContent(cardId.ToString()), "creditCardId");
+        content.Add(new StringContent(nameof(FinancialDocumentType.CreditCardInvoice)), "documentType");
+        var upload = await client.PostAsync("/api/imports", content);
+        upload.EnsureSuccessStatusCode();
+        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
+        (await client.PostAsync($"/api/imports/{preview!.Id}/confirm", null)).EnsureSuccessStatusCode();
     }
 
     private async Task<HttpClient> AuthenticatedClientAsync()

@@ -220,6 +220,10 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CreditCardId")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal?>("DeclaredTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<DateOnly?>("DueDate")
                         .HasColumnType("date");
 
@@ -227,10 +231,17 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<decimal?>("PreviousBalance")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("SourceDocumentId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)");
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(18, 2)
@@ -729,9 +740,17 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .HasMaxLength(240)
                         .HasColumnType("character varying(240)");
 
+                    b.Property<string>("FirstCompetenceMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
                     b.Property<decimal>("InstallmentAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("NeedsReview")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("NormalizedDescription")
                         .IsRequired()
@@ -1000,6 +1019,9 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<Guid?>("SettledInvoiceId")
+                        .HasColumnType("uuid");
+
                     b.Property<int?>("SourcePage")
                         .HasColumnType("integer");
 
@@ -1015,6 +1037,8 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ImportBatchId");
+
+                    b.HasIndex("SettledInvoiceId");
 
                     b.HasIndex("WorkspaceId", "Fingerprint");
 

@@ -71,10 +71,18 @@ public sealed class InvoiceService
             }
 
             documents.TryGetValue(transaction.ImportedDocumentId ?? Guid.Empty, out var document);
-            ApplyCardRules(transaction, card, document);
+            ApplyInstallment(transaction.OriginalDescription, transaction.InstallmentNumber, transaction.InstallmentTotal, out var number, out var total);
+            transaction.InstallmentNumber = number;
+            transaction.InstallmentTotal = total;
+            if (string.IsNullOrWhiteSpace(transaction.CompetenceMonth))
+            {
+                transaction.CompetenceMonth = ResolveCompetence(transaction.TransactionDate, card, document).ToString();
+            }
         }
 
-        await RebuildInvoicesAsync(cards, transactions, cancellationToken);
+        await RebuildInvoicesAsync(cards, transactions, documents, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        await AllocatePaymentsAsync(cancellationToken);
         await RebuildInstallmentsAsync(cards, transactions, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
     }
@@ -85,7 +93,7 @@ public sealed class InvoiceService
         var cards = await _cards.ListAsync(new CreditCardFilter(null, null), cancellationToken);
         var invoices = await _db.CreditCardInvoices.ToListAsync(cancellationToken);
         var projections = await ListProjectionsAsync(cancellationToken);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = BrazilToday();
 
         return cards.Select(card =>
         {
@@ -95,20 +103,30 @@ public sealed class InvoiceService
                 .Select(invoice => ToSummary(invoice, today))
                 .ToList();
             var currentCompetence = InvoiceCompetence.ForPurchase(today, card.ClosingDay).ToString();
-            var current = cardInvoices.FirstOrDefault(x => x.CompetenceMonth == currentCompetence)
-                ?? cardInvoices.FirstOrDefault();
+            var current = cardInvoices.FirstOrDefault(x => x.CompetenceMonth == currentCompetence);
             var previous = cardInvoices.Where(x => current is null || x.Id != current.Id).ToList();
             var future = projections.Where(x => x.CreditCardId == card.Id && x.Status == InstallmentStatus.Projected).ToList();
+            var unpaid = cardInvoices
+                .Where(x => x.Status != InvoiceStatus.Paid)
+                .Sum(x => Math.Max(0, x.TotalAmount - x.PaidAmount));
+            var futureTotal = future.Sum(x => x.Amount);
+            decimal? estimatedUsed = card.CreditLimit is null ? null : unpaid + futureTotal;
             decimal? available = card.CreditLimit is decimal limit
-                ? limit - (current?.TotalAmount ?? 0) - future.Sum(x => x.Amount)
+                ? limit - unpaid - futureTotal
                 : null;
             return new CardOverviewDto(
                 card,
                 current,
                 previous,
                 future,
-                future.Sum(x => x.Amount),
-                available);
+                futureTotal,
+                available,
+                current is null,
+                available is not null,
+                card.CreditLimit,
+                null,
+                estimatedUsed,
+                today);
         }).ToList();
     }
 
@@ -121,7 +139,21 @@ public sealed class InvoiceService
         var items = await _transactions.ListAsync(
             new TransactionFilter(null, null, null, invoice.CreditCardId, null, null, null, null, null, null, invoice.CompetenceMonth),
             cancellationToken);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var paymentIds = await _db.Transactions
+            .Where(x => !x.IsReversed && x.SettledInvoiceId == invoice.Id)
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
+        var unallocatedIds = await _db.Transactions
+            .Where(x => !x.IsReversed
+                && x.Kind == TransactionKind.InvoicePayment
+                && x.SettledInvoiceId == null
+                && x.CreditCardId == invoice.CreditCardId)
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
+        var invoicePayments = await _transactions.ListAsync(new TransactionFilter(null, null, null, null, TransactionKind.InvoicePayment), cancellationToken);
+        var paymentDtos = invoicePayments.Where(x => paymentIds.Contains(x.Id)).ToList();
+        var unallocated = invoicePayments.Where(x => unallocatedIds.Contains(x.Id)).ToList();
+        var today = BrazilToday();
         return new CreditCardInvoiceDto(
             invoice.Id,
             invoice.CreditCardId,
@@ -134,7 +166,13 @@ public sealed class InvoiceService
             ResolveStatus(invoice, today),
             items.Where(x => x.Kind is TransactionKind.Expense or TransactionKind.Fee).ToList(),
             items.Where(x => x.Kind == TransactionKind.Refund).ToList(),
-            items.Where(x => x.Kind == TransactionKind.InvoicePayment).ToList());
+            paymentDtos,
+            invoice.DeclaredTotal,
+            invoice.TotalAmount,
+            Math.Max(0, invoice.TotalAmount - invoice.PaidAmount),
+            invoice.PreviousBalance,
+            invoice.SourceDocumentId,
+            unallocated);
     }
 
     public async Task<IReadOnlyList<InstallmentProjectionDto>> ListProjectionsAsync(CancellationToken cancellationToken)
@@ -156,7 +194,8 @@ public sealed class InvoiceService
                 x.plan.TotalInstallments,
                 x.installment.CompetenceMonth,
                 x.installment.Amount,
-                x.installment.Status))
+                x.installment.Status,
+                x.plan.NeedsReview))
             .ToList();
     }
 
@@ -186,10 +225,11 @@ public sealed class InvoiceService
     private async Task RebuildInvoicesAsync(
         IReadOnlyList<CreditCard> cards,
         IReadOnlyList<Transaction> transactions,
+        IReadOnlyDictionary<Guid, ImportedDocument> documents,
         CancellationToken cancellationToken)
     {
         var existing = await _db.CreditCardInvoices.ToListAsync(cancellationToken);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = BrazilToday();
         var keep = new HashSet<Guid>();
 
         foreach (var group in transactions.GroupBy(x => new { CardId = x.CreditCardId!.Value, x.CompetenceMonth }))
@@ -207,13 +247,26 @@ public sealed class InvoiceService
                     CreatedAt = DateTimeOffset.UtcNow
                 };
                 _db.CreditCardInvoices.Add(invoice);
+                var sourceForNew = group
+                    .Select(x => x.ImportedDocumentId)
+                    .Where(x => x.HasValue)
+                    .Select(x => documents.GetValueOrDefault(x!.Value))
+                    .FirstOrDefault(x => x?.DocumentType == FinancialDocumentType.CreditCardInvoice);
+                invoice.ClosingDate = InvoiceCompetence.ClosingDate(group.Key.CompetenceMonth, card.ClosingDay);
+                invoice.DueDate = sourceForNew?.ClosingBalanceDate
+                    ?? InvoiceCompetence.DueDate(group.Key.CompetenceMonth, card.ClosingDay, card.DueDay);
             }
 
-            invoice.ClosingDate = InvoiceCompetence.ClosingDate(group.Key.CompetenceMonth, card.ClosingDay);
-            invoice.DueDate = InvoiceCompetence.DueDate(group.Key.CompetenceMonth, card.ClosingDay, card.DueDay);
+            var source = group
+                .Select(x => x.ImportedDocumentId)
+                .Where(x => x.HasValue)
+                .Select(x => documents.GetValueOrDefault(x!.Value))
+                .FirstOrDefault(x => x?.DocumentType == FinancialDocumentType.CreditCardInvoice || x?.CreditCardId == card.Id);
             invoice.TotalAmount = group.Sum(x => FinancialTotals.SignedExpense(x.Kind, x.Amount));
-            invoice.PaidAmount = group.Where(x => x.Kind == TransactionKind.InvoicePayment).Sum(x => x.Amount);
-            invoice.Status = ResolveStatus(invoice, today);
+            invoice.DeclaredTotal = source?.DocumentType == FinancialDocumentType.CreditCardInvoice && source.ClosingBalance is decimal declared
+                ? Math.Abs(declared)
+                : source?.ClosingBalance;
+            invoice.SourceDocumentId = source?.Id;
             invoice.UpdatedAt = DateTimeOffset.UtcNow;
             keep.Add(invoice.Id);
         }
@@ -221,6 +274,79 @@ public sealed class InvoiceService
         foreach (var leftover in existing.Where(x => !keep.Contains(x.Id)))
         {
             _db.CreditCardInvoices.Remove(leftover);
+        }
+
+        foreach (var invoice in existing.Concat(_db.CreditCardInvoices.Local).Where(x => keep.Contains(x.Id)).DistinctBy(x => x.Id))
+        {
+            invoice.PaidAmount = 0;
+            invoice.Status = ResolveStatus(invoice, today);
+        }
+    }
+
+    private async Task AllocatePaymentsAsync(CancellationToken cancellationToken)
+    {
+        var invoices = await _db.CreditCardInvoices.ToListAsync(cancellationToken);
+        var payments = await _db.Transactions
+            .Where(x => !x.IsReversed && x.Kind == TransactionKind.InvoicePayment)
+            .ToListAsync(cancellationToken);
+        var documents = await _db.ImportedDocuments.ToDictionaryAsync(x => x.Id, cancellationToken);
+        var reconciliations = await _db.TransactionReconciliations
+            .Where(x => x.Status == ReconciliationStatus.Confirmed && x.Kind == ReconciliationKind.InvoicePayment)
+            .ToListAsync(cancellationToken);
+
+        foreach (var payment in payments)
+        {
+            payment.SettledInvoiceId = null;
+        }
+
+        var resolvedCards = payments.ToDictionary(x => x.Id, x => x.CreditCardId);
+        foreach (var payment in payments.Where(x => x.CreditCardId is null))
+        {
+            var pair = reconciliations.FirstOrDefault(x => x.LeftTransactionId == payment.Id || x.RightTransactionId == payment.Id);
+            if (pair is null)
+            {
+                continue;
+            }
+
+            var otherId = pair.LeftTransactionId == payment.Id ? pair.RightTransactionId : pair.LeftTransactionId;
+            var other = payments.FirstOrDefault(x => x.Id == otherId);
+            resolvedCards[payment.Id] = other?.CreditCardId;
+        }
+
+        var cardCredits = payments.Where(x => x.CreditCardId is not null).ToList();
+        var bankOnly = payments
+            .Where(x => x.AccountId is not null && x.CreditCardId is null)
+            .Where(payment => !reconciliations.Any(link =>
+                (link.LeftTransactionId == payment.Id && cardCredits.Any(card => card.Id == link.RightTransactionId))
+                || (link.RightTransactionId == payment.Id && cardCredits.Any(card => card.Id == link.LeftTransactionId))))
+            .ToList();
+
+        var candidates = cardCredits.Concat(bankOnly).Select(payment =>
+        {
+            documents.TryGetValue(payment.ImportedDocumentId ?? Guid.Empty, out var document);
+            return new InvoicePaymentCandidate(
+                payment.Id,
+                resolvedCards[payment.Id],
+                payment.Amount,
+                payment.TransactionDate,
+                document?.DocumentType == FinancialDocumentType.CreditCardInvoice ? payment.CompetenceMonth : null,
+                document?.DocumentType == FinancialDocumentType.CreditCardInvoice);
+        }).ToList();
+
+        foreach (var allocation in InvoicePaymentAllocator.Allocate(
+            invoices.Select(x => new InvoiceObligation(x.Id, x.CreditCardId, x.CompetenceMonth, x.TotalAmount, 0, x.DueDate)).ToList(),
+            candidates))
+        {
+            var payment = payments.First(x => x.Id == allocation.TransactionId);
+            payment.SettledInvoiceId = allocation.InvoiceId;
+        }
+
+        var today = BrazilToday();
+        foreach (var invoice in invoices)
+        {
+            invoice.PaidAmount = payments.Where(x => x.SettledInvoiceId == invoice.Id).Sum(x => x.Amount);
+            invoice.Status = ResolveStatus(invoice, today);
+            invoice.UpdatedAt = DateTimeOffset.UtcNow;
         }
     }
 
@@ -230,82 +356,131 @@ public sealed class InvoiceService
         CancellationToken cancellationToken)
     {
         var existingPlans = await _db.InstallmentPlans.Include(x => x.Installments).ToListAsync(cancellationToken);
-        foreach (var plan in existingPlans)
-        {
-            _db.Installments.RemoveRange(plan.Installments);
-            _db.InstallmentPlans.Remove(plan);
-        }
-
-        var posted = transactions
+        var drafts = InstallmentPlanGrouper.Group(transactions
             .Where(x => x.CreditCardId is not null && x.InstallmentNumber is not null && x.InstallmentTotal is >= 2)
-            .GroupBy(x => new
-            {
-                CardId = x.CreditCardId!.Value,
-                Stem = InstallmentParser.Stem(x.OriginalDescription),
-                Total = x.InstallmentTotal!.Value,
-                Amount = x.Amount
-            });
+            .Select(x => new InstallmentCandidate(
+                x.Id,
+                x.CreditCardId!.Value,
+                InstallmentParser.Stem(x.OriginalDescription),
+                x.InstallmentNumber!.Value,
+                x.InstallmentTotal!.Value,
+                x.Amount,
+                x.TransactionDate,
+                x.CompetenceMonth,
+                x.ExternalId,
+                x.ImportedDocumentId))
+            .ToList());
 
-        foreach (var group in posted)
+        var keep = new HashSet<Guid>();
+        foreach (var draft in drafts)
         {
-            var first = group.OrderBy(x => x.InstallmentNumber).First();
-            var card = cards.First(x => x.Id == group.Key.CardId);
-            var plan = new InstallmentPlan
-            {
-                Id = Guid.NewGuid(),
-                WorkspaceId = card.WorkspaceId,
-                CreditCardId = card.Id,
-                Description = first.OriginalDescription,
-                NormalizedDescription = group.Key.Stem,
-                TotalInstallments = group.Key.Total,
-                InstallmentAmount = group.Key.Amount,
-                PurchaseDate = first.TransactionDate,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            };
-            _db.InstallmentPlans.Add(plan);
+            var postedIds = draft.Posted.Select(x => x.TransactionId).ToHashSet();
+            var plan = existingPlans.FirstOrDefault(existing =>
+                existing.CreditCardId == draft.CreditCardId
+                && existing.Installments.Any(item => item.PostedTransactionId is Guid posted && postedIds.Contains(posted)));
+            plan ??= existingPlans.FirstOrDefault(existing =>
+                existing.CreditCardId == draft.CreditCardId
+                && existing.NormalizedDescription == draft.Stem
+                && existing.TotalInstallments == draft.Total
+                && existing.PurchaseDate == draft.PurchaseDate
+                && !keep.Contains(existing.Id));
 
-            var postedByNumber = group
-                .GroupBy(x => x.InstallmentNumber!.Value)
-                .ToDictionary(x => x.Key, x => x.OrderBy(item => item.TransactionDate).First());
+            var card = cards.First(x => x.Id == draft.CreditCardId);
+            if (plan is null)
+            {
+                plan = new InstallmentPlan
+                {
+                    Id = Guid.NewGuid(),
+                    WorkspaceId = card.WorkspaceId,
+                    CreditCardId = card.Id,
+                    CreatedAt = DateTimeOffset.UtcNow
+                };
+                _db.InstallmentPlans.Add(plan);
+            }
+
+            var firstPosted = draft.Posted.OrderBy(x => x.Number).ThenBy(x => x.Date).First();
+            var purchase = draft.Posted.FirstOrDefault(x => x.Number == 1);
+            plan.NormalizedDescription = draft.Stem;
+            plan.TotalInstallments = draft.Total;
+            plan.InstallmentAmount = draft.TypicalAmount;
+            plan.PurchaseDate = purchase?.Date ?? draft.PurchaseDate;
+            plan.FirstCompetenceMonth = InvoiceCompetence.AddMonths(firstPosted.CompetenceMonth, 1 - firstPosted.Number);
+            plan.NeedsReview = draft.NeedsReview;
+            plan.UpdatedAt = DateTimeOffset.UtcNow;
+            keep.Add(plan.Id);
+
+            var original = transactions.First(x => x.Id == firstPosted.TransactionId);
+            plan.Description = original.OriginalDescription;
+
+            var existingInstallments = plan.Installments.ToList();
+            var postedByNumber = draft.Posted
+                .GroupBy(x => x.Number)
+                .ToDictionary(x => x.Key, x => x.OrderBy(item => item.Date).First());
             var lastPosted = postedByNumber.Keys.Max();
             var lastCompetence = postedByNumber[lastPosted].CompetenceMonth;
 
-            for (var number = 1; number <= group.Key.Total; number++)
+            for (var number = 1; number <= draft.Total; number++)
             {
+                var installment = existingInstallments.FirstOrDefault(x => x.Number == number);
                 if (postedByNumber.TryGetValue(number, out var postedTransaction))
                 {
-                    _db.Installments.Add(new Installment
+                    if (installment is null)
                     {
-                        Id = Guid.NewGuid(),
-                        WorkspaceId = card.WorkspaceId,
-                        InstallmentPlanId = plan.Id,
-                        Number = number,
-                        CompetenceMonth = postedTransaction.CompetenceMonth,
-                        Amount = postedTransaction.Amount,
-                        Status = InstallmentStatus.Posted,
-                        PostedTransactionId = postedTransaction.Id
-                    });
+                        installment = new Installment
+                        {
+                            Id = Guid.NewGuid(),
+                            WorkspaceId = card.WorkspaceId,
+                            InstallmentPlanId = plan.Id,
+                            Number = number
+                        };
+                        _db.Installments.Add(installment);
+                    }
+
+                    installment.CompetenceMonth = postedTransaction.CompetenceMonth;
+                    installment.Amount = postedTransaction.Amount;
+                    installment.Status = InstallmentStatus.Posted;
+                    installment.PostedTransactionId = postedTransaction.TransactionId;
                     continue;
                 }
 
                 if (number < lastPosted)
                 {
+                    if (installment is not null)
+                    {
+                        _db.Installments.Remove(installment);
+                    }
+
                     continue;
                 }
 
-                var offset = number - lastPosted;
-                _db.Installments.Add(new Installment
+                if (installment is null)
                 {
-                    Id = Guid.NewGuid(),
-                    WorkspaceId = card.WorkspaceId,
-                    InstallmentPlanId = plan.Id,
-                    Number = number,
-                    CompetenceMonth = InvoiceCompetence.AddMonths(lastCompetence, offset),
-                    Amount = group.Key.Amount,
-                    Status = InstallmentStatus.Projected
-                });
+                    installment = new Installment
+                    {
+                        Id = Guid.NewGuid(),
+                        WorkspaceId = card.WorkspaceId,
+                        InstallmentPlanId = plan.Id,
+                        Number = number
+                    };
+                    _db.Installments.Add(installment);
+                }
+
+                installment.CompetenceMonth = InvoiceCompetence.AddMonths(lastCompetence, number - lastPosted);
+                installment.Amount = draft.TypicalAmount;
+                installment.Status = InstallmentStatus.Projected;
+                installment.PostedTransactionId = null;
             }
+
+            foreach (var leftover in existingInstallments.Where(x => x.Number > draft.Total))
+            {
+                _db.Installments.Remove(leftover);
+            }
+        }
+
+        foreach (var leftover in existingPlans.Where(x => !keep.Contains(x.Id)))
+        {
+            _db.Installments.RemoveRange(leftover.Installments);
+            _db.InstallmentPlans.Remove(leftover);
         }
     }
 
@@ -319,14 +494,6 @@ public sealed class InvoiceService
         {
             record.CompetenceMonth = ResolveCompetence(date, card, document).ToString();
         }
-    }
-
-    private static void ApplyCardRules(Transaction transaction, CreditCard card, ImportedDocument? document)
-    {
-        ApplyInstallment(transaction.OriginalDescription, transaction.InstallmentNumber, transaction.InstallmentTotal, out var number, out var total);
-        transaction.InstallmentNumber = number;
-        transaction.InstallmentTotal = total;
-        transaction.CompetenceMonth = ResolveCompetence(transaction.TransactionDate, card, document).ToString();
     }
 
     private static void ApplyInstallment(
@@ -374,6 +541,16 @@ public sealed class InvoiceService
             return InvoiceStatus.Paid;
         }
 
+        if (invoice.DueDate is DateOnly due && today > due && invoice.PaidAmount < invoice.TotalAmount)
+        {
+            return InvoiceStatus.Overdue;
+        }
+
+        if (invoice.PaidAmount > 0)
+        {
+            return InvoiceStatus.PartiallyPaid;
+        }
+
         if (invoice.ClosingDate is DateOnly closing && today > closing)
         {
             return InvoiceStatus.Closed;
@@ -383,7 +560,32 @@ public sealed class InvoiceService
     }
 
     private static CreditCardInvoiceSummaryDto ToSummary(CreditCardInvoice invoice, DateOnly today) =>
-        new(invoice.Id, invoice.CreditCardId, invoice.CompetenceMonth, invoice.ClosingDate, invoice.DueDate, invoice.TotalAmount, invoice.PaidAmount, ResolveStatus(invoice, today));
+        new(
+            invoice.Id,
+            invoice.CreditCardId,
+            invoice.CompetenceMonth,
+            invoice.ClosingDate,
+            invoice.DueDate,
+            invoice.TotalAmount,
+            invoice.PaidAmount,
+            ResolveStatus(invoice, today),
+            invoice.DeclaredTotal,
+            Math.Max(0, invoice.TotalAmount - invoice.PaidAmount));
+
+    private static DateOnly BrazilToday()
+    {
+        TimeZoneInfo zone;
+        try
+        {
+            zone = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            zone = TimeZoneInfo.FindSystemTimeZoneById("E. South America Standard Time");
+        }
+
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+    }
 
     private void EnsureWorkspace()
     {

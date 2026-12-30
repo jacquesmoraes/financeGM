@@ -48,4 +48,68 @@ public sealed class CardInvoiceTests
         Assert.Equal("2026-12", InvoiceCompetence.ForInvoice(new DateOnly(2026, 12, 10), null, null).ToString());
         Assert.Equal("2026-12", InvoiceCompetence.ForInvoice(new DateOnly(2027, 1, 5), 24, 5).ToString());
     }
+
+    [Fact]
+    public void Independent_installment_purchases_are_not_merged_by_amount()
+    {
+        var cardId = Guid.NewGuid();
+        var plans = InstallmentPlanGrouper.Group(
+        [
+            Candidate(cardId, 1, new DateOnly(2026, 1, 5), "2026-01"),
+            Candidate(cardId, 1, new DateOnly(2026, 1, 8), "2026-01")
+        ]);
+
+        Assert.Equal(2, plans.Count);
+        Assert.All(plans, plan => Assert.Single(plan.Posted));
+    }
+
+    [Fact]
+    public void Sequential_installments_of_the_same_purchase_share_a_plan()
+    {
+        var cardId = Guid.NewGuid();
+        var plans = InstallmentPlanGrouper.Group(
+        [
+            Candidate(cardId, 1, new DateOnly(2026, 1, 5), "2026-01"),
+            Candidate(cardId, 2, new DateOnly(2026, 2, 5), "2026-02")
+        ]);
+
+        var plan = Assert.Single(plans);
+        Assert.Equal(2, plan.Posted.Count);
+        Assert.False(plan.NeedsReview);
+        Assert.False(plan.NeedsReview);
+    }
+
+    [Fact]
+    public void Invoice_document_payment_prefers_previous_unpaid_invoice()
+    {
+        var cardId = Guid.NewGuid();
+        var november = new InvoiceObligation(Guid.NewGuid(), cardId, "2026-11", 100m, 0, new DateOnly(2026, 11, 17));
+        var december = new InvoiceObligation(Guid.NewGuid(), cardId, "2026-12", 40m, 0, new DateOnly(2026, 12, 17));
+        var paymentId = Guid.NewGuid();
+
+        var allocation = Assert.Single(InvoicePaymentAllocator.Allocate(
+            [november, december],
+            [new InvoicePaymentCandidate(paymentId, cardId, 100m, new DateOnly(2026, 12, 10), "2026-12", true)]));
+
+        Assert.Equal(november.InvoiceId, allocation.InvoiceId);
+        Assert.False(allocation.Ambiguous);
+    }
+
+    [Fact]
+    public void Ambiguous_payment_stays_unallocated()
+    {
+        var cardId = Guid.NewGuid();
+        var november = new InvoiceObligation(Guid.NewGuid(), cardId, "2026-11", 80m, 0, new DateOnly(2026, 11, 17));
+        var december = new InvoiceObligation(Guid.NewGuid(), cardId, "2026-12", 80m, 0, new DateOnly(2026, 12, 17));
+
+        var allocation = Assert.Single(InvoicePaymentAllocator.Allocate(
+            [november, december],
+            [new InvoicePaymentCandidate(Guid.NewGuid(), cardId, 50m, new DateOnly(2026, 12, 1), null, false)]));
+
+        Assert.Null(allocation.InvoiceId);
+        Assert.True(allocation.Ambiguous);
+    }
+
+    private static InstallmentCandidate Candidate(Guid cardId, int number, DateOnly date, string competence)
+        => new(Guid.NewGuid(), cardId, "LOJA ABC", number, 3, 30m, date, competence, null, null);
 }

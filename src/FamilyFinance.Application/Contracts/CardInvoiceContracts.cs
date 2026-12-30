@@ -14,7 +14,13 @@ public sealed record CreditCardInvoiceDto(
     InvoiceStatus Status,
     IReadOnlyList<TransactionDto> Purchases,
     IReadOnlyList<TransactionDto> Refunds,
-    IReadOnlyList<TransactionDto> Payments);
+    IReadOnlyList<TransactionDto> Payments,
+    decimal? DeclaredTotal,
+    decimal CalculatedTotal,
+    decimal OpenAmount,
+    decimal? PreviousBalance,
+    Guid? SourceDocumentId,
+    IReadOnlyList<TransactionDto> UnallocatedPayments);
 
 public sealed record CreditCardInvoiceSummaryDto(
     Guid Id,
@@ -24,7 +30,9 @@ public sealed record CreditCardInvoiceSummaryDto(
     DateOnly? DueDate,
     decimal TotalAmount,
     decimal PaidAmount,
-    InvoiceStatus Status);
+    InvoiceStatus Status,
+    decimal? DeclaredTotal,
+    decimal OpenAmount);
 
 public sealed record InstallmentProjectionDto(
     Guid PlanId,
@@ -35,7 +43,8 @@ public sealed record InstallmentProjectionDto(
     int TotalInstallments,
     string CompetenceMonth,
     decimal Amount,
-    InstallmentStatus Status);
+    InstallmentStatus Status,
+    bool NeedsReview);
 
 public sealed record CardOverviewDto(
     CreditCardDto Card,
@@ -43,4 +52,10 @@ public sealed record CardOverviewDto(
     IReadOnlyList<CreditCardInvoiceSummaryDto> PreviousInvoices,
     IReadOnlyList<InstallmentProjectionDto> FutureInstallments,
     decimal FutureCommitment,
-    decimal? AvailableLimit);
+    decimal? AvailableLimit,
+    bool CurrentInvoiceMissing,
+    bool AvailableLimitIsEstimate,
+    decimal? ContractedLimit,
+    decimal? DeclaredAvailableLimit,
+    decimal? EstimatedUsedLimit,
+    DateOnly ReferenceDate);

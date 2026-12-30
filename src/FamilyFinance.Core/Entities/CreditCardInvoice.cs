@@ -11,7 +11,10 @@ public class CreditCardInvoice
     public DateOnly? ClosingDate { get; set; }
     public DateOnly? DueDate { get; set; }
     public decimal TotalAmount { get; set; }
+    public decimal? DeclaredTotal { get; set; }
     public decimal PaidAmount { get; set; }
+    public decimal? PreviousBalance { get; set; }
+    public Guid? SourceDocumentId { get; set; }
     public InvoiceStatus Status { get; set; } = InvoiceStatus.Open;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
