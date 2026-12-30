@@ -70,7 +70,8 @@ public sealed class TransactionService
             item.CategorizationSource,
             item.CategoryConfidence,
             item.ImportedDocumentId,
-            item.ImportedDocumentId is Guid documentId && documents.TryGetValue(documentId, out var fileName) ? fileName : null)).ToList();
+            item.ImportedDocumentId is Guid documentId && documents.TryGetValue(documentId, out var fileName) ? fileName : null,
+            item.OriginalKind == default ? item.Kind : item.OriginalKind)).ToList();
     }
 
     public async Task<TransactionDto> AssignCategoryAsync(Guid id, AssignCategoryRequest request, CancellationToken cancellationToken)
@@ -82,15 +83,69 @@ public sealed class TransactionService
 
         var transaction = await _db.Transactions.FirstOrDefaultAsync(x => x.Id == id && !x.IsReversed, cancellationToken)
             ?? throw new NotFoundException("Lançamento não encontrado.");
-        if (!await _db.Categories.AnyAsync(x => x.Id == request.CategoryId, cancellationToken))
+        var category = await _db.Categories.FirstOrDefaultAsync(x => x.Id == request.CategoryId, cancellationToken)
+            ?? throw new NotFoundException("Categoria não encontrada.");
+        if (!category.IsActive)
         {
-            throw new NotFoundException("Categoria não encontrada.");
+            throw new ConflictException("Não é possível usar uma categoria inativa.");
+        }
+
+        var closed = await _db.MonthlyCloses.AnyAsync(
+            x => x.CompetenceMonth == transaction.CompetenceMonth && x.Status == MonthlyCloseStatus.Closed,
+            cancellationToken);
+        if (closed)
+        {
+            throw new ConflictException("Não é possível alterar um lançamento em mês fechado.");
         }
 
         await _categorization.AssignTransactionAsync(transaction, request.CategoryId, request.CreateRule, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await _categorization.ApplyToUncategorizedTransactionsAsync(cancellationToken);
         await _audit.WriteAsync("transaction.categorized", nameof(FamilyFinance.Core.Entities.Transaction), transaction.Id, cancellationToken);
+        return (await ListAsync(new TransactionFilter(null, null, null, null, null), cancellationToken))
+            .First(x => x.Id == id);
+    }
+
+    public async Task<TransactionDto> AssignKindAsync(Guid id, AssignKindRequest request, CancellationToken cancellationToken)
+    {
+        if (_currentUser.WorkspaceId is null)
+        {
+            throw new ForbiddenException("Workspace não selecionado.");
+        }
+
+        var transaction = await _db.Transactions.FirstOrDefaultAsync(x => x.Id == id && !x.IsReversed, cancellationToken)
+            ?? throw new NotFoundException("Lançamento não encontrado.");
+        var closed = await _db.MonthlyCloses.AnyAsync(
+            x => x.CompetenceMonth == transaction.CompetenceMonth && x.Status == MonthlyCloseStatus.Closed,
+            cancellationToken);
+        if (closed)
+        {
+            throw new ConflictException("Não é possível alterar a natureza de um lançamento em mês fechado.");
+        }
+
+        if (transaction.OriginalKind == default)
+        {
+            transaction.OriginalKind = transaction.Kind;
+        }
+
+        transaction.Kind = request.Kind;
+        transaction.ManualKind = true;
+        if (request.Kind == TransactionKind.Other)
+        {
+            transaction.ReviewStatus = ReviewStatus.Pending;
+        }
+        else if (transaction.CategoryId is not null || request.Kind is TransactionKind.Transfer or TransactionKind.InvoicePayment or TransactionKind.Investment)
+        {
+            transaction.ReviewStatus = ReviewStatus.Confirmed;
+        }
+        else
+        {
+            transaction.ReviewStatus = ReviewStatus.Pending;
+        }
+
+        transaction.UpdatedAt = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+        await _audit.WriteAsync("transaction.kind-assigned", nameof(FamilyFinance.Core.Entities.Transaction), transaction.Id, cancellationToken);
         return (await ListAsync(new TransactionFilter(null, null, null, null, null), cancellationToken))
             .First(x => x.Id == id);
     }

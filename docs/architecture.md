@@ -62,6 +62,8 @@ Consultas GET não alteram dados financeiros. Recategorização, faturas, parcel
 
 A importação valida destino por documento, preserva o mapeamento CSV e reavalia duplicidades na confirmação sob bloqueio transacional do workspace.
 
+Natureza, categoria e conciliação são decisões distintas. Pagamento de fatura e transferência interna não duplicam despesa. A descrição original do documento permanece depois da correção manual.
+
 ## Infraestrutura local
 
 Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.

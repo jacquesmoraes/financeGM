@@ -39,6 +39,7 @@ public sealed class MerchantConfiguration : IEntityTypeConfiguration<Merchant>
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Name).HasMaxLength(240).IsRequired();
         builder.Property(x => x.NormalizedName).HasMaxLength(240).IsRequired();
+        builder.Property(x => x.Origin).HasConversion<string>().HasMaxLength(16);
         builder.HasIndex(x => new { x.WorkspaceId, x.NormalizedName }).IsUnique();
         builder.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId);
     }
@@ -53,6 +54,9 @@ public sealed class TransactionReconciliationConfiguration : IEntityTypeConfigur
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.Confidence).HasPrecision(5, 4);
+        builder.Property(x => x.Amount).HasPrecision(18, 2);
+        builder.Property(x => x.LeftPreviousKind).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.RightPreviousKind).HasConversion<string>().HasMaxLength(32);
         builder.HasIndex(x => new { x.WorkspaceId, x.Status });
         builder.HasIndex(x => new { x.LeftTransactionId, x.RightTransactionId }).IsUnique();
     }

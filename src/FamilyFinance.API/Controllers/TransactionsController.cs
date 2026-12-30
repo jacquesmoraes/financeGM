@@ -60,4 +60,11 @@ public sealed class TransactionsController : ControllerBase
         AssignCategoryRequest request,
         CancellationToken cancellationToken)
         => Ok(await _transactions.AssignCategoryAsync(id, request, cancellationToken));
+
+    [HttpPost("{id:guid}/kind")]
+    public async Task<ActionResult<TransactionDto>> AssignKind(
+        Guid id,
+        AssignKindRequest request,
+        CancellationToken cancellationToken)
+        => Ok(await _transactions.AssignKindAsync(id, request, cancellationToken));
 }

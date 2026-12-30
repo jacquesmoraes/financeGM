@@ -1,5 +1,6 @@
 using FamilyFinance.Core.Enums;
 
+
 namespace FamilyFinance.Core.Entities;
 
 public class TransactionReconciliation
@@ -11,6 +12,9 @@ public class TransactionReconciliation
     public ReconciliationKind Kind { get; set; }
     public ReconciliationStatus Status { get; set; } = ReconciliationStatus.Suggested;
     public decimal Confidence { get; set; }
+    public decimal Amount { get; set; }
+    public TransactionKind? LeftPreviousKind { get; set; }
+    public TransactionKind? RightPreviousKind { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }

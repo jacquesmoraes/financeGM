@@ -30,5 +30,13 @@ public enum ReconciliationStatus
 {
     Suggested = 1,
     Confirmed = 2,
-    Rejected = 3
+    Rejected = 3,
+    Undone = 4,
+    Invalidated = 5
+}
+
+public enum MerchantOrigin
+{
+    Manual = 1,
+    Rule = 2
 }

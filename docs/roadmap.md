@@ -55,7 +55,9 @@ Etapa 1 concluída: consultas GET deixam de gravar recategorização, faturas, p
 
 Etapa 2 concluída nesta passagem: cada documento do lote tem destino e mapeamento próprios; linhas não interpretadas aparecem na prévia; a data da fatura Amex não cai no dia corrente; totais declarados ficam separados dos conferidos; duplicidades são reavaliadas na confirmação com proteção transacional.
 
-As etapas seguintes permanecem: inteligência financeira, cartões e parcelamentos, dashboard, fechamento mensal e validação geral.
+Etapa 3 concluída nesta passagem: natureza financeira separada da categoria e do sinal; PIX genérico permanece pendente; pagamento de fatura e transferência interna não entram como nova despesa; conciliação pode ser desfeita, parcial, rejeitada ou invalidada na reversão; regras respeitam escopo, desativação e mês fechado.
+
+As etapas seguintes permanecem: cartões e parcelamentos, dashboard, fechamento mensal e validação geral.
 
 ## Fora desta etapa
 

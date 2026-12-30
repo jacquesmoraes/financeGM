@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Conciliação</h1>
-      <p class="muted">Pagamentos de fatura e transferências internas são sugeridos. Nada é confirmado automaticamente.</p>
+      <p class="muted">Pagamentos de fatura e transferências internas são sugeridos. Nada é confirmado automaticamente. Pares ambíguos ficam para revisão manual.</p>
     </div>
     <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="suggest()">Buscar sugestões</button>
   </header>
@@ -10,6 +10,39 @@
   @if (error()) {
     <p class="error">{{ error() }}</p>
   }
+
+  <article class="card">
+    <h2>Vínculo manual</h2>
+    <p class="muted">Use quando o valor for parcial ou houver mais de um candidato. Informe o valor conciliado se ele for menor que os lançamentos.</p>
+    <div class="filters">
+      <label>Saída
+        <select [ngModel]="leftId()" (ngModelChange)="leftId.set($event)">
+          <option value="">Selecione</option>
+          @for (item of transactions(); track item.id) {
+            <option [value]="item.id">{{ transactionLabel(item) }}</option>
+          }
+        </select>
+      </label>
+      <label>Entrada
+        <select [ngModel]="rightId()" (ngModelChange)="rightId.set($event)">
+          <option value="">Selecione</option>
+          @for (item of transactions(); track item.id) {
+            <option [value]="item.id">{{ transactionLabel(item) }}</option>
+          }
+        </select>
+      </label>
+      <label>Tipo
+        <select [ngModel]="manualKind()" (ngModelChange)="manualKind.set($event)">
+          <option value="InternalTransfer">Transferência interna</option>
+          <option value="InvoicePayment">Pagamento de fatura</option>
+        </select>
+      </label>
+      <label>Valor
+        <input type="number" min="0.01" step="0.01" [ngModel]="manualAmount()" (ngModelChange)="manualAmount.set($event)">
+      </label>
+      <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="linkManual()">Vincular</button>
+    </div>
+  </article>
 
   @if (items().length === 0) {
     <article class="card empty-state">
@@ -24,6 +57,7 @@
             <th>Tipo</th>
             <th>Saída</th>
             <th>Entrada</th>
+            <th>Valor conciliado</th>
             <th>Status</th>
             <th></th>
           </tr>
@@ -34,17 +68,23 @@
               <td>{{ kindLabel(item.kind) }}</td>
               <td>
                 {{ item.leftDate | date:'dd/MM/yyyy' }} · {{ item.leftDescription }}
+                <div class="muted">{{ sideLabel(item, 'left') }}</div>
                 <div class="muted">{{ item.leftAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</div>
               </td>
               <td>
                 {{ item.rightDate | date:'dd/MM/yyyy' }} · {{ item.rightDescription }}
+                <div class="muted">{{ sideLabel(item, 'right') }}</div>
                 <div class="muted">{{ item.rightAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</div>
               </td>
+              <td>{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
               <td><span class="pill">{{ statusLabel(item.status) }}</span></td>
               <td>
                 @if (item.status === 'Suggested') {
                   <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="confirm(item)">Confirmar</button>
                   <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="reject(item)">Rejeitar</button>
+                }
+                @if (item.status === 'Confirmed') {
+                  <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="undo(item)">Desfazer</button>
                 }
               </td>
             </tr>

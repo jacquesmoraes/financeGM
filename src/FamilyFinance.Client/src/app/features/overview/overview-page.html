@@ -82,6 +82,13 @@
         <a class="btn btn-primary" routerLink="/importacoes">Importar extrato</a>
       </article>
     } @else {
+      @if ((data.indicatorNotes ?? []).length > 0) {
+        <article class="card">
+          @for (note of data.indicatorNotes; track note) {
+            <p class="muted">{{ note }}</p>
+          }
+        </article>
+      }
       <div class="grid-3">
         <button class="card indicator" type="button" (click)="openMovements('Income')">
           <p class="muted">Receitas do período</p>

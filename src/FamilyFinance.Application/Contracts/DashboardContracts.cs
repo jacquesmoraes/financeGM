@@ -41,7 +41,8 @@ public sealed record DashboardDto(
     bool HasTransactions,
     PeriodComparisonDto Previous,
     IReadOnlyList<MonthlyPointDto> Monthly,
-    IReadOnlyList<CategorySliceDto> ExpensesByCategory);
+    IReadOnlyList<CategorySliceDto> ExpensesByCategory,
+    IReadOnlyList<string> IndicatorNotes);
 
 public sealed record ExpensesAnalysisDto(
     string CompetenceMonth,

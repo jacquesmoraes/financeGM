@@ -79,7 +79,8 @@ public sealed class DashboardService
                 ChangePercent(income, previousIncome),
                 ChangePercent(expenses, previousExpenses)),
             MonthlySeries(history, historyItems),
-            CategorySlices(currentItems, categories));
+            CategorySlices(currentItems, categories),
+            await IndicatorNotesAsync(accounts, cancellationToken));
     }
 
     public async Task<ExpensesAnalysisDto> GetExpensesAsync(string? competenceMonth, DashboardFilter filter, CancellationToken cancellationToken)
@@ -278,6 +279,24 @@ public sealed class DashboardService
         }
 
         return category.Name;
+    }
+
+    private async Task<IReadOnlyList<string>> IndicatorNotesAsync(
+        IReadOnlyList<FinancialAccount> accounts,
+        CancellationToken cancellationToken)
+    {
+        var notes = new List<string>();
+        if (accounts.Any(x => x.Kind == AccountKind.Investment && x.IsActive))
+        {
+            notes.Add("Aportes e resgates usam as movimentações importadas. Compra de ativo com saldo já na corretora e rentabilidade da posição ficam para a fase de investimentos.");
+        }
+
+        if (await _db.Transactions.AnyAsync(x => !x.IsReversed && (x.Kind == TransactionKind.Other || x.ReviewStatus == ReviewStatus.Pending), cancellationToken))
+        {
+            notes.Add("Há lançamentos com natureza ou categoria ainda pendente. Receitas, despesas e aportes podem estar incompletos até a revisão.");
+        }
+
+        return notes;
     }
 
     private static decimal? ChangePercent(decimal current, decimal previous)

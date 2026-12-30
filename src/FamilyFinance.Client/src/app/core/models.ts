@@ -90,7 +90,7 @@ export type BalanceValidationStatus = 'NotProvided' | 'DeclaredOnly' | 'Matched'
 export type RuleMatchType = 'Exact' | 'Contains' | 'StartsWith' | 'Regex';
 export type CategorizationSource = 'None' | 'UserRule' | 'Merchant' | 'ExactDescription' | 'Keyword' | 'FuzzyMerchant' | 'ExternalProvider' | 'Manual';
 export type ReconciliationKind = 'InvoicePayment' | 'InternalTransfer';
-export type ReconciliationStatus = 'Suggested' | 'Confirmed' | 'Rejected';
+export type ReconciliationStatus = 'Suggested' | 'Confirmed' | 'Rejected' | 'Undone' | 'Invalidated';
 export type InvoiceStatus = 'Open' | 'Closed' | 'Paid';
 export type InstallmentStatus = 'Projected' | 'Posted' | 'Cancelled';
 export type MonthlyCloseStatus = 'Open' | 'Closed';
@@ -130,6 +130,13 @@ export interface ReconciliationDto {
   rightDescription: string;
   rightDate: string;
   rightAmount: number;
+  amount: number;
+  leftAccountName: string | null;
+  leftCardName: string | null;
+  leftInstitutionName: string | null;
+  rightAccountName: string | null;
+  rightCardName: string | null;
+  rightInstitutionName: string | null;
 }
 
 export interface TransactionTraceDto {
@@ -264,6 +271,7 @@ export interface TransactionDto {
   categoryConfidence: number | null;
   importedDocumentId: string | null;
   originalFileName: string | null;
+  originalKind: TransactionKind;
 }
 
 export interface PeriodComparisonDto {
@@ -308,6 +316,7 @@ export interface DashboardDto {
   previous: PeriodComparisonDto;
   monthly: MonthlyPointDto[];
   expensesByCategory: CategorySliceDto[];
+  indicatorNotes: string[];
 }
 
 export interface ExpensesAnalysisDto {

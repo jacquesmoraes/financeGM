@@ -39,9 +39,11 @@ public sealed class CategorizationService
     public async Task ApplyToUncategorizedTransactionsAsync(CancellationToken cancellationToken)
     {
         var context = await LoadContextAsync(cancellationToken);
+        var closedMonths = await ClosedMonthsAsync(cancellationToken);
         var transactions = await _db.Transactions
             .Where(x => !x.IsReversed && x.CategoryId == null && x.CategorizationSource != CategorizationSource.Manual)
             .ToListAsync(cancellationToken);
+        transactions = transactions.Where(x => !closedMonths.Contains(x.CompetenceMonth)).ToList();
         var documents = await _db.ImportedDocuments
             .Where(x => transactions.Select(t => t.ImportedDocumentId).Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, cancellationToken);
@@ -53,17 +55,22 @@ public sealed class CategorizationService
                 transaction.OriginalDescription,
                 transaction.NormalizedDescription,
                 transaction.Kind,
-                document?.DocumentType ?? FinancialDocumentType.Unknown,
+                ResolveDocumentType(document?.DocumentType, transaction.AccountId, transaction.CreditCardId, context),
                 document?.InstitutionId,
                 transaction.AccountId,
                 transaction.CreditCardId,
                 context,
                 cancellationToken);
-            transaction.Kind = result.Kind;
+            if (!transaction.ManualKind)
+            {
+                transaction.Kind = result.Kind;
+            }
             transaction.CategoryId = result.CategoryId;
             transaction.CategoryConfidence = result.Confidence;
             transaction.CategorizationSource = result.Source;
-            transaction.ReviewStatus = result.NeedsReview ? ReviewStatus.Pending : ReviewStatus.Confirmed;
+            transaction.ReviewStatus = result.NeedsReview || transaction.Kind == TransactionKind.Other
+                ? ReviewStatus.Pending
+                : ReviewStatus.Confirmed;
             transaction.UpdatedAt = DateTimeOffset.UtcNow;
         }
 
@@ -91,31 +98,37 @@ public sealed class CategorizationService
         transaction.CategoryId = categoryId;
         transaction.CategoryConfidence = 1m;
         transaction.CategorizationSource = CategorizationSource.Manual;
-        transaction.ReviewStatus = ReviewStatus.Confirmed;
+        transaction.ReviewStatus = transaction.Kind == TransactionKind.Other ? ReviewStatus.Pending : ReviewStatus.Confirmed;
         transaction.UpdatedAt = DateTimeOffset.UtcNow;
 
         var normalized = InstallmentParser.Stem(transaction.NormalizedDescription);
-        var merchant = await _db.Merchants.FirstOrDefaultAsync(x => x.NormalizedName == normalized, cancellationToken);
-        if (merchant is null)
+        if (!FamilyFinance.Core.Import.FinancialNatureRules.IsGenericLearningText(normalized))
         {
-            _db.Merchants.Add(new Merchant
+            var merchant = await _db.Merchants.FirstOrDefaultAsync(x => x.NormalizedName == normalized, cancellationToken);
+            if (merchant is null)
             {
-                Id = Guid.NewGuid(),
-                WorkspaceId = transaction.WorkspaceId,
-                Name = transaction.OriginalDescription,
-                NormalizedName = normalized,
-                CategoryId = categoryId,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            });
-        }
-        else
-        {
-            merchant.CategoryId = categoryId;
-            merchant.UpdatedAt = DateTimeOffset.UtcNow;
+                _db.Merchants.Add(new Merchant
+                {
+                    Id = Guid.NewGuid(),
+                    WorkspaceId = transaction.WorkspaceId,
+                    Name = transaction.OriginalDescription,
+                    NormalizedName = normalized,
+                    CategoryId = categoryId,
+                    Origin = MerchantOrigin.Manual,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                });
+            }
+            else
+            {
+                merchant.CategoryId = categoryId;
+                merchant.Origin = MerchantOrigin.Manual;
+                merchant.SourceRuleId = null;
+                merchant.UpdatedAt = DateTimeOffset.UtcNow;
+            }
         }
 
-        if (createRule)
+        if (createRule && !FinancialNatureRules.IsGenericLearningText(normalized))
         {
             _db.CategorizationRules.Add(new CategorizationRule
             {
@@ -136,9 +149,11 @@ public sealed class CategorizationService
 
     public async Task ApplyRuleRetroactivelyAsync(CategorizationRule rule, CancellationToken cancellationToken)
     {
+        var closedMonths = await ClosedMonthsAsync(cancellationToken);
         var transactions = await _db.Transactions
             .Where(x => !x.IsReversed && x.CategorizationSource != CategorizationSource.Manual)
             .ToListAsync(cancellationToken);
+        transactions = transactions.Where(x => !closedMonths.Contains(x.CompetenceMonth)).ToList();
         var spec = ToSpec(rule);
         foreach (var transaction in transactions)
         {
@@ -162,8 +177,13 @@ public sealed class CategorizationService
             transaction.CategoryId = result.CategoryId;
             transaction.CategoryConfidence = result.Confidence;
             transaction.CategorizationSource = result.Source;
-            transaction.Kind = result.Kind;
-            transaction.ReviewStatus = result.NeedsReview ? ReviewStatus.Pending : ReviewStatus.Confirmed;
+            if (!transaction.ManualKind)
+            {
+                transaction.Kind = result.Kind;
+            }
+            transaction.ReviewStatus = result.NeedsReview || transaction.Kind == TransactionKind.Other
+                ? ReviewStatus.Pending
+                : ReviewStatus.Confirmed;
             transaction.UpdatedAt = DateTimeOffset.UtcNow;
         }
     }
@@ -178,7 +198,7 @@ public sealed class CategorizationService
             record.OriginalDescription,
             record.NormalizedDescription,
             record.Kind,
-            document.DocumentType,
+            ResolveDocumentType(document.DocumentType, record.AccountId ?? document.AccountId, record.CreditCardId ?? document.CreditCardId, context),
             document.InstitutionId,
             record.AccountId ?? document.AccountId,
             record.CreditCardId ?? document.CreditCardId,
@@ -215,17 +235,21 @@ public sealed class CategorizationService
 
     private async Task<CategorizationContext> LoadContextAsync(CancellationToken cancellationToken)
     {
-        var rules = await _db.CategorizationRules.Where(x => x.IsActive).ToListAsync(cancellationToken);
-        var merchants = await _db.Merchants.ToListAsync(cancellationToken);
+        var accountKinds = await _db.Accounts.ToDictionaryAsync(x => x.Id, x => x.Kind, cancellationToken);
+        var activeCategoryIds = await _db.Categories.Where(x => x.IsActive).Select(x => x.Id).ToListAsync(cancellationToken);
+        var rules = await _db.CategorizationRules.Where(x => x.IsActive && activeCategoryIds.Contains(x.CategoryId)).ToListAsync(cancellationToken);
+        var merchants = await _db.Merchants.Where(x => activeCategoryIds.Contains(x.CategoryId)).ToListAsync(cancellationToken);
         var learned = await _db.Transactions
-            .Where(x => !x.IsReversed && x.CategoryId != null && x.CategorizationSource == CategorizationSource.Manual)
+            .Where(x => !x.IsReversed && x.CategoryId != null && x.CategorizationSource == CategorizationSource.Manual && activeCategoryIds.Contains(x.CategoryId.Value))
             .Select(x => new LearnedDescriptionSpec(x.NormalizedDescription, x.CategoryId!.Value))
             .ToListAsync(cancellationToken);
+        learned = learned.Where(x => !FinancialNatureRules.IsGenericLearningText(InstallmentParser.Stem(x.NormalizedDescription))).ToList();
 
         return new CategorizationContext(
             rules.Select(ToSpec).ToList(),
-            merchants.Select(x => new MerchantSpec(x.Id, x.NormalizedName, x.CategoryId)).ToList(),
-            learned);
+            merchants.Select(x => new MerchantSpec(x.Id, x.NormalizedName, x.CategoryId, x.InstitutionId, x.AccountId, x.CreditCardId)).ToList(),
+            learned,
+            accountKinds);
     }
 
     private static CategorizationRuleSpec ToSpec(CategorizationRule rule)
@@ -241,8 +265,42 @@ public sealed class CategorizationService
             rule.CreditCardId,
             rule.KindOverride);
 
+    private async Task<HashSet<string>> ClosedMonthsAsync(CancellationToken cancellationToken)
+        => (await _db.MonthlyCloses
+            .Where(x => x.Status == MonthlyCloseStatus.Closed)
+            .Select(x => x.CompetenceMonth)
+            .ToListAsync(cancellationToken)).ToHashSet();
+
+    private static FinancialDocumentType ResolveDocumentType(
+        FinancialDocumentType? documentType,
+        Guid? accountId,
+        Guid? creditCardId,
+        CategorizationContext context)
+    {
+        if (documentType is FinancialDocumentType.BankStatement
+            or FinancialDocumentType.CreditCardInvoice
+            or FinancialDocumentType.InvestmentMovements
+            or FinancialDocumentType.InvestmentPosition)
+        {
+            return documentType.Value;
+        }
+
+        if (creditCardId is not null)
+        {
+            return FinancialDocumentType.CreditCardInvoice;
+        }
+
+        if (accountId is Guid id && context.AccountKinds.TryGetValue(id, out var kind) && kind == AccountKind.Investment)
+        {
+            return FinancialDocumentType.InvestmentMovements;
+        }
+
+        return accountId is not null ? FinancialDocumentType.BankStatement : documentType ?? FinancialDocumentType.Unknown;
+    }
+
     private sealed record CategorizationContext(
         IReadOnlyList<CategorizationRuleSpec> Rules,
         IReadOnlyList<MerchantSpec> Merchants,
-        IReadOnlyList<LearnedDescriptionSpec> Learned);
+        IReadOnlyList<LearnedDescriptionSpec> Learned,
+        IReadOnlyDictionary<Guid, AccountKind> AccountKinds);
 }

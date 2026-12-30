@@ -233,6 +233,10 @@ export class FinanceApiService {
     return this.http.post<TransactionDto>(`/api/transactions/${id}/category`, { categoryId, createRule });
   }
 
+  assignTransactionKind(id: string, kind: TransactionKind) {
+    return this.http.post<TransactionDto>(`/api/transactions/${id}/kind`, { kind });
+  }
+
   transactionTrace(id: string) {
     return this.http.get<TransactionTraceDto>(`/api/transactions/${id}/trace`);
   }
@@ -284,8 +288,12 @@ export class FinanceApiService {
     return this.http.post<ReconciliationDto>(`/api/reconciliations/${id}/reject`, {});
   }
 
-  linkReconciliation(leftTransactionId: string, rightTransactionId: string, kind: ReconciliationKind) {
-    return this.http.post('/api/reconciliations/manual', { leftTransactionId, rightTransactionId, kind });
+  undoReconciliation(id: string) {
+    return this.http.post<ReconciliationDto>(`/api/reconciliations/${id}/undo`, {});
+  }
+
+  linkReconciliation(leftTransactionId: string, rightTransactionId: string, kind: ReconciliationKind, amount?: number) {
+    return this.http.post('/api/reconciliations/manual', { leftTransactionId, rightTransactionId, kind, amount });
   }
 
   monthlyClose(competenceMonth: string) {

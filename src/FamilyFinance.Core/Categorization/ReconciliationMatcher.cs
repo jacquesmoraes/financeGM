@@ -1,4 +1,5 @@
 using FamilyFinance.Core.Enums;
+using FamilyFinance.Core.Import;
 
 namespace FamilyFinance.Core.Categorization;
 
@@ -9,13 +10,16 @@ public sealed record ReconciliationCandidate(
     DateOnly Date,
     decimal Amount,
     TransactionKind Kind,
-    CashDirection Direction);
+    CashDirection Direction,
+    string NormalizedDescription = "",
+    AccountKind? AccountKind = null);
 
 public sealed record ReconciliationSuggestion(
     Guid LeftTransactionId,
     Guid RightTransactionId,
     ReconciliationKind Kind,
-    decimal Confidence);
+    decimal Confidence,
+    decimal Amount);
 
 public static class ReconciliationMatcher
 {
@@ -26,21 +30,26 @@ public static class ReconciliationMatcher
 
         foreach (var payment in transactions.Where(x => x.Kind == TransactionKind.InvoicePayment && x.CreditCardId is not null))
         {
-            var match = transactions
+            var candidates = transactions
                 .Where(item => item.AccountId is not null
                     && item.Direction == CashDirection.Outflow
                     && item.Amount == payment.Amount
                     && Math.Abs(item.Date.DayNumber - payment.Date.DayNumber) <= 7
                     && !used.Contains(item.Id)
-                    && item.Id != payment.Id)
+                    && item.Id != payment.Id
+                    && (item.Kind == TransactionKind.InvoicePayment
+                        || item.Kind == TransactionKind.Other
+                        || FinancialNatureRules.LooksLikeInvoicePayment(item.NormalizedDescription)))
                 .OrderBy(item => Math.Abs(item.Date.DayNumber - payment.Date.DayNumber))
-                .FirstOrDefault();
-            if (match is null)
+                .ToList();
+
+            if (candidates.Count != 1)
             {
                 continue;
             }
 
-            suggestions.Add(new ReconciliationSuggestion(match.Id, payment.Id, ReconciliationKind.InvoicePayment, 0.86m));
+            var match = candidates[0];
+            suggestions.Add(new ReconciliationSuggestion(match.Id, payment.Id, ReconciliationKind.InvoicePayment, 0.86m, payment.Amount));
             used.Add(match.Id);
             used.Add(payment.Id);
         }
@@ -53,20 +62,27 @@ public static class ReconciliationMatcher
                 continue;
             }
 
-            var match = accountMoves
+            var matches = accountMoves
                 .Where(item => item.Direction == CashDirection.Inflow
                     && item.AccountId != outflow.AccountId
                     && item.Amount == outflow.Amount
                     && Math.Abs(item.Date.DayNumber - outflow.Date.DayNumber) <= 3
-                    && !used.Contains(item.Id))
+                    && !used.Contains(item.Id)
+                    && (FinancialNatureRules.LooksLikeInternalTransfer(outflow.NormalizedDescription)
+                        || FinancialNatureRules.LooksLikeInternalTransfer(item.NormalizedDescription)
+                        || outflow.AccountKind == AccountKind.Investment
+                        || item.AccountKind == AccountKind.Investment
+                        || outflow.Kind is TransactionKind.Transfer or TransactionKind.Other
+                        || item.Kind is TransactionKind.Transfer or TransactionKind.Other or TransactionKind.Investment))
                 .OrderBy(item => Math.Abs(item.Date.DayNumber - outflow.Date.DayNumber))
-                .FirstOrDefault();
-            if (match is null)
+                .ToList();
+            if (matches.Count != 1)
             {
                 continue;
             }
 
-            suggestions.Add(new ReconciliationSuggestion(outflow.Id, match.Id, ReconciliationKind.InternalTransfer, 0.82m));
+            var match = matches[0];
+            suggestions.Add(new ReconciliationSuggestion(outflow.Id, match.Id, ReconciliationKind.InternalTransfer, 0.82m, outflow.Amount));
             used.Add(outflow.Id);
             used.Add(match.Id);
         }

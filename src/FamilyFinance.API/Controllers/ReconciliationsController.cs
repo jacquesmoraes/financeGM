@@ -34,12 +34,16 @@ public sealed class ReconciliationsController : ControllerBase
     public async Task<ActionResult<ReconciliationDto>> Reject(Guid id, CancellationToken cancellationToken)
         => Ok(await _reconciliations.RejectAsync(id, cancellationToken));
 
+    [HttpPost("{id:guid}/undo")]
+    public async Task<ActionResult<ReconciliationDto>> Undo(Guid id, CancellationToken cancellationToken)
+        => Ok(await _reconciliations.UndoAsync(id, cancellationToken));
+
     [HttpPost("manual")]
     public async Task<IActionResult> Manual(ManualReconciliationRequest request, CancellationToken cancellationToken)
     {
-        await _reconciliations.LinkManualAsync(request.LeftTransactionId, request.RightTransactionId, request.Kind, cancellationToken);
+        await _reconciliations.LinkManualAsync(request.LeftTransactionId, request.RightTransactionId, request.Kind, request.Amount, cancellationToken);
         return NoContent();
     }
 }
 
-public sealed record ManualReconciliationRequest(Guid LeftTransactionId, Guid RightTransactionId, ReconciliationKind Kind);
+public sealed record ManualReconciliationRequest(Guid LeftTransactionId, Guid RightTransactionId, ReconciliationKind Kind, decimal? Amount = null);

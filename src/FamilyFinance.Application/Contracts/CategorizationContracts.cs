@@ -37,6 +37,8 @@ public sealed record UpsertCategorizationRuleRequest(
 
 public sealed record AssignCategoryRequest(Guid CategoryId, bool CreateRule = false);
 
+public sealed record AssignKindRequest(TransactionKind Kind);
+
 public sealed record ApplyRuleRequest(bool ApplyRetroactively);
 
 public sealed record ReconciliationDto(
@@ -51,7 +53,14 @@ public sealed record ReconciliationDto(
     Guid RightTransactionId,
     string RightDescription,
     DateOnly RightDate,
-    decimal RightAmount);
+    decimal RightAmount,
+    decimal Amount,
+    string? LeftAccountName,
+    string? LeftCardName,
+    string? LeftInstitutionName,
+    string? RightAccountName,
+    string? RightCardName,
+    string? RightInstitutionName);
 
 public sealed record TransactionTraceDto(
     Guid TransactionId,

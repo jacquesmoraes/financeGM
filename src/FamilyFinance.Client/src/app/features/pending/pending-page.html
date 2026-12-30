@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Pendências de revisão</h1>
-      <p class="muted">Lançamentos com baixa confiança ficam aqui até a categoria ser confirmada.</p>
+      <p class="muted">Corrija a natureza e a categoria. A descrição original do documento permanece visível.</p>
     </div>
   </header>
 
@@ -13,7 +13,7 @@
   @if (transactions().length === 0) {
     <article class="card empty-state">
       <h2>Nenhuma pendência</h2>
-      <p class="muted">Quando a categorização automática não tiver confiança suficiente, o lançamento aparece nesta lista.</p>
+      <p class="muted">Quando a natureza ou a categoria não puder ser confirmada, o lançamento aparece nesta lista.</p>
     </article>
   } @else {
     <article class="card table-wrap">
@@ -23,6 +23,7 @@
             <th>Data</th>
             <th>Descrição</th>
             <th>Valor</th>
+            <th>Natureza</th>
             <th>Categoria</th>
             <th>Regra</th>
             <th></th>
@@ -32,8 +33,18 @@
           @for (item of transactions(); track item.id) {
             <tr>
               <td>{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
-              <td>{{ item.originalDescription }}</td>
+              <td>
+                {{ item.originalDescription }}
+                <div class="muted">Documento: {{ kindLabel(item.originalKind) }}</div>
+              </td>
               <td>{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+              <td>
+                <select [ngModel]="kindOf(item)" (ngModelChange)="setKind(item.id, $event)">
+                  @for (kind of kinds; track kind.value) {
+                    <option [value]="kind.value">{{ kind.label }}</option>
+                  }
+                </select>
+              </td>
               <td>
                 <select [ngModel]="selected()[item.id] || item.categoryId || ''" (ngModelChange)="setCategory(item.id, $event)">
                   <option value="">Selecione</option>
@@ -49,6 +60,7 @@
                 </label>
               </td>
               <td>
+                <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="saveKind(item)">Salvar natureza</button>
                 <button class="btn btn-primary" type="button" [disabled]="saving()" (click)="confirm(item)">Confirmar</button>
               </td>
             </tr>

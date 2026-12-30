@@ -18,6 +18,8 @@ public class Transaction
     public decimal Amount { get; set; }
     public string Currency { get; set; } = "BRL";
     public TransactionKind Kind { get; set; }
+    public TransactionKind OriginalKind { get; set; }
+    public bool ManualKind { get; set; }
     public CashDirection Direction { get; set; }
     public int? InstallmentNumber { get; set; }
     public int? InstallmentTotal { get; set; }

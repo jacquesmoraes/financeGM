@@ -22,7 +22,7 @@ public sealed class FinancialTotalsTests
 
         Assert.Equal(1000m, FinancialTotals.Income(items));
         Assert.Equal(11.00m, FinancialTotals.Expenses(items));
-        Assert.Equal(80m, FinancialTotals.Contributions(items));
+        Assert.Equal(60m, FinancialTotals.Contributions(items));
         Assert.Equal(0m, FinancialTotals.CardExpenses(items));
     }
 

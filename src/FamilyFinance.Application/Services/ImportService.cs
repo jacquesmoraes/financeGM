@@ -351,6 +351,7 @@ public sealed class ImportService
                 Amount = record.Amount!.Value,
                 Currency = record.Currency,
                 Kind = record.Kind,
+                OriginalKind = record.OriginalKind == default ? record.Kind : record.OriginalKind,
                 Direction = record.Direction,
                 InstallmentNumber = record.InstallmentNumber,
                 InstallmentTotal = record.InstallmentTotal,
@@ -443,6 +444,7 @@ public sealed class ImportService
         batch.UpdatedAt = now;
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("import.reversed", nameof(ImportBatch), batch.Id, cancellationToken);
+        await _reconciliation.InvalidateForTransactionsAsync(transactions.Select(x => x.Id).ToList(), cancellationToken);
         await _invoices.RebuildAsync(cancellationToken);
         await _monthlyCloses.ReopenMonthsTouchedByBatchAsync(batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
@@ -666,6 +668,7 @@ public sealed class ImportService
             Amount = classified.AbsoluteAmount,
             Currency = parsed.Currency,
             Kind = kind,
+            OriginalKind = kind,
             Direction = classified.Direction,
             InstallmentNumber = parsed.InstallmentNumber,
             InstallmentTotal = parsed.InstallmentTotal,
@@ -900,6 +903,7 @@ public sealed class ImportService
             Kind = TransactionKind.Other,
             Direction = CashDirection.Outflow,
             Status = ImportRecordStatus.Invalid,
+            OriginalKind = TransactionKind.Other,
             IncludeOnConfirm = false,
             SourcePage = rejected.Page,
             Inconsistency = rejected.Page is int page

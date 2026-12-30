@@ -17,7 +17,13 @@ public sealed record CategorizationRuleSpec(
     Guid? CreditCardId,
     TransactionKind? KindOverride);
 
-public sealed record MerchantSpec(Guid Id, string NormalizedName, Guid CategoryId);
+public sealed record MerchantSpec(
+    Guid Id,
+    string NormalizedName,
+    Guid CategoryId,
+    Guid? InstitutionId = null,
+    Guid? AccountId = null,
+    Guid? CreditCardId = null);
 
 public sealed record LearnedDescriptionSpec(string NormalizedDescription, Guid CategoryId);
 
@@ -56,7 +62,7 @@ public static class CategorizationEngine
 
         foreach (var rule in rules.Where(x => x.IsActive).OrderByDescending(x => x.Priority).ThenBy(x => x.Pattern))
         {
-            if (!ScopeMatches(rule, input) || !Matches(rule, normalized))
+            if (!ScopeMatches(rule.InstitutionId, rule.AccountId, rule.CreditCardId, input) || !Matches(rule, normalized))
             {
                 continue;
             }
@@ -65,37 +71,49 @@ public static class CategorizationEngine
             return Result(rule.CategoryId, confidence, CategorizationSource.UserRule, rule.KindOverride ?? kind, rule.Id);
         }
 
-        var merchant = merchants.FirstOrDefault(item =>
+        if (!FinancialNatureRules.IsGenericLearningText(normalized))
         {
-            var merchantName = InstallmentParser.Stem(item.NormalizedName);
-            return !string.IsNullOrWhiteSpace(merchantName) && normalized.Contains(merchantName, StringComparison.Ordinal);
-        });
-        if (merchant is not null)
-        {
-            return Result(merchant.CategoryId, 0.92m, CategorizationSource.Merchant, kind, null);
-        }
-
-        var learnedHit = learned.FirstOrDefault(item => InstallmentParser.Stem(item.NormalizedDescription) == normalized);
-        if (learnedHit is not null)
-        {
-            return Result(learnedHit.CategoryId, 0.88m, CategorizationSource.ExactDescription, kind, null);
-        }
-
-        MerchantSpec? bestFuzzy = null;
-        var bestScore = 0m;
-        foreach (var item in merchants)
-        {
-            var score = FuzzyMatcher.Score(normalized, InstallmentParser.Stem(item.NormalizedName));
-            if (score > bestScore)
+            var merchant = merchants.FirstOrDefault(item =>
             {
-                bestScore = score;
-                bestFuzzy = item;
+                var merchantName = InstallmentParser.Stem(item.NormalizedName);
+                return !string.IsNullOrWhiteSpace(merchantName)
+                    && !FinancialNatureRules.IsGenericLearningText(merchantName)
+                    && ScopeMatches(item.InstitutionId, item.AccountId, item.CreditCardId, input)
+                    && normalized.Contains(merchantName, StringComparison.Ordinal);
+            });
+            if (merchant is not null)
+            {
+                return Result(merchant.CategoryId, 0.92m, CategorizationSource.Merchant, kind, null);
             }
-        }
 
-        if (bestFuzzy is not null && bestScore >= 0.86m)
-        {
-            return Result(bestFuzzy.CategoryId, Math.Round(bestScore, 2), CategorizationSource.FuzzyMerchant, kind, null);
+            var learnedHit = learned.FirstOrDefault(item => InstallmentParser.Stem(item.NormalizedDescription) == normalized);
+            if (learnedHit is not null)
+            {
+                return Result(learnedHit.CategoryId, 0.88m, CategorizationSource.ExactDescription, kind, null);
+            }
+
+            MerchantSpec? bestFuzzy = null;
+            var bestScore = 0m;
+            foreach (var item in merchants)
+            {
+                if (!ScopeMatches(item.InstitutionId, item.AccountId, item.CreditCardId, input)
+                    || FinancialNatureRules.IsGenericLearningText(InstallmentParser.Stem(item.NormalizedName)))
+                {
+                    continue;
+                }
+
+                var score = FuzzyMatcher.Score(normalized, InstallmentParser.Stem(item.NormalizedName));
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestFuzzy = item;
+                }
+            }
+
+            if (bestFuzzy is not null && bestScore >= 0.86m)
+            {
+                return Result(bestFuzzy.CategoryId, Math.Round(bestScore, 2), CategorizationSource.FuzzyMerchant, kind, null);
+            }
         }
 
         if (external?.CategoryId is Guid externalCategory && external.Confidence >= ReviewThreshold)
@@ -103,11 +121,28 @@ public static class CategorizationEngine
             return Result(externalCategory, external.Confidence, CategorizationSource.ExternalProvider, kind, null);
         }
 
-        return new CategorizationResult(null, 0m, CategorizationSource.None, kind, NeedsCategory(kind), null);
+        return new CategorizationResult(null, 0m, CategorizationSource.None, kind, NeedsUncategorizedReview(kind), null);
     }
 
     public static TransactionKind RefineKind(CategorizationInput input)
     {
+        var text = InstallmentParser.Stem(string.IsNullOrWhiteSpace(input.NormalizedDescription)
+            ? input.OriginalDescription
+            : input.NormalizedDescription);
+
+        if (FinancialNatureRules.LooksLikeRefund(text))
+        {
+            return TransactionKind.Refund;
+        }
+
+        if (input.DocumentType == FinancialDocumentType.CreditCardInvoice
+            && input.Kind == TransactionKind.InvoicePayment)
+        {
+            return FinancialNatureRules.LooksLikeInvoiceCreditPayment(text)
+                ? TransactionKind.InvoicePayment
+                : TransactionKind.Other;
+        }
+
         if (input.Kind is TransactionKind.InvoicePayment or TransactionKind.Transfer)
         {
             return input.Kind;
@@ -115,18 +150,27 @@ public static class CategorizationEngine
 
         if (input.DocumentType == FinancialDocumentType.InvestmentMovements)
         {
-            return TransactionKind.Investment;
+            return FinancialNatureRules.LooksLikeInvestmentYield(text)
+                ? TransactionKind.Income
+                : TransactionKind.Investment;
         }
 
-        var text = input.NormalizedDescription;
-        if (ContainsAny(text, "ESTORNO", "REEMBOLSO"))
-        {
-            return TransactionKind.Refund;
-        }
-
-        if (ContainsAny(text, "TARIFA", "ANUIDADE", "IOF", "JUROS"))
+        if (FinancialNatureRules.LooksLikeFee(text))
         {
             return TransactionKind.Fee;
+        }
+
+        if (input.DocumentType == FinancialDocumentType.BankStatement
+            && FinancialNatureRules.LooksLikeInvoicePayment(text))
+        {
+            return TransactionKind.InvoicePayment;
+        }
+
+        if (input.DocumentType == FinancialDocumentType.BankStatement
+            && FinancialNatureRules.LooksLikeInternalTransfer(text)
+            && input.Kind is TransactionKind.Expense or TransactionKind.Income)
+        {
+            return TransactionKind.Other;
         }
 
         return input.Kind;
@@ -138,24 +182,24 @@ public static class CategorizationEngine
         CategorizationSource source,
         TransactionKind kind,
         Guid? ruleId)
-        => new(categoryId, confidence, source, kind, confidence < ReviewThreshold, ruleId);
+        => new(categoryId, confidence, source, kind, kind == TransactionKind.Other || confidence < ReviewThreshold, ruleId);
 
-    private static bool NeedsCategory(TransactionKind kind)
+    private static bool NeedsUncategorizedReview(TransactionKind kind)
         => kind is TransactionKind.Expense or TransactionKind.Income or TransactionKind.Fee or TransactionKind.Refund or TransactionKind.Other;
 
-    private static bool ScopeMatches(CategorizationRuleSpec rule, CategorizationInput input)
+    private static bool ScopeMatches(Guid? institutionId, Guid? accountId, Guid? cardId, CategorizationInput input)
     {
-        if (rule.InstitutionId is Guid institutionId && input.InstitutionId != institutionId)
+        if (institutionId is Guid institution && input.InstitutionId != institution)
         {
             return false;
         }
 
-        if (rule.AccountId is Guid accountId && input.AccountId != accountId)
+        if (accountId is Guid account && input.AccountId != account)
         {
             return false;
         }
 
-        if (rule.CreditCardId is Guid cardId && input.CreditCardId != cardId)
+        if (cardId is Guid card && input.CreditCardId != card)
         {
             return false;
         }
@@ -192,7 +236,4 @@ public static class CategorizationEngine
             return false;
         }
     }
-
-    private static bool ContainsAny(string text, params string[] tokens)
-        => tokens.Any(token => text.Contains(token, StringComparison.Ordinal));
 }

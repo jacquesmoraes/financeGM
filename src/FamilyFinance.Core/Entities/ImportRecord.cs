@@ -18,6 +18,7 @@ public class ImportRecord
     public decimal? Amount { get; set; }
     public string Currency { get; set; } = "BRL";
     public TransactionKind Kind { get; set; } = TransactionKind.Other;
+    public TransactionKind OriginalKind { get; set; } = TransactionKind.Other;
     public CashDirection Direction { get; set; } = CashDirection.Outflow;
     public int? InstallmentNumber { get; set; }
     public int? InstallmentTotal { get; set; }

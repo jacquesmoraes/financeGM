@@ -84,5 +84,5 @@ Ainda ficam para fases seguintes:
 - Importação confirmada pode ser revertida com histórico de auditoria.
 - A reversão é lógica: o lançamento permanece no banco com `IsReversed`, fora dos totais e das listagens ativas.
 - Duplicidade por data, descrição e valor é só suspeita. Não existe restrição única nesses três campos.
-- No extrato, entrada vira receita e saída vira despesa. Na fatura, compra vira despesa e crédito vira pagamento de fatura. Categorias finas ficam para a Fase 3.
+- Natureza financeira, categoria e conciliação são campos distintos. O lançamento guarda a natureza original do documento. Crédito de fatura não é sempre pagamento. Transferência interna e pagamento de fatura conciliados não entram como nova receita ou despesa.
 - O documento importado preserva os saldos declarados e o resultado da conferência com os lançamentos extraídos.

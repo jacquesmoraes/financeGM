@@ -123,7 +123,8 @@ public sealed record TransactionDto(
     CategorizationSource CategorizationSource,
     decimal? CategoryConfidence,
     Guid? ImportedDocumentId,
-    string? OriginalFileName);
+    string? OriginalFileName,
+    TransactionKind OriginalKind);
 
 public sealed record TransactionFilter(
     DateOnly? From,

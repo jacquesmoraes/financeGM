@@ -48,7 +48,7 @@ A consulta da prévia apenas lê o lote. A categorização ocorre no envio, na e
 - Cada documento do lote tem destino, tipo, mapeamento CSV e pendências próprios. Envio com vários arquivos não reutiliza um único destino.
 - Instituição identificada no documento precisa coincidir com a instituição da conta ou do cartão, salvo confirmação explícita do usuário.
 - O mapeamento CSV escolhido pelo usuário é preservado e pode incluir coluna de saldo.
-- No extrato, entrada vira receita e saída vira despesa. Na fatura, compra vira despesa e crédito vira pagamento de fatura.
+- No extrato, o sinal sugere receita ou despesa, mas PIX, TED e transferência genérica ficam pendentes até revisão. Pagamento de fatura reconhecido no texto vira pagamento, não despesa nova. Na fatura, compra vira despesa; crédito pode ser pagamento, estorno ou outro ajuste.
 - Totais de receita e despesa consideram apenas lançamentos já classificados. Transferências, pagamentos de fatura e itens `Other` ficam separados.
 - Quando o OFX ou o CSV informa saldo inicial e saldo final, a prévia confere se o saldo inicial mais o movimento líquido fecha com o saldo final.
 - Divergência de saldo aparece na prévia e impede a confirmação. Sem os dois saldos, o valor declarado é só exibido.

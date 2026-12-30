@@ -2,6 +2,7 @@ using FamilyFinance.Application.Abstractions;
 using FamilyFinance.Application.Common;
 using FamilyFinance.Application.Contracts;
 using FamilyFinance.Core.Entities;
+using FamilyFinance.Core.Enums;
 using FamilyFinance.Core.Import;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -139,6 +140,7 @@ public sealed class CategoryService
         entity.CreditCardId = request.CreditCardId;
         entity.KindOverride = request.KindOverride;
         entity.UpdatedAt = DateTimeOffset.UtcNow;
+        await SyncRuleMerchantAsync(entity, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("categorization-rule.updated", nameof(CategorizationRule), entity.Id, cancellationToken);
         entity.Category = await _db.Categories.FirstAsync(x => x.Id == entity.CategoryId, cancellationToken);
@@ -150,6 +152,11 @@ public sealed class CategoryService
         EnsureWorkspace();
         var rule = await _db.CategorizationRules.FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new NotFoundException("Regra não encontrada.");
+        if (!rule.IsActive)
+        {
+            throw new ConflictException("Não é possível aplicar uma regra inativa.");
+        }
+
         await _categorization.ApplyRuleRetroactivelyAsync(rule, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("categorization-rule.applied", nameof(CategorizationRule), rule.Id, cancellationToken);
@@ -158,6 +165,11 @@ public sealed class CategoryService
     private async Task UpsertMerchantAsync(CategorizationRule rule, CancellationToken cancellationToken)
     {
         var normalized = DescriptionNormalizer.Normalize(rule.Pattern);
+        if (FamilyFinance.Core.Import.FinancialNatureRules.IsGenericLearningText(normalized) || !rule.IsActive)
+        {
+            return;
+        }
+
         var merchant = await _db.Merchants.FirstOrDefaultAsync(x => x.NormalizedName == normalized, cancellationToken);
         if (merchant is null)
         {
@@ -168,14 +180,80 @@ public sealed class CategoryService
                 Name = rule.Pattern,
                 NormalizedName = normalized,
                 CategoryId = rule.CategoryId,
+                Origin = MerchantOrigin.Rule,
+                SourceRuleId = rule.Id,
+                InstitutionId = rule.InstitutionId,
+                AccountId = rule.AccountId,
+                CreditCardId = rule.CreditCardId,
                 CreatedAt = DateTimeOffset.UtcNow,
                 UpdatedAt = DateTimeOffset.UtcNow
             });
             return;
         }
 
+        if (merchant.Origin == MerchantOrigin.Manual)
+        {
+            return;
+        }
+
         merchant.CategoryId = rule.CategoryId;
+        merchant.Origin = MerchantOrigin.Rule;
+        merchant.SourceRuleId = rule.Id;
+        merchant.InstitutionId = rule.InstitutionId;
+        merchant.AccountId = rule.AccountId;
+        merchant.CreditCardId = rule.CreditCardId;
         merchant.UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    private async Task SyncRuleMerchantAsync(CategorizationRule rule, CancellationToken cancellationToken)
+    {
+        var merchants = await _db.Merchants.Where(x => x.SourceRuleId == rule.Id && x.Origin == MerchantOrigin.Rule).ToListAsync(cancellationToken);
+        if (!rule.IsActive)
+        {
+            _db.Merchants.RemoveRange(merchants);
+            var normalized = DescriptionNormalizer.Normalize(rule.Pattern);
+            var leftover = await _db.Merchants.FirstOrDefaultAsync(x => x.NormalizedName == normalized, cancellationToken);
+            if (leftover is not null && merchants.Any(x => x.Id == leftover.Id))
+            {
+                leftover = null;
+            }
+
+            if (leftover is not null && leftover.Origin != MerchantOrigin.Manual)
+            {
+                _db.Merchants.Remove(leftover);
+            }
+            else if (leftover is not null)
+            {
+                var independentlyLearned = await _db.Transactions.AnyAsync(
+                    x => !x.IsReversed
+                        && x.CategorizationSource == CategorizationSource.Manual
+                        && x.NormalizedDescription == leftover.NormalizedName,
+                    cancellationToken);
+                if (!independentlyLearned)
+                {
+                    _db.Merchants.Remove(leftover);
+                }
+            }
+
+            return;
+        }
+
+        if (merchants.Count == 0)
+        {
+            await UpsertMerchantAsync(rule, cancellationToken);
+            return;
+        }
+
+        foreach (var merchant in merchants)
+        {
+            merchant.CategoryId = rule.CategoryId;
+            merchant.Name = rule.Pattern;
+            merchant.NormalizedName = DescriptionNormalizer.Normalize(rule.Pattern);
+            merchant.InstitutionId = rule.InstitutionId;
+            merchant.AccountId = rule.AccountId;
+            merchant.CreditCardId = rule.CreditCardId;
+            merchant.UpdatedAt = DateTimeOffset.UtcNow;
+        }
     }
 
     private async Task EnsureParentAsync(Guid? parentId, CancellationToken cancellationToken)
@@ -195,9 +273,11 @@ public sealed class CategoryService
 
     private async Task EnsureCategoryAsync(Guid categoryId, CancellationToken cancellationToken)
     {
-        if (!await _db.Categories.AnyAsync(x => x.Id == categoryId, cancellationToken))
+        var category = await _db.Categories.FirstOrDefaultAsync(x => x.Id == categoryId, cancellationToken)
+            ?? throw new NotFoundException("Categoria não encontrada.");
+        if (!category.IsActive)
         {
-            throw new NotFoundException("Categoria não encontrada.");
+            throw new ConflictException("Não é possível usar uma categoria inativa.");
         }
     }
 

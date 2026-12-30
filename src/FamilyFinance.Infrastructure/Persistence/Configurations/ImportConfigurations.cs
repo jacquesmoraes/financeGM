@@ -66,6 +66,7 @@ public sealed class ImportRecordConfiguration : IEntityTypeConfiguration<ImportR
         builder.Property(x => x.Amount).HasPrecision(18, 2);
         builder.Property(x => x.Currency).HasMaxLength(3).IsRequired();
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.OriginalKind).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.Direction).HasConversion<string>().HasMaxLength(16);
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.Inconsistency).HasMaxLength(400);
@@ -89,6 +90,8 @@ public sealed class TransactionConfiguration : IEntityTypeConfiguration<Transact
         builder.Property(x => x.Amount).HasPrecision(18, 2);
         builder.Property(x => x.Currency).HasMaxLength(3).IsRequired();
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.OriginalKind).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.ManualKind).HasDefaultValue(false);
         builder.Property(x => x.Direction).HasConversion<string>().HasMaxLength(16);
         builder.Property(x => x.ReviewStatus).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
