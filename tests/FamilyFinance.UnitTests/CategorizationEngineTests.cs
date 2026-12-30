@@ -1,5 +1,6 @@
 using FamilyFinance.Core.Categorization;
 using FamilyFinance.Core.Enums;
+using FamilyFinance.Core.Import;
 
 namespace FamilyFinance.UnitTests;
 
@@ -39,6 +40,17 @@ public sealed class CategorizationEngineTests
             []);
         Assert.Equal(TransactionKind.Investment, result.Kind);
         Assert.False(result.NeedsReview);
+    }
+
+    [Fact]
+    public void Same_description_on_different_dates_has_distinct_fingerprints()
+    {
+        var workspaceId = Guid.NewGuid();
+        var cardId = Guid.NewGuid();
+        var first = TransactionFingerprint.Create(workspaceId, null, cardId, new DateOnly(2026, 10, 29), 20m, "OPENAI CHATGPT", null);
+        var second = TransactionFingerprint.Create(workspaceId, null, cardId, new DateOnly(2026, 11, 19), 20m, "OPENAI CHATGPT", null);
+
+        Assert.NotEqual(first, second);
     }
 
     [Fact]

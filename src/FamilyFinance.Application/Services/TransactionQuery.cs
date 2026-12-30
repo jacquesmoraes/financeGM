@@ -17,12 +17,18 @@ internal static class TransactionQuery
 
         if (filter.From is DateOnly from)
         {
-            query = query.Where(x => x.TransactionDate >= from);
+            var fromMonth = from.ToString("yyyy-MM");
+            query = query.Where(x => x.CreditCardId != null
+                ? x.CompetenceMonth.CompareTo(fromMonth) >= 0
+                : x.TransactionDate >= from);
         }
 
         if (filter.To is DateOnly to)
         {
-            query = query.Where(x => x.TransactionDate <= to);
+            var toMonth = to.ToString("yyyy-MM");
+            query = query.Where(x => x.CreditCardId != null
+                ? x.CompetenceMonth.CompareTo(toMonth) <= 0
+                : x.TransactionDate <= to);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.CompetenceMonth))

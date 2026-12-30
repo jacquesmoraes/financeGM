@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using FamilyFinance.Core.Cards;
 using FamilyFinance.Core.Enums;
 using FamilyFinance.Core.Import;
 
@@ -49,9 +50,9 @@ public static class CategorizationEngine
         ExternalCategorizationSuggestion? external = null)
     {
         var kind = RefineKind(input);
-        var normalized = string.IsNullOrWhiteSpace(input.NormalizedDescription)
-            ? DescriptionNormalizer.Normalize(input.OriginalDescription)
-            : input.NormalizedDescription;
+        var normalized = InstallmentParser.Stem(string.IsNullOrWhiteSpace(input.NormalizedDescription)
+            ? input.OriginalDescription
+            : input.NormalizedDescription);
 
         foreach (var rule in rules.Where(x => x.IsActive).OrderByDescending(x => x.Priority).ThenBy(x => x.Pattern))
         {
@@ -65,13 +66,16 @@ public static class CategorizationEngine
         }
 
         var merchant = merchants.FirstOrDefault(item =>
-            !string.IsNullOrWhiteSpace(item.NormalizedName) && normalized.Contains(item.NormalizedName, StringComparison.Ordinal));
+        {
+            var merchantName = InstallmentParser.Stem(item.NormalizedName);
+            return !string.IsNullOrWhiteSpace(merchantName) && normalized.Contains(merchantName, StringComparison.Ordinal);
+        });
         if (merchant is not null)
         {
             return Result(merchant.CategoryId, 0.92m, CategorizationSource.Merchant, kind, null);
         }
 
-        var learnedHit = learned.FirstOrDefault(item => item.NormalizedDescription == normalized);
+        var learnedHit = learned.FirstOrDefault(item => InstallmentParser.Stem(item.NormalizedDescription) == normalized);
         if (learnedHit is not null)
         {
             return Result(learnedHit.CategoryId, 0.88m, CategorizationSource.ExactDescription, kind, null);
@@ -81,7 +85,7 @@ public static class CategorizationEngine
         var bestScore = 0m;
         foreach (var item in merchants)
         {
-            var score = FuzzyMatcher.Score(normalized, item.NormalizedName);
+            var score = FuzzyMatcher.Score(normalized, InstallmentParser.Stem(item.NormalizedName));
             if (score > bestScore)
             {
                 bestScore = score;
@@ -161,7 +165,7 @@ public static class CategorizationEngine
 
     private static bool Matches(CategorizationRuleSpec rule, string normalized)
     {
-        var pattern = DescriptionNormalizer.Normalize(rule.Pattern);
+        var pattern = InstallmentParser.Stem(rule.Pattern);
         if (string.IsNullOrWhiteSpace(pattern))
         {
             return false;

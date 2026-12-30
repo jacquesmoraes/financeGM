@@ -640,7 +640,9 @@ public sealed class ImportService
             && x.Amount == record.Amount
             && x.NormalizedDescription == record.NormalizedDescription
             && x.AccountId == record.AccountId
-            && x.CreditCardId == record.CreditCardId);
+            && x.CreditCardId == record.CreditCardId
+            && x.InstallmentNumber == record.InstallmentNumber
+            && x.InstallmentTotal == record.InstallmentTotal);
 
         if (!string.IsNullOrWhiteSpace(record.ExternalId))
         {

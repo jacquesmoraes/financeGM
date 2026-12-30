@@ -12,10 +12,12 @@ namespace FamilyFinance.API.Controllers;
 public sealed class TransactionsController : ControllerBase
 {
     private readonly TransactionService _transactions;
+    private readonly InvoiceService _invoices;
 
-    public TransactionsController(TransactionService transactions)
+    public TransactionsController(TransactionService transactions, InvoiceService invoices)
     {
         _transactions = transactions;
+        _invoices = invoices;
     }
 
     [HttpGet]
@@ -47,6 +49,7 @@ public sealed class TransactionsController : ControllerBase
             search,
             competenceMonth,
             cashFlow);
+        await _invoices.RebuildAsync(cancellationToken);
         return Ok(await _transactions.ListAsync(filter, cancellationToken));
     }
 

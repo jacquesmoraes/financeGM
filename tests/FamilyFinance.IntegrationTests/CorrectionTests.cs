@@ -135,6 +135,52 @@ public sealed class CorrectionTests : IClassFixture<ApiFactory>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Repeated_charges_on_different_dates_are_kept_when_one_is_categorized()
+    {
+        var client = await AuthenticatedClientAsync();
+        var account = await CreateAccountAsync(client);
+        var csv = """
+            data;descricao;valor
+            19/01/2026;ASSINATURA SERVICO;-20,00
+            29/01/2026;ASSINATURA SERVICO;-20,00
+            """;
+
+        var preview = await UploadCsvAsync(client, csv, account.Id);
+        Assert.Equal(2, preview.Summary.Found);
+        Assert.Equal(0, preview.Summary.Duplicates);
+        Assert.All(preview.Documents[0].Records, record =>
+        {
+            Assert.Equal(ImportRecordStatus.Ready, record.Status);
+            Assert.True(record.IncludeOnConfirm);
+        });
+
+        (await client.PostAsync($"/api/imports/{preview.Id}/confirm", null)).EnsureSuccessStatusCode();
+
+        var pending = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions?pendingOnly=true", JsonOptions);
+        Assert.Equal(2, pending!.Count);
+
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        var categoryId = categories!.First(x => x.ParentId is not null).Id;
+        var assigned = await client.PostAsJsonAsync(
+            $"/api/transactions/{pending[0].Id}/category",
+            new AssignCategoryRequest(categoryId, false),
+            JsonOptions);
+        assigned.EnsureSuccessStatusCode();
+
+        var remaining = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions?pendingOnly=true", JsonOptions);
+        var all = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        Assert.NotNull(remaining);
+        Assert.Empty(remaining);
+        Assert.Equal(2, all!.Count);
+        Assert.All(all, item =>
+        {
+            Assert.Equal(ReviewStatus.Confirmed, item.ReviewStatus);
+            Assert.Equal(categoryId, item.CategoryId);
+        });
+        Assert.Equal(2, all.Select(x => x.TransactionDate).Distinct().Count());
+    }
+
+    [Fact]
     public async Task Repeated_hash_is_blocked_until_preview_is_cancelled_or_reversed()
     {
         var client = await AuthenticatedClientAsync();

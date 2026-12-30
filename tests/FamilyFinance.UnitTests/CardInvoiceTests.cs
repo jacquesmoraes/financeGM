@@ -28,4 +28,24 @@ public sealed class CardInvoiceTests
 
         Assert.Null(InstallmentParser.Parse("PADARIA 15/01"));
     }
+
+    [Fact]
+    public void Installment_parser_reads_marker_in_the_middle_of_the_description()
+    {
+        var embedded = InstallmentParser.Parse("LOJA CENTRO 05/05 BAIRRO");
+        Assert.NotNull(embedded);
+        Assert.Equal(5, embedded!.Number);
+        Assert.Equal(5, embedded.Total);
+        Assert.Contains("BAIRRO", embedded.Stem, StringComparison.Ordinal);
+
+        Assert.Null(InstallmentParser.Parse("COMPRA 18/07/2026"));
+        Assert.Equal("LOJA CENTRO BAIRRO", InstallmentParser.Stem("LOJA CENTRO 04/05 BAIRRO"));
+    }
+
+    [Fact]
+    public void Invoice_reference_sets_competence_to_the_invoice_month()
+    {
+        Assert.Equal("2026-12", InvoiceCompetence.ForInvoice(new DateOnly(2026, 12, 10), null, null).ToString());
+        Assert.Equal("2026-12", InvoiceCompetence.ForInvoice(new DateOnly(2027, 1, 5), 24, 5).ToString());
+    }
 }

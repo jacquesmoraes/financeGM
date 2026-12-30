@@ -42,7 +42,7 @@ public sealed class InvoiceService
             : await _db.ImportRecords.Where(x => x.ImportedDocumentId == document.Id).ToListAsync(cancellationToken);
         foreach (var record in records)
         {
-            ApplyCardRules(record, card);
+            ApplyCardRules(record, card, document);
         }
     }
 
@@ -53,6 +53,14 @@ public sealed class InvoiceService
         var transactions = await _db.Transactions
             .Where(x => !x.IsReversed && x.CreditCardId != null)
             .ToListAsync(cancellationToken);
+        var documentIds = transactions
+            .Where(x => x.ImportedDocumentId.HasValue)
+            .Select(x => x.ImportedDocumentId!.Value)
+            .Distinct()
+            .ToList();
+        var documents = await _db.ImportedDocuments
+            .Where(x => documentIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
 
         foreach (var transaction in transactions)
         {
@@ -62,7 +70,8 @@ public sealed class InvoiceService
                 continue;
             }
 
-            ApplyCardRules(transaction, card);
+            documents.TryGetValue(transaction.ImportedDocumentId ?? Guid.Empty, out var document);
+            ApplyCardRules(transaction, card, document);
         }
 
         await RebuildInvoicesAsync(cards, transactions, cancellationToken);
@@ -301,36 +310,62 @@ public sealed class InvoiceService
         }
     }
 
-    private static void ApplyCardRules(ImportRecord record, CreditCard card)
+    private static void ApplyCardRules(ImportRecord record, CreditCard card, ImportedDocument document)
     {
+        ApplyInstallment(record.OriginalDescription, record.InstallmentNumber, record.InstallmentTotal, out var number, out var total);
+        record.InstallmentNumber = number;
+        record.InstallmentTotal = total;
+
         if (record.TransactionDate is DateOnly date)
         {
-            record.CompetenceMonth = InvoiceCompetence.ForPurchase(date, card.ClosingDay).ToString();
-        }
-
-        if (record.InstallmentNumber is null || record.InstallmentTotal is null)
-        {
-            var match = InstallmentParser.Parse(record.OriginalDescription);
-            if (match is not null)
-            {
-                record.InstallmentNumber = match.Number;
-                record.InstallmentTotal = match.Total;
-            }
+            record.CompetenceMonth = ResolveCompetence(date, card, document).ToString();
         }
     }
 
-    private static void ApplyCardRules(Transaction transaction, CreditCard card)
+    private static void ApplyCardRules(Transaction transaction, CreditCard card, ImportedDocument? document)
     {
-        transaction.CompetenceMonth = InvoiceCompetence.ForPurchase(transaction.TransactionDate, card.ClosingDay).ToString();
-        if (transaction.InstallmentNumber is null || transaction.InstallmentTotal is null)
+        ApplyInstallment(transaction.OriginalDescription, transaction.InstallmentNumber, transaction.InstallmentTotal, out var number, out var total);
+        transaction.InstallmentNumber = number;
+        transaction.InstallmentTotal = total;
+        transaction.CompetenceMonth = ResolveCompetence(transaction.TransactionDate, card, document).ToString();
+    }
+
+    private static void ApplyInstallment(
+        string description,
+        int? currentNumber,
+        int? currentTotal,
+        out int? number,
+        out int? total)
+    {
+        number = currentNumber;
+        total = currentTotal;
+        if (number is not null && total is not null)
         {
-            var match = InstallmentParser.Parse(transaction.OriginalDescription);
-            if (match is not null)
-            {
-                transaction.InstallmentNumber = match.Number;
-                transaction.InstallmentTotal = match.Total;
-            }
+            return;
         }
+
+        var match = InstallmentParser.Parse(description);
+        if (match is null)
+        {
+            return;
+        }
+
+        number = match.Number;
+        total = match.Total;
+    }
+
+    private static Core.ValueObjects.CompetenceMonth ResolveCompetence(
+        DateOnly purchaseDate,
+        CreditCard card,
+        ImportedDocument? document)
+    {
+        if (document?.DocumentType == FinancialDocumentType.CreditCardInvoice
+            && document.ClosingBalanceDate is DateOnly invoiceDate)
+        {
+            return InvoiceCompetence.ForInvoice(invoiceDate, card.ClosingDay, card.DueDay);
+        }
+
+        return InvoiceCompetence.ForPurchase(purchaseDate, card.ClosingDay);
     }
 
     private static InvoiceStatus ResolveStatus(CreditCardInvoice invoice, DateOnly today)

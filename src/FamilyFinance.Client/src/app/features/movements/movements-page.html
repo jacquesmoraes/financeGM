@@ -97,7 +97,12 @@
         <tbody>
           @for (item of transactions(); track item.id) {
             <tr>
-              <td>{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
+              <td>
+                {{ item.transactionDate | date:'dd/MM/yyyy' }}
+                @if (item.creditCardId) {
+                  <div class="muted">Fatura {{ item.competenceMonth }}</div>
+                }
+              </td>
               <td>
                 <button class="btn btn-ghost" type="button" (click)="showTrace(item)">{{ item.originalDescription }}</button>
               </td>

@@ -5,6 +5,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using FamilyFinance.Application.Contracts;
 using FamilyFinance.Core.Enums;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
 
 namespace FamilyFinance.IntegrationTests;
 
@@ -73,6 +77,65 @@ public sealed class CardInvoiceTests : IClassFixture<ApiFactory>, IAsyncLifetime
 
         var dashboard = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=1", JsonOptions);
         Assert.Equal(60.00m, dashboard!.FutureCommitment);
+    }
+
+    [Fact]
+    public async Task Invoice_installment_keeps_purchase_date_and_uses_invoice_competence()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var members = await client.GetFromJsonAsync<List<MemberDto>>("/api/members", JsonOptions);
+        var cardResponse = await client.PostAsJsonAsync("/api/credit-cards", new UpsertCreditCardRequest(
+            institutions!.First(x => x.Code == "BRADESCO").Id,
+            members![0].UserId,
+            "Cartao amex teste",
+            "1234",
+            1000m,
+            null,
+            null), JsonOptions);
+        cardResponse.EnsureSuccessStatusCode();
+        var card = await cardResponse.Content.ReadFromJsonAsync<CreditCardDto>(JsonOptions);
+
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        var page = builder.AddPage(PageSize.A4);
+        page.AddText("Banco Bradesco American Express", 12, new PdfPoint(40, 800), font);
+        page.AddText("Vencimento 10/12/2026", 12, new PdfPoint(40, 780), font);
+        page.AddText("Lancamentos", 12, new PdfPoint(40, 740), font);
+        page.AddText("Historico de Lancamentos", 12, new PdfPoint(40, 720), font);
+        page.AddText("18/07 LOJA CENTRO 05/05 BAIRRO 30,00", 12, new PdfPoint(40, 700), font);
+        page.AddText("19/11 ASSINATURA SERVICO 20,00", 12, new PdfPoint(40, 680), font);
+        page.AddText("Total da fatura em Real 50,00", 12, new PdfPoint(40, 640), font);
+
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(builder.Build());
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+        content.Add(file, "files", "fatura-amex.pdf");
+        content.Add(new StringContent(card!.Id.ToString()), "creditCardId");
+        content.Add(new StringContent(nameof(FinancialDocumentType.CreditCardInvoice)), "documentType");
+
+        var upload = await client.PostAsync("/api/imports", content);
+        upload.EnsureSuccessStatusCode();
+        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
+        var installment = Assert.Single(preview!.Documents[0].Records, x => x.OriginalDescription.Contains("05/05", StringComparison.Ordinal));
+        Assert.Equal(new DateOnly(2026, 7, 18), installment.TransactionDate);
+        Assert.Equal("2026-12", installment.CompetenceMonth);
+        Assert.Equal(ImportRecordStatus.Ready, installment.Status);
+
+        (await client.PostAsync($"/api/imports/{preview.Id}/confirm", null)).EnsureSuccessStatusCode();
+
+        var december = await client.GetFromJsonAsync<List<TransactionDto>>(
+            "/api/transactions?from=2026-12-01&to=2026-12-31",
+            JsonOptions);
+        var stored = Assert.Single(december!, x => x.OriginalDescription.Contains("05/05", StringComparison.Ordinal));
+        Assert.Equal(new DateOnly(2026, 7, 18), stored.TransactionDate);
+        Assert.Equal("2026-12", stored.CompetenceMonth);
+
+        var cards = await client.GetFromJsonAsync<List<CardOverviewDto>>("/api/cards", JsonOptions);
+        var overview = Assert.Single(cards!);
+        Assert.Empty(overview.FutureInstallments);
+        Assert.Contains(overview.PreviousInvoices.Concat(overview.CurrentInvoice is null ? [] : [overview.CurrentInvoice]),
+            invoice => invoice.CompetenceMonth == "2026-12");
     }
 
     private async Task<HttpClient> AuthenticatedClientAsync()

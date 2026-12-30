@@ -20,6 +20,17 @@ public static class InvoiceCompetence
         return new CompetenceMonth(next.Year, next.Month);
     }
 
+    public static CompetenceMonth ForInvoice(DateOnly invoiceReference, int? closingDay, int? dueDay)
+    {
+        if (closingDay is int close && dueDay is int due && due <= close)
+        {
+            var previous = new DateOnly(invoiceReference.Year, invoiceReference.Month, 1).AddMonths(-1);
+            return CompetenceMonth.From(previous);
+        }
+
+        return CompetenceMonth.From(invoiceReference);
+    }
+
     public static DateOnly? ClosingDate(string competenceMonth, int? closingDay)
     {
         if (closingDay is not int day || !TryParse(competenceMonth, out var year, out var month))

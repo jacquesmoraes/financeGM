@@ -21,9 +21,25 @@ public static partial class InstallmentParser
         }
 
         var trailing = TrailingPattern().Match(description);
-        return trailing.Success && TryMatch(trailing, description, out var trailingMatch)
-            ? trailingMatch
-            : null;
+        if (trailing.Success && TryMatch(trailing, description, out var trailingMatch))
+        {
+            return trailingMatch;
+        }
+
+        foreach (Match match in EmbeddedPattern().Matches(description))
+        {
+            if (IsCalendarDateFragment(description, match))
+            {
+                continue;
+            }
+
+            if (TryMatch(match, description, out var embeddedMatch))
+            {
+                return embeddedMatch;
+            }
+        }
+
+        return null;
     }
 
     public static string Stem(string description)
@@ -50,9 +66,18 @@ public static partial class InstallmentParser
         return true;
     }
 
+    private static bool IsCalendarDateFragment(string description, Match match)
+    {
+        var after = match.Index + match.Length;
+        return after < description.Length && description[after] == '/';
+    }
+
     [GeneratedRegex(@"\bPARC(?:ELA)?\.?\s*(?<number>\d{1,2})\s*(?:/|DE)\s*(?<total>\d{1,2})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex LabeledPattern();
 
     [GeneratedRegex(@"\s(?<number>\d{1,2})\s*/\s*(?<total>\d{1,2})\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex TrailingPattern();
+
+    [GeneratedRegex(@"(?<!\d)(?<!/)(?<number>\d{1,2})\s*/\s*(?<total>\d{1,2})(?!/)(?!\d)", RegexOptions.CultureInvariant)]
+    private static partial Regex EmbeddedPattern();
 }

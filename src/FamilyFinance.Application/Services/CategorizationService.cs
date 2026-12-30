@@ -1,4 +1,5 @@
 using FamilyFinance.Application.Abstractions;
+using FamilyFinance.Core.Cards;
 using FamilyFinance.Core.Categorization;
 using FamilyFinance.Core.Entities;
 using FamilyFinance.Core.Enums;
@@ -93,7 +94,7 @@ public sealed class CategorizationService
         transaction.ReviewStatus = ReviewStatus.Confirmed;
         transaction.UpdatedAt = DateTimeOffset.UtcNow;
 
-        var normalized = transaction.NormalizedDescription;
+        var normalized = InstallmentParser.Stem(transaction.NormalizedDescription);
         var merchant = await _db.Merchants.FirstOrDefaultAsync(x => x.NormalizedName == normalized, cancellationToken);
         if (merchant is null)
         {
