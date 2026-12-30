@@ -1,0 +1,107 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Fechamento mensal</h1>
+      <p class="muted">O mês só fica completo quando os documentos esperados forem conferidos. Ter lançamentos no período não basta.</p>
+    </div>
+  </header>
+
+  <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
+    <label>Competência
+      <input type="month" formControlName="competenceMonth">
+    </label>
+    <button class="btn btn-primary" type="submit">Aplicar</button>
+  </form>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (close(); as data) {
+    <div class="grid-3">
+      <article class="card">
+        <p class="muted">Status</p>
+        <h2>{{ data.status === 'Closed' ? 'Fechado' : 'Aberto' }}</h2>
+        @if (data.closedAt) {
+          <p class="muted">Fechado em {{ data.closedAt | date:'dd/MM/yyyy HH:mm' }}@if (data.closedByDisplayName) { · {{ data.closedByDisplayName }}}</p>
+        } @else if (data.blockReason) {
+          <p class="muted">{{ data.blockReason }}</p>
+        }
+      </article>
+      <article class="card">
+        <p class="muted">Cobertura documental</p>
+        <h2>{{ data.quality.documentCoveragePercent | number:'1.0-1' }}%</h2>
+        <div class="meter"><span [style.width.%]="data.quality.documentCoveragePercent"></span></div>
+      </article>
+      <article class="card">
+        <p class="muted">Categorizado</p>
+        <h2>{{ data.quality.categorizedPercent | number:'1.0-1' }}%</h2>
+        <div class="meter"><span [style.width.%]="data.quality.categorizedPercent"></span></div>
+      </article>
+    </div>
+
+    <div class="grid-3">
+      <article class="card">
+        <p class="muted">Revisões pendentes</p>
+        <h2>{{ data.quality.pendingReviewCount }}</h2>
+        <a routerLink="/pendencias">Abrir pendências</a>
+      </article>
+      <article class="card">
+        <p class="muted">Duplicidades pendentes</p>
+        <h2>{{ data.quality.pendingDuplicateCount }}</h2>
+      </article>
+      <article class="card">
+        <p class="muted">Divergências</p>
+        <h2>{{ data.quality.divergenceCount }}</h2>
+      </article>
+      <article class="card">
+        <p class="muted">Documentos sem interpretação</p>
+        <h2>{{ data.quality.uninterpretedDocumentCount }}</h2>
+      </article>
+      <article class="card">
+        <p class="muted">Sem conciliação</p>
+        <h2>{{ data.quality.unreconciledCount }}</h2>
+        <a routerLink="/conciliacao">Abrir conciliação</a>
+      </article>
+      <article class="card">
+        <p class="muted">Lançamentos do mês</p>
+        <h2>{{ data.quality.transactionCount }}</h2>
+      </article>
+    </div>
+
+    <article class="card stack">
+      <h2>Documentos esperados</h2>
+      @if (data.expectedDocuments.length === 0) {
+        <p class="muted">Cadastre contas e cartões para montar a lista de documentos do mês.</p>
+      } @else {
+        <div class="list">
+          @for (item of data.expectedDocuments; track item.targetName + item.documentType) {
+            <div class="list-item">
+              <div>
+                <strong>{{ item.institutionName }} · {{ item.targetName }}</strong>
+                <div class="muted">{{ documentLabel(item) }}</div>
+              </div>
+              <span class="pill">{{ item.imported ? 'Conferido' : 'Pendente' }}</span>
+            </div>
+          }
+        </div>
+      }
+      @if (data.pendingInstitutions.length > 0) {
+        <p>Instituições pendentes: {{ data.pendingInstitutions.join(', ') }}</p>
+      }
+      <a class="btn btn-ghost" routerLink="/importacoes">Ir para importações</a>
+    </article>
+
+    @for (note of data.notes; track note) {
+      <p class="muted">{{ note }}</p>
+    }
+
+    <div class="actions">
+      @if (data.status === 'Closed') {
+        <button class="btn btn-ghost" type="button" (click)="reopenMonth()" [disabled]="saving()">Reabrir mês</button>
+      } @else {
+        <button class="btn btn-primary" type="button" (click)="closeMonth()" [disabled]="saving() || !data.canClose">Fechar mês</button>
+      }
+    </div>
+  }
+</section>

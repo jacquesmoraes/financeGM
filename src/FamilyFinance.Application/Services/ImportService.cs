@@ -28,6 +28,8 @@ public sealed class ImportService
     private readonly IReadOnlyList<IDocumentParser> _parsers;
     private readonly CategorizationService _categorization;
     private readonly ReconciliationService _reconciliation;
+    private readonly InvoiceService _invoices;
+    private readonly MonthlyCloseService _monthlyCloses;
 
     public ImportService(
         IAppDbContext db,
@@ -38,7 +40,9 @@ public sealed class ImportService
         IPdfTextExtractor pdfTextExtractor,
         IEnumerable<IDocumentParser> parsers,
         CategorizationService categorization,
-        ReconciliationService reconciliation)
+        ReconciliationService reconciliation,
+        InvoiceService invoices,
+        MonthlyCloseService monthlyCloses)
     {
         _db = db;
         _currentUser = currentUser;
@@ -49,6 +53,8 @@ public sealed class ImportService
         _parsers = parsers.ToList();
         _categorization = categorization;
         _reconciliation = reconciliation;
+        _invoices = invoices;
+        _monthlyCloses = monthlyCloses;
     }
 
     public async Task<IReadOnlyList<ImportBatchSummaryDto>> ListAsync(CancellationToken cancellationToken)
@@ -207,6 +213,7 @@ public sealed class ImportService
 
         foreach (var document in batch.Documents)
         {
+            await _invoices.ApplyCardRulesAsync(document, cancellationToken);
             if (document.RequiresManualSelection || document.AccountId is null && document.CreditCardId is null)
             {
                 throw new ConflictException($"Selecione a conta ou o cartão de {document.OriginalFileName}.");
@@ -250,14 +257,27 @@ public sealed class ImportService
         }
 
         var now = DateTimeOffset.UtcNow;
+        var accountOwners = await _db.Accounts.ToDictionaryAsync(x => x.Id, x => x.OwnerUserId, cancellationToken);
+        var cardHolders = await _db.CreditCards.ToDictionaryAsync(x => x.Id, x => x.HolderUserId, cancellationToken);
         foreach (var record in includable)
         {
+            Guid? holderUserId = null;
+            if (record.CreditCardId is Guid cardId && cardHolders.TryGetValue(cardId, out var cardHolder))
+            {
+                holderUserId = cardHolder;
+            }
+            else if (record.AccountId is Guid accountId && accountOwners.TryGetValue(accountId, out var owner))
+            {
+                holderUserId = owner;
+            }
+
             _db.Transactions.Add(new Transaction
             {
                 Id = Guid.NewGuid(),
                 WorkspaceId = batch.WorkspaceId,
                 AccountId = record.AccountId,
                 CreditCardId = record.CreditCardId,
+                HolderUserId = holderUserId,
                 ExternalId = record.ExternalId,
                 TransactionDate = record.TransactionDate!.Value,
                 PostedDate = record.PostedDate,
@@ -304,6 +324,8 @@ public sealed class ImportService
 
         await _audit.WriteAsync("import.confirmed", nameof(ImportBatch), batch.Id, cancellationToken);
         await _reconciliation.SuggestAsync(cancellationToken);
+        await _invoices.RebuildAsync(cancellationToken);
+        await _monthlyCloses.ReopenMonthsTouchedByBatchAsync(batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }
 
@@ -340,6 +362,8 @@ public sealed class ImportService
         batch.UpdatedAt = now;
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("import.reversed", nameof(ImportBatch), batch.Id, cancellationToken);
+        await _invoices.RebuildAsync(cancellationToken);
+        await _monthlyCloses.ReopenMonthsTouchedByBatchAsync(batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }
 
@@ -527,6 +551,8 @@ public sealed class ImportService
         {
             document.Notes = string.Join(" ", result.Warnings);
         }
+
+        await _invoices.ApplyCardRulesAsync(document, cancellationToken);
     }
 
     private ImportRecord CreateRecord(ImportedDocument document, ParsedTransaction parsed)
@@ -643,6 +669,9 @@ public sealed class ImportService
                     record.ExternalId);
             }
         }
+
+        document.Records = records;
+        await _invoices.ApplyCardRulesAsync(document, cancellationToken);
     }
 
     private async Task EnsureTargetAsync(Guid? accountId, Guid? creditCardId, Guid? institutionId, CancellationToken cancellationToken)

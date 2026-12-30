@@ -2,15 +2,83 @@
   <header class="page-header">
     <div>
       <h1>Movimentações</h1>
-      <p class="muted">Cada lançamento confirmado mantém o documento de origem, o registro extraído e a categoria.</p>
+      <p class="muted">Filtre o histórico, revise categorias e abra a origem de cada lançamento confirmado.</p>
     </div>
     <a class="btn btn-primary" routerLink="/importacoes">Nova importação</a>
   </header>
 
+  <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
+    <label>De
+      <input type="date" formControlName="from">
+    </label>
+    <label>Até
+      <input type="date" formControlName="to">
+    </label>
+    <label>Busca
+      <input type="search" formControlName="search" placeholder="Descrição">
+    </label>
+    <label>Titular
+      <select formControlName="holderUserId">
+        <option value="">Todos</option>
+        @for (member of members(); track member.userId) {
+          <option [value]="member.userId">{{ member.displayName }}</option>
+        }
+      </select>
+    </label>
+    <label>Instituição
+      <select formControlName="institutionId">
+        <option value="">Todas</option>
+        @for (institution of institutions(); track institution.id) {
+          <option [value]="institution.id">{{ institution.name }}</option>
+        }
+      </select>
+    </label>
+    <label>Conta
+      <select formControlName="accountId">
+        <option value="">Todas</option>
+        @for (account of accounts(); track account.id) {
+          <option [value]="account.id">{{ account.name }}</option>
+        }
+      </select>
+    </label>
+    <label>Cartão
+      <select formControlName="creditCardId">
+        <option value="">Todos</option>
+        @for (card of cards(); track card.id) {
+          <option [value]="card.id">{{ card.name }}</option>
+        }
+      </select>
+    </label>
+    <label>Categoria
+      <select formControlName="categoryId">
+        <option value="">Todas</option>
+        @for (category of categories(); track category.id) {
+          <option [value]="category.id">{{ category.displayName }}</option>
+        }
+      </select>
+    </label>
+    <label>Tipo
+      <select formControlName="kind">
+        @for (kind of kinds; track kind.label) {
+          <option [value]="kind.value">{{ kind.label }}</option>
+        }
+      </select>
+    </label>
+    <label class="check">
+      <input type="checkbox" formControlName="pendingOnly">
+      Só pendências
+    </label>
+    <button class="btn btn-primary" type="submit">Filtrar</button>
+  </form>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
   @if (transactions().length === 0) {
     <article class="card empty-state">
-      <h2>Nenhuma movimentação confirmada</h2>
-      <p class="muted">Importe um OFX, CSV ou PDF, revise a prévia e confirme para ver os lançamentos reais aqui.</p>
+      <h2>Nenhuma movimentação neste filtro</h2>
+      <p class="muted">Importe um OFX, CSV ou PDF, revise a prévia e confirme. Ajuste o período se os lançamentos forem de outro mês.</p>
     </article>
   } @else {
     <article class="card table-wrap">
@@ -23,6 +91,7 @@
             <th>Categoria</th>
             <th>Documento</th>
             <th>Valor</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -33,9 +102,23 @@
                 <button class="btn btn-ghost" type="button" (click)="showTrace(item)">{{ item.originalDescription }}</button>
               </td>
               <td>{{ item.accountName || item.creditCardName || '—' }}</td>
-              <td>{{ item.categoryName || (item.reviewStatus === 'Pending' ? 'Pendente' : '—') }}</td>
+              <td>
+                <select [ngModel]="selected()[item.id] || item.categoryId || ''" (ngModelChange)="setCategory(item.id, $event)">
+                  <option value="">Pendente</option>
+                  @for (category of categories(); track category.id) {
+                    <option [value]="category.id">{{ category.displayName }}</option>
+                  }
+                </select>
+                <label class="check">
+                  <input type="checkbox" [ngModel]="!!createRule()[item.id]" (ngModelChange)="setCreateRule(item.id, $event)">
+                  Criar regra
+                </label>
+              </td>
               <td>{{ item.originalFileName || '—' }}</td>
               <td>{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+              <td>
+                <button class="btn btn-primary" type="button" [disabled]="saving()" (click)="saveCategory(item)">Salvar</button>
+              </td>
             </tr>
           }
         </tbody>

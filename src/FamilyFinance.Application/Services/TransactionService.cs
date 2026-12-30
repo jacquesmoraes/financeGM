@@ -35,36 +35,9 @@ public sealed class TransactionService
         await CategoryCatalogSeeder.EnsureAsync(_db, _currentUser.WorkspaceId.Value, cancellationToken);
         await _categorization.ApplyToUncategorizedTransactionsAsync(cancellationToken);
 
-        var query = _db.Transactions.Where(x => !x.IsReversed);
-        if (filter.From is DateOnly from)
-        {
-            query = query.Where(x => x.TransactionDate >= from);
-        }
-
-        if (filter.To is DateOnly to)
-        {
-            query = query.Where(x => x.TransactionDate <= to);
-        }
-
-        if (filter.AccountId is Guid accountId)
-        {
-            query = query.Where(x => x.AccountId == accountId);
-        }
-
-        if (filter.CreditCardId is Guid cardId)
-        {
-            query = query.Where(x => x.CreditCardId == cardId);
-        }
-
-        if (filter.Kind is not null)
-        {
-            query = query.Where(x => x.Kind == filter.Kind);
-        }
-
-        if (filter.PendingOnly == true)
-        {
-            query = query.Where(x => x.ReviewStatus == ReviewStatus.Pending);
-        }
+        var accountsForFilter = await _db.Accounts.ToListAsync(cancellationToken);
+        var cardsForFilter = await _db.CreditCards.ToListAsync(cancellationToken);
+        var query = TransactionQuery.Apply(_db.Transactions, filter, accountsForFilter, cardsForFilter);
 
         var transactions = await query
             .OrderByDescending(x => x.TransactionDate)

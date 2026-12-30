@@ -31,6 +31,7 @@ export class SettingsPage implements OnInit {
   readonly institutions = signal<InstitutionDto[]>([]);
   readonly accounts = signal<AccountDto[]>([]);
   readonly cards = signal<CreditCardDto[]>([]);
+  readonly editingCardId = signal<string | null>(null);
   readonly inviteLink = signal<string | null>(null);
   readonly error = signal<string | null>(null);
   readonly saving = signal(false);
@@ -150,6 +151,24 @@ export class SettingsPage implements OnInit {
     }, 'Não foi possível salvar a conta.');
   }
 
+  editCard(card: CreditCardDto): void {
+    this.editingCardId.set(card.id);
+    this.cardForm.patchValue({
+      institutionId: card.institutionId,
+      holderUserId: card.holderUserId,
+      name: card.name,
+      lastFourDigits: card.lastFourDigits ?? '',
+      creditLimit: card.creditLimit?.toString() ?? '',
+      closingDay: card.closingDay?.toString() ?? '',
+      dueDay: card.dueDay?.toString() ?? '',
+    });
+  }
+
+  cancelCardEdit(): void {
+    this.editingCardId.set(null);
+    this.resetCardForm();
+  }
+
   async saveCard(): Promise<void> {
     if (this.cardForm.invalid) {
       this.cardForm.markAllAsTouched();
@@ -157,21 +176,37 @@ export class SettingsPage implements OnInit {
     }
 
     const value = this.cardForm.getRawValue();
+    const editingId = this.editingCardId();
+    const current = this.cards().find((card) => card.id === editingId);
     await this.runSave(async () => {
       await firstValueFrom(
-        this.api.saveCreditCard({
-          institutionId: value.institutionId,
-          holderUserId: value.holderUserId,
-          name: value.name,
-          lastFourDigits: value.lastFourDigits || null,
-          creditLimit: value.creditLimit ? Number(value.creditLimit) : null,
-          closingDay: value.closingDay ? Number(value.closingDay) : null,
-          dueDay: value.dueDay ? Number(value.dueDay) : null,
-          isActive: true,
-        }),
+        this.api.saveCreditCard(
+          {
+            institutionId: value.institutionId,
+            holderUserId: value.holderUserId,
+            name: value.name,
+            lastFourDigits: value.lastFourDigits || null,
+            creditLimit: value.creditLimit ? Number(value.creditLimit) : null,
+            closingDay: value.closingDay ? Number(value.closingDay) : null,
+            dueDay: value.dueDay ? Number(value.dueDay) : null,
+            isActive: current?.isActive ?? true,
+          },
+          editingId ?? undefined,
+        ),
       );
-      this.cardForm.patchValue({ name: '', lastFourDigits: '', creditLimit: '' });
+      this.editingCardId.set(null);
+      this.resetCardForm();
     }, 'Não foi possível salvar o cartão.');
+  }
+
+  private resetCardForm(): void {
+    this.cardForm.patchValue({
+      name: '',
+      lastFourDigits: '',
+      creditLimit: '',
+      closingDay: '',
+      dueDay: '',
+    });
   }
 
   private async runSave(action: () => Promise<void>, fallback: string): Promise<void> {

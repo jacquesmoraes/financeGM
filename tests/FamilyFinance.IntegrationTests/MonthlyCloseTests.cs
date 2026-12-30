@@ -1,0 +1,156 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using FamilyFinance.Application.Contracts;
+using FamilyFinance.Core.Enums;
+
+namespace FamilyFinance.IntegrationTests;
+
+public sealed class MonthlyCloseTests : IClassFixture<ApiFactory>, IAsyncLifetime
+{
+    private readonly ApiFactory _factory;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    public MonthlyCloseTests(ApiFactory factory)
+    {
+        _factory = factory;
+    }
+
+    public Task InitializeAsync() => _factory.ResetDatabaseAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Month_cannot_close_until_expected_documents_are_confirmed()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var members = await client.GetFromJsonAsync<List<MemberDto>>("/api/members", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var cardResponse = await client.PostAsJsonAsync("/api/credit-cards", new UpsertCreditCardRequest(
+            institutions!.First(x => x.Code == "BRADESCO").Id,
+            members![0].UserId,
+            "Cartao teste",
+            "1234",
+            1000m,
+            10,
+            17), JsonOptions);
+        cardResponse.EnsureSuccessStatusCode();
+        var card = await cardResponse.Content.ReadFromJsonAsync<CreditCardDto>(JsonOptions);
+        Assert.NotNull(institutions);
+        Assert.NotNull(card);
+
+        var empty = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
+        Assert.Equal(2, empty!.ExpectedDocuments.Count);
+        Assert.False(empty.CanClose);
+        Assert.Equal(0, empty.Quality.TransactionCount);
+
+        var statement = await ImportAsync(client, "extrato.csv", """
+            data;descricao;valor
+            15/01/2026;Padaria;-10,50
+            16/01/2026;Salario;1000,00
+            """, accountId: account!.Id);
+        var statementConfirm = await client.PostAsync($"/api/imports/{statement}/confirm", null);
+        statementConfirm.EnsureSuccessStatusCode();
+
+        var partial = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
+        Assert.True(partial!.Quality.TransactionCount > 0);
+        Assert.False(partial.CanClose);
+        Assert.Contains(partial.ExpectedDocuments, x => x.CreditCardId == card!.Id && !x.Imported);
+
+        var blocked = await client.PostAsync("/api/monthly-close/2026-01/close", null);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+
+        var invoice = await ImportAsync(client, "fatura.csv", """
+            data;descricao;valor
+            05/01/2026;Mercado;-30,00
+            """, creditCardId: card!.Id, documentType: FinancialDocumentType.CreditCardInvoice);
+        var invoiceConfirm = await client.PostAsync($"/api/imports/{invoice}/confirm", null);
+        invoiceConfirm.EnsureSuccessStatusCode();
+
+        await ConfirmCategoriesAsync(client);
+
+        var ready = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
+        Assert.True(ready!.CanClose);
+        Assert.All(ready.ExpectedDocuments, x => Assert.True(x.Imported));
+
+        var closed = await client.PostAsync("/api/monthly-close/2026-01/close", null);
+        closed.EnsureSuccessStatusCode();
+        var closedDto = await closed.Content.ReadFromJsonAsync<MonthlyCloseDto>(JsonOptions);
+        Assert.Equal(MonthlyCloseStatus.Closed, closedDto!.Status);
+        Assert.NotNull(closedDto.ClosedAt);
+        Assert.False(string.IsNullOrWhiteSpace(closedDto.ClosedByDisplayName));
+    }
+
+    private static async Task ConfirmCategoriesAsync(HttpClient client)
+    {
+        var pending = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions?pendingOnly=true", JsonOptions);
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        var categoryId = categories!.First(x => x.ParentId is not null).Id;
+        foreach (var item in pending ?? [])
+        {
+            var assigned = await client.PostAsJsonAsync($"/api/transactions/{item.Id}/category", new AssignCategoryRequest(categoryId, false), JsonOptions);
+            assigned.EnsureSuccessStatusCode();
+        }
+    }
+
+    private static async Task<Guid> ImportAsync(
+        HttpClient client,
+        string fileName,
+        string csv,
+        Guid? accountId = null,
+        Guid? creditCardId = null,
+        FinancialDocumentType? documentType = null)
+    {
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+        content.Add(file, "files", fileName);
+        if (accountId is Guid account)
+        {
+            content.Add(new StringContent(account.ToString()), "accountId");
+        }
+
+        if (creditCardId is Guid card)
+        {
+            content.Add(new StringContent(card.ToString()), "creditCardId");
+        }
+
+        if (documentType is FinancialDocumentType type)
+        {
+            content.Add(new StringContent(type.ToString()), "documentType");
+        }
+
+        var upload = await client.PostAsync("/api/imports", content);
+        upload.EnsureSuccessStatusCode();
+        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
+        return preview!.Id;
+    }
+
+    private async Task<HttpClient> AuthenticatedClientAsync()
+    {
+        var client = _factory.CreateClient(new() { HandleCookies = true });
+        var response = await client.PostAsJsonAsync("/api/setup/bootstrap", new BootstrapRequest(
+            "Ana",
+            "ana@example.com",
+            "Senha123",
+            "Família"), JsonOptions);
+        response.EnsureSuccessStatusCode();
+        var session = await response.Content.ReadFromJsonAsync<AuthResponse>(JsonOptions);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session!.AccessToken);
+        client.DefaultRequestHeaders.Add("X-Workspace-Id", session.Workspaces[0].Id.ToString());
+        return client;
+    }
+}

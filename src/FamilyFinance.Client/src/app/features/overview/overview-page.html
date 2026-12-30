@@ -2,40 +2,156 @@
   <header class="page-header">
     <div>
       <h1>Visão geral</h1>
-      <p class="muted">Os indicadores financeiros usam apenas lançamentos confirmados. Categorização e conciliação entram na próxima fase.</p>
+      <p class="muted">Os indicadores usam só lançamentos confirmados. Patrimônio, orçamento e metas entram nas fases seguintes.</p>
     </div>
   </header>
 
-  <div class="grid-3">
-    <article class="card">
-      <p class="muted">Instituições</p>
-      <h2>{{ institutions() }}</h2>
-    </article>
-    <article class="card">
-      <p class="muted">Contas cadastradas</p>
-      <h2>{{ accounts() }}</h2>
-    </article>
-    <article class="card">
-      <p class="muted">Cartões cadastrados</p>
-      <h2>{{ cards() }}</h2>
-    </article>
-    <article class="card">
-      <p class="muted">Movimentações confirmadas</p>
-      <h2>{{ transactions() }}</h2>
-    </article>
-  </div>
+  <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
+    <label>Ano
+      <select formControlName="year">
+        @for (year of years; track year) {
+          <option [ngValue]="year">{{ year }}</option>
+        }
+      </select>
+    </label>
+    <label>Mês
+      <select formControlName="month">
+        @for (month of months; track month.value) {
+          <option [ngValue]="month.value">{{ month.label }}</option>
+        }
+      </select>
+    </label>
+    <label>De
+      <input type="date" formControlName="from">
+    </label>
+    <label>Até
+      <input type="date" formControlName="to">
+    </label>
+    <label>Titular
+      <select formControlName="holderUserId">
+        <option value="">Todos</option>
+        @for (member of members(); track member.userId) {
+          <option [value]="member.userId">{{ member.displayName }}</option>
+        }
+      </select>
+    </label>
+    <label>Instituição
+      <select formControlName="institutionId">
+        <option value="">Todas</option>
+        @for (institution of institutions(); track institution.id) {
+          <option [value]="institution.id">{{ institution.name }}</option>
+        }
+      </select>
+    </label>
+    <label>Conta
+      <select formControlName="accountId">
+        <option value="">Todas</option>
+        @for (account of accounts(); track account.id) {
+          <option [value]="account.id">{{ account.name }}</option>
+        }
+      </select>
+    </label>
+    <label>Cartão
+      <select formControlName="creditCardId">
+        <option value="">Todos</option>
+        @for (card of cards(); track card.id) {
+          <option [value]="card.id">{{ card.name }}</option>
+        }
+      </select>
+    </label>
+    <label>Categoria
+      <select formControlName="categoryId">
+        <option value="">Todas</option>
+        @for (category of categories(); track category.id) {
+          <option [value]="category.id">{{ category.displayName }}</option>
+        }
+      </select>
+    </label>
+    <button class="btn btn-primary" type="submit" [disabled]="loading()">Aplicar filtros</button>
+  </form>
 
-  @if (transactions() === 0) {
-    <article class="card empty-state">
-      <h2>Sem movimentações importadas</h2>
-      <p class="muted">Envie um OFX, CSV ou PDF de fatura, revise a prévia e confirme.</p>
-      <a class="btn btn-primary" routerLink="/importacoes">Importar extrato</a>
-    </article>
-  } @else {
-    <article class="card empty-state">
-      <h2>Lançamentos disponíveis</h2>
-      <p class="muted">Há {{ transactions() }} movimentação(ões) confirmada(s). Receitas, despesas e faturas detalhadas entram nas próximas fases.</p>
-      <a class="btn btn-primary" routerLink="/movimentacoes">Ver movimentações</a>
-    </article>
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (dashboard(); as data) {
+    @if (!data.hasTransactions) {
+      <article class="card empty-state">
+        <h2>Sem movimentações importadas</h2>
+        <p class="muted">Envie um OFX, CSV ou PDF de fatura, revise a prévia e confirme. Nenhum valor fictício é exibido.</p>
+        <a class="btn btn-primary" routerLink="/importacoes">Importar extrato</a>
+      </article>
+    } @else {
+      <div class="grid-3">
+        <button class="card indicator" type="button" (click)="openMovements('Income')">
+          <p class="muted">Receitas do período</p>
+          <h2>{{ data.income | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+          @if (data.previous.incomeChangePercent !== null) {
+            <span class="pill">{{ data.previous.incomeChangePercent | number:'1.1-1' }}% vs período anterior</span>
+          }
+        </button>
+        <button class="card indicator" type="button" (click)="openMovements('Expense')">
+          <p class="muted">Despesas do período</p>
+          <h2>{{ data.expenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+          @if (data.previous.expenseChangePercent !== null) {
+            <span class="pill">{{ data.previous.expenseChangePercent | number:'1.1-1' }}% vs período anterior</span>
+          }
+        </button>
+        <article class="card">
+          <p class="muted">Resultado financeiro</p>
+          <h2>{{ data.result | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </article>
+        <button class="card indicator" type="button" (click)="openMovements('Contribution')">
+          <p class="muted">Aportes realizados</p>
+          <h2>{{ data.contributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </button>
+        <article class="card">
+          <p class="muted">Saldo disponível</p>
+          @if (data.availableBalance !== null) {
+            <h2>{{ data.availableBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+            <p class="muted">Último saldo declarado em {{ data.accountsWithBalance }} conta(s).</p>
+          } @else {
+            <h2>—</h2>
+            <p class="muted">Aparece quando um extrato confirmado informar o saldo da conta.</p>
+          }
+        </article>
+        <button class="card indicator" type="button" (click)="openMovements('CardExpense')">
+          <p class="muted">Despesas de cartão</p>
+          <h2>{{ data.cardExpenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </button>
+        <a class="card indicator" routerLink="/cartoes">
+          <p class="muted">Total das faturas</p>
+          <h2>{{ data.invoiceTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </a>
+        <a class="card indicator" routerLink="/cartoes">
+          <p class="muted">Comprometimento futuro</p>
+          <h2>{{ data.futureCommitment | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+          <p class="muted">Parcelas projetadas, ainda não lançadas como despesa.</p>
+        </a>
+      </div>
+
+      @if (data.pendingReviewCount > 0) {
+        <article class="card empty-state">
+          <h2>{{ data.pendingReviewCount }} lançamento(s) para revisar</h2>
+          <a class="btn btn-primary" routerLink="/pendencias">Abrir pendências</a>
+        </article>
+      }
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>Receitas e despesas</h2>
+          <p class="muted">Clique em um mês para abrir os lançamentos.</p>
+          <app-chart-panel [options]="monthlyChart()" (chartClick)="onMonthlyClick($event)" />
+        </article>
+        <article class="card">
+          <h2>Despesas por categoria</h2>
+          @if (data.expensesByCategory.length === 0) {
+            <p class="muted">Não há despesas categorizáveis neste período.</p>
+          } @else {
+            <app-chart-panel [options]="categoryChart()" (chartClick)="onCategoryClick($event)" />
+          }
+        </article>
+      </div>
+    }
   }
 </section>

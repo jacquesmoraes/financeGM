@@ -35,6 +35,10 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
     public DbSet<CategorizationRule> CategorizationRules => Set<CategorizationRule>();
     public DbSet<Merchant> Merchants => Set<Merchant>();
     public DbSet<TransactionReconciliation> TransactionReconciliations => Set<TransactionReconciliation>();
+    public DbSet<CreditCardInvoice> CreditCardInvoices => Set<CreditCardInvoice>();
+    public DbSet<InstallmentPlan> InstallmentPlans => Set<InstallmentPlan>();
+    public DbSet<Installment> Installments => Set<Installment>();
+    public DbSet<MonthlyClose> MonthlyCloses => Set<MonthlyClose>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -84,6 +88,18 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<TransactionReconciliation>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<CreditCardInvoice>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<InstallmentPlan>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<Installment>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<MonthlyClose>().HasQueryFilter(x =>
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
     }
 

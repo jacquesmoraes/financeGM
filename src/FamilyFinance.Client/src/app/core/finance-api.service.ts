@@ -6,13 +6,19 @@ import {
   AccountOwnership,
   CategorizationRuleDto,
   CategoryDto,
+  CardOverviewDto,
   CreditCardDto,
+  CreditCardInvoiceDto,
   CsvColumnMappingDto,
+  DashboardDto,
+  DashboardQuery,
+  ExpensesAnalysisDto,
   FinancialDocumentType,
   ImportBatchSummaryDto,
   ImportPreviewDto,
   InstitutionDto,
   InvitationDto,
+  MonthlyCloseDto,
   MemberDto,
   ReconciliationDto,
   ReconciliationKind,
@@ -76,6 +82,14 @@ export class FinanceApiService {
     return id
       ? this.http.put<AccountDto>(`/api/accounts/${id}`, payload)
       : this.http.post<AccountDto>('/api/accounts', payload);
+  }
+
+  cardOverviews() {
+    return this.http.get<CardOverviewDto[]>('/api/cards');
+  }
+
+  cardInvoice(id: string) {
+    return this.http.get<CreditCardInvoiceDto>(`/api/cards/invoices/${id}`);
   }
 
   creditCards(filters?: { holderUserId?: string; institutionId?: string }) {
@@ -155,7 +169,20 @@ export class FinanceApiService {
     return this.http.post<ImportPreviewDto>(`/api/imports/${batchId}/reverse`, {});
   }
 
-  transactions(filters?: { from?: string; to?: string; accountId?: string; creditCardId?: string; kind?: TransactionKind; pendingOnly?: boolean }) {
+  transactions(filters?: {
+    from?: string;
+    to?: string;
+    accountId?: string;
+    creditCardId?: string;
+    kind?: TransactionKind;
+    pendingOnly?: boolean;
+    categoryId?: string;
+    institutionId?: string;
+    holderUserId?: string;
+    search?: string;
+    competenceMonth?: string;
+    cashFlow?: string;
+  }) {
     let params = new HttpParams();
     if (filters?.from) params = params.set('from', filters.from);
     if (filters?.to) params = params.set('to', filters.to);
@@ -163,7 +190,37 @@ export class FinanceApiService {
     if (filters?.creditCardId) params = params.set('creditCardId', filters.creditCardId);
     if (filters?.kind) params = params.set('kind', filters.kind);
     if (filters?.pendingOnly) params = params.set('pendingOnly', 'true');
+    if (filters?.categoryId) params = params.set('categoryId', filters.categoryId);
+    if (filters?.institutionId) params = params.set('institutionId', filters.institutionId);
+    if (filters?.holderUserId) params = params.set('holderUserId', filters.holderUserId);
+    if (filters?.search) params = params.set('search', filters.search);
+    if (filters?.competenceMonth) params = params.set('competenceMonth', filters.competenceMonth);
+    if (filters?.cashFlow) params = params.set('cashFlow', filters.cashFlow);
     return this.http.get<TransactionDto[]>('/api/transactions', { params });
+  }
+
+  dashboard(filters?: DashboardQuery) {
+    return this.http.get<DashboardDto>('/api/dashboard', { params: this.dashboardParams(filters) });
+  }
+
+  expenses(competenceMonth: string, filters?: DashboardQuery) {
+    let params = this.dashboardParams(filters);
+    params = params.set('competenceMonth', competenceMonth);
+    return this.http.get<ExpensesAnalysisDto>('/api/expenses', { params });
+  }
+
+  private dashboardParams(filters?: DashboardQuery): HttpParams {
+    let params = new HttpParams();
+    if (filters?.year) params = params.set('year', String(filters.year));
+    if (filters?.month) params = params.set('month', String(filters.month));
+    if (filters?.from) params = params.set('from', filters.from);
+    if (filters?.to) params = params.set('to', filters.to);
+    if (filters?.holderUserId) params = params.set('holderUserId', filters.holderUserId);
+    if (filters?.institutionId) params = params.set('institutionId', filters.institutionId);
+    if (filters?.accountId) params = params.set('accountId', filters.accountId);
+    if (filters?.creditCardId) params = params.set('creditCardId', filters.creditCardId);
+    if (filters?.categoryId) params = params.set('categoryId', filters.categoryId);
+    return params;
   }
 
   assignTransactionCategory(id: string, categoryId: string, createRule: boolean) {
@@ -223,5 +280,19 @@ export class FinanceApiService {
 
   linkReconciliation(leftTransactionId: string, rightTransactionId: string, kind: ReconciliationKind) {
     return this.http.post('/api/reconciliations/manual', { leftTransactionId, rightTransactionId, kind });
+  }
+
+  monthlyClose(competenceMonth: string) {
+    return this.http.get<MonthlyCloseDto>('/api/monthly-close', {
+      params: new HttpParams().set('competenceMonth', competenceMonth),
+    });
+  }
+
+  closeMonth(competenceMonth: string) {
+    return this.http.post<MonthlyCloseDto>(`/api/monthly-close/${competenceMonth}/close`, {});
+  }
+
+  reopenMonth(competenceMonth: string) {
+    return this.http.post<MonthlyCloseDto>(`/api/monthly-close/${competenceMonth}/reopen`, {});
   }
 }

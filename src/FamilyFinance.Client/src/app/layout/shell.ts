@@ -23,6 +23,7 @@ export class Shell {
     { path: '/categorias', label: 'Categorias', exact: false },
     { path: '/conciliacao', label: 'Conciliação', exact: false },
     { path: '/despesas', label: 'Despesas', exact: false },
+    { path: '/fechamento', label: 'Fechamento mensal', exact: false },
     { path: '/cartoes', label: 'Cartões de crédito', exact: false },
     { path: '/orcamento', label: 'Orçamento', exact: false },
     { path: '/investimentos', label: 'Investimentos', exact: false },

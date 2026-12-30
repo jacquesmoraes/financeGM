@@ -91,6 +91,9 @@ export type RuleMatchType = 'Exact' | 'Contains' | 'StartsWith' | 'Regex';
 export type CategorizationSource = 'None' | 'UserRule' | 'Merchant' | 'ExactDescription' | 'Keyword' | 'FuzzyMerchant' | 'ExternalProvider' | 'Manual';
 export type ReconciliationKind = 'InvoicePayment' | 'InternalTransfer';
 export type ReconciliationStatus = 'Suggested' | 'Confirmed' | 'Rejected';
+export type InvoiceStatus = 'Open' | 'Closed' | 'Paid';
+export type InstallmentStatus = 'Projected' | 'Posted' | 'Cancelled';
+export type MonthlyCloseStatus = 'Open' | 'Closed';
 
 export interface CategoryDto {
   id: string;
@@ -260,6 +263,149 @@ export interface TransactionDto {
   categoryConfidence: number | null;
   importedDocumentId: string | null;
   originalFileName: string | null;
+}
+
+export interface PeriodComparisonDto {
+  from: string;
+  to: string;
+  income: number;
+  expenses: number;
+  result: number;
+  incomeChangePercent: number | null;
+  expenseChangePercent: number | null;
+}
+
+export interface MonthlyPointDto {
+  year: number;
+  month: number;
+  income: number;
+  expenses: number;
+}
+
+export interface CategorySliceDto {
+  categoryId: string | null;
+  name: string;
+  amount: number;
+  sharePercent: number;
+}
+
+export interface DashboardDto {
+  from: string;
+  to: string;
+  income: number;
+  expenses: number;
+  result: number;
+  contributions: number;
+  cardExpenses: number;
+  invoiceTotal: number;
+  futureCommitment: number;
+  availableBalance: number | null;
+  accountsWithBalance: number;
+  pendingReviewCount: number;
+  transactionCount: number;
+  hasTransactions: boolean;
+  previous: PeriodComparisonDto;
+  monthly: MonthlyPointDto[];
+  expensesByCategory: CategorySliceDto[];
+}
+
+export interface ExpensesAnalysisDto {
+  competenceMonth: string;
+  total: number;
+  previousTotal: number;
+  changePercent: number | null;
+  hasTransactions: boolean;
+  byCategory: CategorySliceDto[];
+  items: TransactionDto[];
+}
+
+export interface CreditCardInvoiceSummaryDto {
+  id: string;
+  creditCardId: string;
+  competenceMonth: string;
+  closingDate: string | null;
+  dueDate: string | null;
+  totalAmount: number;
+  paidAmount: number;
+  status: InvoiceStatus;
+}
+
+export interface CreditCardInvoiceDto extends CreditCardInvoiceSummaryDto {
+  creditCardName: string;
+  purchases: TransactionDto[];
+  refunds: TransactionDto[];
+  payments: TransactionDto[];
+}
+
+export interface InstallmentProjectionDto {
+  planId: string;
+  creditCardId: string;
+  creditCardName: string;
+  description: string;
+  number: number;
+  totalInstallments: number;
+  competenceMonth: string;
+  amount: number;
+  status: InstallmentStatus;
+}
+
+export interface CardOverviewDto {
+  card: CreditCardDto;
+  currentInvoice: CreditCardInvoiceSummaryDto | null;
+  previousInvoices: CreditCardInvoiceSummaryDto[];
+  futureInstallments: InstallmentProjectionDto[];
+  futureCommitment: number;
+  availableLimit: number | null;
+}
+
+export interface DashboardQuery {
+  year?: number;
+  month?: number;
+  from?: string;
+  to?: string;
+  holderUserId?: string;
+  institutionId?: string;
+  accountId?: string;
+  creditCardId?: string;
+  categoryId?: string;
+}
+
+export interface ExpectedDocumentDto {
+  institutionId: string;
+  institutionName: string;
+  accountId: string | null;
+  creditCardId: string | null;
+  targetName: string;
+  documentType: FinancialDocumentType;
+  imported: boolean;
+  importedDocumentId: string | null;
+  importBatchId: string | null;
+}
+
+export interface DataQualityDto {
+  categorizedPercent: number;
+  documentCoveragePercent: number;
+  pendingReviewCount: number;
+  pendingDuplicateCount: number;
+  divergenceCount: number;
+  uninterpretedDocumentCount: number;
+  unreconciledCount: number;
+  transactionCount: number;
+  categorizedCount: number;
+}
+
+export interface MonthlyCloseDto {
+  competenceMonth: string;
+  status: MonthlyCloseStatus;
+  canClose: boolean;
+  blockReason: string | null;
+  closedAt: string | null;
+  closedByUserId: string | null;
+  closedByDisplayName: string | null;
+  expectedDocuments: ExpectedDocumentDto[];
+  pendingInstitutions: string[];
+  quality: DataQualityDto;
+  notes: string[];
 }
 
 export interface ApiError {

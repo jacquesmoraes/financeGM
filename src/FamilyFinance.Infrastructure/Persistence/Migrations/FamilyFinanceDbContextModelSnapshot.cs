@@ -200,6 +200,58 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("credit_cards", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.CreditCardInvoice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("ClosingDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("CompetenceMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreditCardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("PaidAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("CreditCardId", "CompetenceMonth")
+                        .IsUnique();
+
+                    b.ToTable("credit_card_invoices", (string)null);
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.FinancialAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -611,6 +663,97 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("imported_documents", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.Installment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("CompetenceMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<Guid>("InstallmentPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("PostedTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PostedTransactionId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("InstallmentPlanId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("installments", (string)null);
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.InstallmentPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreditCardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<decimal>("InstallmentAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("NormalizedDescription")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<DateOnly?>("PurchaseDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("TotalInstallments")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("CreditCardId", "NormalizedDescription", "TotalInstallments");
+
+                    b.ToTable("installment_plans", (string)null);
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.Merchant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -647,6 +790,45 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("merchants", (string)null);
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyClose", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ClosedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CompetenceMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "CompetenceMonth")
+                        .IsUnique();
+
+                    b.ToTable("monthly_closes", (string)null);
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.RefreshToken", b =>
@@ -1177,6 +1359,23 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Navigation("Workspace");
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.CreditCardInvoice", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.CreditCard", "CreditCard")
+                        .WithMany()
+                        .HasForeignKey("CreditCardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CreditCard");
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.FinancialAccount", b =>
                 {
                     b.HasOne("FamilyFinance.Core.Entities.FinancialInstitution", "Institution")
@@ -1240,6 +1439,42 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Navigation("ImportBatch");
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.Installment", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.InstallmentPlan", "Plan")
+                        .WithMany("Installments")
+                        .HasForeignKey("InstallmentPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.Transaction", null)
+                        .WithMany()
+                        .HasForeignKey("PostedTransactionId");
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Plan");
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.InstallmentPlan", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.CreditCard", null)
+                        .WithMany()
+                        .HasForeignKey("CreditCardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.Merchant", b =>
                 {
                     b.HasOne("FamilyFinance.Core.Entities.Category", "Category")
@@ -1249,6 +1484,15 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyClose", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.Transaction", b =>
@@ -1366,6 +1610,11 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("FamilyFinance.Core.Entities.ImportedDocument", b =>
                 {
                     b.Navigation("Records");
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.InstallmentPlan", b =>
+                {
+                    b.Navigation("Installments");
                 });
 #pragma warning restore 612, 618
         }

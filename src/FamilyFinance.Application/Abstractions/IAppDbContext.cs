@@ -21,6 +21,10 @@ public interface IAppDbContext
     DbSet<CategorizationRule> CategorizationRules { get; }
     DbSet<Merchant> Merchants { get; }
     DbSet<TransactionReconciliation> TransactionReconciliations { get; }
+    DbSet<CreditCardInvoice> CreditCardInvoices { get; }
+    DbSet<InstallmentPlan> InstallmentPlans { get; }
+    DbSet<Installment> Installments { get; }
+    DbSet<MonthlyClose> MonthlyCloses { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

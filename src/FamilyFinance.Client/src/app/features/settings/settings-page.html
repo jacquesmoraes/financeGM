@@ -127,8 +127,16 @@
             <div>
               <strong>{{ card.name }}</strong>
               <div class="muted">{{ card.institutionName }} · {{ card.holderDisplayName }}</div>
+              @if (card.closingDay) {
+                <div class="muted">Fecha no dia {{ card.closingDay }}@if (card.dueDay) { · vence no dia {{ card.dueDay }}}</div>
+              } @else {
+                <div class="muted">Sem dia de fechamento</div>
+              }
             </div>
-            <span class="pill">{{ card.lastFourDigits ? '•••• ' + card.lastFourDigits : 'Sem final' }}</span>
+            <div class="stack">
+              <span class="pill">{{ card.lastFourDigits ? '•••• ' + card.lastFourDigits : 'Sem final' }}</span>
+              <button class="btn btn-ghost" type="button" (click)="editCard(card)">Editar</button>
+            </div>
           </div>
         }
       </div>
@@ -164,7 +172,10 @@
             <input formControlName="dueDay" type="number" min="1" max="28">
           </label>
         </div>
-        <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar cartão</button>
+        <button class="btn btn-primary" type="submit" [disabled]="saving()">{{ editingCardId() ? 'Salvar cartão' : 'Adicionar cartão' }}</button>
+        @if (editingCardId()) {
+          <button class="btn btn-ghost" type="button" (click)="cancelCardEdit()">Cancelar edição</button>
+        }
       </form>
     </article>
   </div>

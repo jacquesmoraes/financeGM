@@ -17,7 +17,7 @@ A importação é o principal módulo do sistema. A Fase 2 entrega upload, hash,
 11. Prévia da importação.
 12. Revisão de inconsistências.
 13. Confirmação transacional.
-14. Persistência e atualização dos indicadores.
+14. Persistência, competência do cartão, faturas, parcelas projetadas e atualização do fechamento mensal.
 
 O usuário pode cancelar a prévia. Uma importação confirmada pode ser revertida, mantendo auditoria.
 
@@ -47,6 +47,9 @@ O usuário pode cancelar a prévia. Uma importação confirmada pode ser reverti
 - Quando o OFX ou o CSV informa saldo inicial e saldo final, a prévia confere se o saldo inicial mais o movimento líquido fecha com o saldo final.
 - Divergência de saldo aparece na prévia e impede a confirmação. Sem os dois saldos, o valor declarado é só exibido.
 - A conferência usa todos os lançamentos extraídos do documento, inclusive duplicidades, e preserva o saldo original informado no arquivo.
+- Com o dia de fechamento informado, a compra no cartão entra na competência da fatura correspondente.
+- Parcelas são lidas da descrição quando o texto traz um marcador genérico como `n/m` ou `PARC n/m`.
+- Parcelas futuras ficam projetadas e não entram como despesa realizada.
 - PDF composto apenas por imagens deve informar a necessidade de OCR.
 - Parsers institucionais cobrem apenas layouts observados em amostra local.
 - Layouts bancários não serão inventados.

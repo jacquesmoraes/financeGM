@@ -1,3 +1,21 @@
+.filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.9rem;
+  align-items: end;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+}
+
+.check input {
+  width: auto;
+}
+
 .table-wrap {
   overflow: auto;
 }
@@ -12,4 +30,15 @@ td {
   text-align: left;
   padding: 0.7rem 0.4rem;
   border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+td select {
+  min-width: 12rem;
+}
+
+@media (max-width: 900px) {
+  .filters {
+    grid-template-columns: 1fr;
+  }
 }

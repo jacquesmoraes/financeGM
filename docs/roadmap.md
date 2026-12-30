@@ -11,6 +11,9 @@ Este roteiro posiciona o que já existe, a etapa intermediária de correções e
 
 - Fase 2: parsers institucionais dos layouts observados, com o relatório de posição da XP ainda pendente de amostra.
 - Fase 3: categorias, regras, revisão de pendências, conciliação sugerida e rastreabilidade inicial.
+- Fase 4: dashboard, filtros, histórico de movimentações e análise de despesas.
+- Fase 5: faturas, competência do cartão, parcelas e projeções.
+- Fase 6: fechamento mensal e qualidade dos dados.
 
 ## Fases seguintes
 
@@ -24,18 +27,17 @@ Concluída nesta etapa: categorização por regras, revisão de pendências, con
 
 ### Fase 4
 
-- Movimentações com filtros, categorias e revisão.
-- Indicadores reais da visão geral, sem valores fictícios.
+Concluída nesta etapa: dashboard com indicadores e gráficos reais, filtros, histórico de movimentações com revisão de categorias e análise de despesas por competência.
+
+Indicadores de patrimônio, orçamento, metas e fechamento de fatura permanecem nas fases seguintes. O saldo disponível só aparece quando um extrato confirmado declara o saldo da conta.
 
 ### Fase 5
 
-- Faturas, competência do cartão, parcelas e projeções.
+Concluída nesta etapa: faturas por competência, parcelas identificadas na descrição e projeções futuras que não entram como despesa realizada. O orçamento familiar permanece para uma etapa posterior.
 
 ### Fase 6
 
-- Fechamento mensal: documentos esperados, importados, instituições pendentes, revisões, divergências, status, data e responsável.
-- Qualidade dos dados: percentual categorizado, duplicidades pendentes, inconsistências, documentos sem interpretação, movimentações sem conciliação e cobertura documental do mês.
-- Um mês só pode ser considerado completo com documentos esperados conferidos, não apenas porque existem lançamentos.
+Concluída nesta etapa: fechamento mensal com documentos esperados derivados das contas e cartões ativos, qualidade dos dados e bloqueio do fechamento enquanto a cobertura documental ou as pendências não estiverem conferidas.
 
 ### Fase 7
 

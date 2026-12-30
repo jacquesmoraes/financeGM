@@ -1,0 +1,31 @@
+using FamilyFinance.Application.Contracts;
+using FamilyFinance.Application.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FamilyFinance.API.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/monthly-close")]
+public sealed class MonthlyCloseController : ControllerBase
+{
+    private readonly MonthlyCloseService _closes;
+
+    public MonthlyCloseController(MonthlyCloseService closes)
+    {
+        _closes = closes;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<MonthlyCloseDto>> Get([FromQuery] string? competenceMonth, CancellationToken cancellationToken)
+        => Ok(await _closes.GetAsync(competenceMonth, cancellationToken));
+
+    [HttpPost("{competenceMonth}/close")]
+    public async Task<ActionResult<MonthlyCloseDto>> Close(string competenceMonth, CancellationToken cancellationToken)
+        => Ok(await _closes.CloseAsync(competenceMonth, cancellationToken));
+
+    [HttpPost("{competenceMonth}/reopen")]
+    public async Task<ActionResult<MonthlyCloseDto>> Reopen(string competenceMonth, CancellationToken cancellationToken)
+        => Ok(await _closes.ReopenAsync(competenceMonth, cancellationToken));
+}

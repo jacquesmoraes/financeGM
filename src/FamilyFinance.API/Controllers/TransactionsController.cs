@@ -26,9 +26,27 @@ public sealed class TransactionsController : ControllerBase
         [FromQuery] Guid? creditCardId,
         [FromQuery] TransactionKind? kind,
         [FromQuery] bool? pendingOnly,
+        [FromQuery] Guid? categoryId,
+        [FromQuery] Guid? institutionId,
+        [FromQuery] Guid? holderUserId,
+        [FromQuery] string? search,
+        [FromQuery] string? competenceMonth,
+        [FromQuery] string? cashFlow,
         CancellationToken cancellationToken)
     {
-        var filter = new TransactionFilter(from, to, accountId, creditCardId, kind, pendingOnly);
+        var filter = new TransactionFilter(
+            from,
+            to,
+            accountId,
+            creditCardId,
+            kind,
+            pendingOnly,
+            categoryId,
+            institutionId,
+            holderUserId,
+            search,
+            competenceMonth,
+            cashFlow);
         return Ok(await _transactions.ListAsync(filter, cancellationToken));
     }
 

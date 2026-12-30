@@ -1,0 +1,129 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Despesas</h1>
+      <p class="muted">A visão por competência usa o mês gravado em cada lançamento. Pagamentos de fatura e transferências ficam de fora.</p>
+    </div>
+  </header>
+
+  <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
+    <label>Competência
+      <input type="month" formControlName="competenceMonth">
+    </label>
+    <label>Titular
+      <select formControlName="holderUserId">
+        <option value="">Todos</option>
+        @for (member of members(); track member.userId) {
+          <option [value]="member.userId">{{ member.displayName }}</option>
+        }
+      </select>
+    </label>
+    <label>Instituição
+      <select formControlName="institutionId">
+        <option value="">Todas</option>
+        @for (institution of institutions(); track institution.id) {
+          <option [value]="institution.id">{{ institution.name }}</option>
+        }
+      </select>
+    </label>
+    <label>Conta
+      <select formControlName="accountId">
+        <option value="">Todas</option>
+        @for (account of accounts(); track account.id) {
+          <option [value]="account.id">{{ account.name }}</option>
+        }
+      </select>
+    </label>
+    <label>Cartão
+      <select formControlName="creditCardId">
+        <option value="">Todos</option>
+        @for (card of cards(); track card.id) {
+          <option [value]="card.id">{{ card.name }}</option>
+        }
+      </select>
+    </label>
+    <label>Categoria
+      <select formControlName="categoryId">
+        <option value="">Todas</option>
+        @for (category of categories(); track category.id) {
+          <option [value]="category.id">{{ category.displayName }}</option>
+        }
+      </select>
+    </label>
+    <button class="btn btn-primary" type="submit">Aplicar filtros</button>
+  </form>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (analysis(); as data) {
+    @if (!data.hasTransactions) {
+      <article class="card empty-state">
+        <h2>Sem despesas confirmadas</h2>
+        <p class="muted">Importe extratos e faturas para analisar as despesas reais por competência.</p>
+        <a class="btn btn-primary" routerLink="/importacoes">Importar documento</a>
+      </article>
+    } @else {
+      <div class="grid-3">
+        <article class="card">
+          <p class="muted">Despesas da competência</p>
+          <h2>{{ data.total | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </article>
+        <article class="card">
+          <p class="muted">Mês anterior</p>
+          <h2>{{ data.previousTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </article>
+        <article class="card">
+          <p class="muted">Variação</p>
+          @if (data.changePercent !== null) {
+            <h2>{{ data.changePercent | number:'1.1-1' }}%</h2>
+          } @else {
+            <h2>—</h2>
+            <p class="muted">Sem base no mês anterior para comparar.</p>
+          }
+        </article>
+      </div>
+
+      <article class="card">
+        <h2>Distribuição por categoria</h2>
+        @if (data.byCategory.length === 0) {
+          <p class="muted">Não há despesas nesta competência.</p>
+        } @else {
+          <app-chart-panel [options]="categoryChart()" />
+          <div class="list">
+            @for (item of data.byCategory; track item.name) {
+              <button class="list-item category-row" type="button" (click)="openCategory(item.categoryId)">
+                <span>{{ item.name }}</span>
+                <strong>{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · {{ item.sharePercent | number:'1.1-1' }}%</strong>
+              </button>
+            }
+          </div>
+        }
+      </article>
+
+      <article class="card table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Descrição</th>
+              <th>Categoria</th>
+              <th>Valor</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of data.items; track item.id) {
+              <tr>
+                <td>{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
+                <td>{{ item.originalDescription }}</td>
+                <td>{{ item.categoryName || 'Pendente' }}</td>
+                <td>{{ (item.kind === 'Refund' ? 1 : -1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </article>
+    }
+  }
+</section>

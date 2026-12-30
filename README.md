@@ -2,7 +2,7 @@
 
 Sistema web de gestão financeira familiar. A alimentação dos dados ocorre por importação de extratos, faturas e relatórios, sem Open Finance.
 
-A fundação cobre autenticação, workspace, contas e cartões. A Fase 2 acrescenta upload, prévia e confirmação de OFX/CSV/PDF, com parsers para os layouts observados de BB, Bradesco Amex, XP e Inter. O relatório de posição da XP ainda depende de amostra. Categorização, faturas e dashboards ficam para as fases seguintes.
+A fundação cobre autenticação, workspace, contas e cartões. A importação aceita OFX/CSV/PDF, com parsers para os layouts observados de BB, Bradesco Amex, XP e Inter. O relatório de posição da XP ainda depende de amostra. Categorização, conciliação, dashboard, despesas, faturas e fechamento mensal já usam apenas lançamentos confirmados. Orçamento, investimentos e patrimônio ficam para as fases seguintes.
 
 ## Stack
 

@@ -48,9 +48,14 @@ A Fase 2 persiste ImportBatch, ImportedDocument, ImportRecord e Transaction.
 
 A Fase 3 persiste Category, CategorizationRule, Merchant e TransactionReconciliation.
 
+A Fase 4 não cria entidades novas. Dashboard e despesas agregam transações confirmadas: caixa por `TransactionDate` e despesas por `CompetenceMonth`. Pagamento de fatura, transferência e investimento ficam fora de receitas e despesas.
+
+A Fase 5 persiste CreditCardInvoice, InstallmentPlan e Installment. A competência do cartão usa o dia de fechamento quando informado. Parcelas projetadas não são despesas realizadas.
+
+A Fase 6 persiste MonthlyClose. Os documentos esperados do mês saem das contas e cartões ativos. Um mês só fecha com esses documentos conferidos.
+
 Ainda ficam para fases seguintes:
 
-- CreditCardInvoice, InstallmentPlan, Installment
 - Budget, BudgetCategory
 - InvestmentAsset, InvestmentPosition, InvestmentTransaction
 - Asset, Liability, AssetValuation

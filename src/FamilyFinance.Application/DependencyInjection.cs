@@ -16,11 +16,14 @@ public static class DependencyInjection
         services.AddScoped<InstitutionService>();
         services.AddScoped<AccountService>();
         services.AddScoped<CreditCardService>();
+        services.AddScoped<InvoiceService>();
         services.AddScoped<ImportService>();
         services.AddScoped<TransactionService>();
+        services.AddScoped<DashboardService>();
         services.AddScoped<CategorizationService>();
         services.AddScoped<CategoryService>();
         services.AddScoped<ReconciliationService>();
+        services.AddScoped<MonthlyCloseService>();
         return services;
     }
 }

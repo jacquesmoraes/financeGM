@@ -129,4 +129,10 @@ public sealed record TransactionFilter(
     Guid? AccountId,
     Guid? CreditCardId,
     TransactionKind? Kind,
-    bool? PendingOnly = null);
+    bool? PendingOnly = null,
+    Guid? CategoryId = null,
+    Guid? InstitutionId = null,
+    Guid? HolderUserId = null,
+    string? Search = null,
+    string? CompetenceMonth = null,
+    string? CashFlow = null);

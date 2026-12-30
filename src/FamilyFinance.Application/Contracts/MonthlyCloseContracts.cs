@@ -1,0 +1,38 @@
+using FamilyFinance.Core.Enums;
+
+namespace FamilyFinance.Application.Contracts;
+
+public sealed record ExpectedDocumentDto(
+    Guid InstitutionId,
+    string InstitutionName,
+    Guid? AccountId,
+    Guid? CreditCardId,
+    string TargetName,
+    FinancialDocumentType DocumentType,
+    bool Imported,
+    Guid? ImportedDocumentId,
+    Guid? ImportBatchId);
+
+public sealed record DataQualityDto(
+    decimal CategorizedPercent,
+    decimal DocumentCoveragePercent,
+    int PendingReviewCount,
+    int PendingDuplicateCount,
+    int DivergenceCount,
+    int UninterpretedDocumentCount,
+    int UnreconciledCount,
+    int TransactionCount,
+    int CategorizedCount);
+
+public sealed record MonthlyCloseDto(
+    string CompetenceMonth,
+    MonthlyCloseStatus Status,
+    bool CanClose,
+    string? BlockReason,
+    DateTimeOffset? ClosedAt,
+    Guid? ClosedByUserId,
+    string? ClosedByDisplayName,
+    IReadOnlyList<ExpectedDocumentDto> ExpectedDocuments,
+    IReadOnlyList<string> PendingInstitutions,
+    DataQualityDto Quality,
+    IReadOnlyList<string> Notes);
