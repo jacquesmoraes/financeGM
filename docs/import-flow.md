@@ -75,4 +75,4 @@ Documentos previstos para o ambiente pessoal:
 4. Extrato de movimentações da XP Investimentos
 5. Relatório de posição de investimentos da XP
 
-Os layouts observados cobrem extrato e fatura Mastercard do BB via OFX/CSV genéricos, fatura Amex do Bradesco em PDF, movimentações da XP em CSV/OFX, posição da XP em XLSX e extrato/fatura do Inter. Planilhas XLSX tabulares usam o parser genérico e o mesmo mapeamento de colunas do CSV. A posição da XP reconhece a aba observada, as seções de fundos e ações e os totais declarados. A confirmação registra o documento sem criar lançamentos de caixa.
+Os layouts observados cobrem extrato e fatura Mastercard do BB via OFX/CSV genéricos, fatura Amex do Bradesco em PDF, movimentações da XP em CSV/OFX, posição da XP em XLSX e extrato/fatura do Inter. Planilhas XLSX tabulares usam o parser genérico e o mesmo mapeamento de colunas do CSV. A posição da XP reconhece a aba observada, as seções de fundos e ações e os totais declarados. A confirmação registra o documento sem criar lançamentos de caixa e grava a posição dos ativos reconhecidos.

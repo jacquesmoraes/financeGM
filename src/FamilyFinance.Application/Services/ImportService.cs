@@ -32,6 +32,7 @@ public sealed class ImportService
     private readonly InvoiceService _invoices;
     private readonly ContributionReviewService _contributions;
     private readonly MonthlyCloseService _monthlyCloses;
+    private readonly InvestmentPortfolioService _investments;
 
     public ImportService(
         IAppDbContext db,
@@ -46,7 +47,8 @@ public sealed class ImportService
         ReconciliationService reconciliation,
         InvoiceService invoices,
         ContributionReviewService contributions,
-        MonthlyCloseService monthlyCloses)
+        MonthlyCloseService monthlyCloses,
+        InvestmentPortfolioService investments)
     {
         _db = db;
         _currentUser = currentUser;
@@ -61,6 +63,7 @@ public sealed class ImportService
         _invoices = invoices;
         _contributions = contributions;
         _monthlyCloses = monthlyCloses;
+        _investments = investments;
     }
 
     public async Task<IReadOnlyList<ImportBatchSummaryDto>> ListAsync(CancellationToken cancellationToken)
@@ -409,6 +412,7 @@ public sealed class ImportService
         await _reconciliation.SuggestAsync(cancellationToken);
         await _invoices.RebuildAsync(cancellationToken);
         await _contributions.RefreshAsync(cancellationToken);
+        await _investments.PersistConfirmedBatchAsync(batch.Id, cancellationToken);
         await _monthlyCloses.ReopenMonthsTouchedByBatchAsync(batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }
@@ -466,6 +470,7 @@ public sealed class ImportService
         await _reconciliation.InvalidateForTransactionsAsync(transactions.Select(x => x.Id).ToList(), cancellationToken);
         await _invoices.RebuildAsync(cancellationToken);
         await _contributions.RefreshAsync(cancellationToken);
+        await _investments.ReverseBatchAsync(batch.Id, cancellationToken);
         await _monthlyCloses.ReopenMonthsTouchedByBatchAsync(batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }
@@ -697,6 +702,11 @@ public sealed class ImportService
             InstallmentNumber = parsed.InstallmentNumber,
             InstallmentTotal = parsed.InstallmentTotal,
             SourcePage = parsed.SourcePage,
+            AssetClass = parsed.AssetClass,
+            Quantity = parsed.Quantity,
+            AppliedAmount = parsed.AppliedAmount,
+            NetAmount = parsed.NetAmount,
+            AllocationPercent = parsed.AllocationPercent,
             Status = ImportRecordStatus.Ready,
             IncludeOnConfirm = true,
             Fingerprint = TransactionFingerprint.Create(

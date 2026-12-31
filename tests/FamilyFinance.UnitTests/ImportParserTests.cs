@@ -787,6 +787,11 @@ public sealed class ImportParserTests
         Assert.Equal(20.00m, result.Balances?.AvailableBalance);
         Assert.Equal(100.00m, result.Transactions[0].SignedAmount);
         Assert.Equal(50.00m, result.Transactions[1].SignedAmount);
+        Assert.Equal("Renda Fixa", result.Transactions[0].AssetClass);
+        Assert.Equal(90.00m, result.Transactions[0].AppliedAmount);
+        Assert.Equal(95.00m, result.Transactions[0].NetAmount);
+        Assert.Equal("Renda Variável Brasil", result.Transactions[1].AssetClass);
+        Assert.Equal(5m, result.Transactions[1].Quantity);
         Assert.Empty(result.RejectedLines ?? []);
     }
 

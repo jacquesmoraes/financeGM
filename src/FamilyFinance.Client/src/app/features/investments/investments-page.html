@@ -1,0 +1,126 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Investimentos</h1>
+      <p class="muted">A carteira usa posições confirmadas. A variação do saldo só vira rentabilidade depois de descontar aportes e resgates.</p>
+    </div>
+  </header>
+
+  <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
+    <label>Posição até
+      <input type="date" formControlName="asOf">
+    </label>
+    <button class="btn btn-primary" type="submit">Aplicar</button>
+  </form>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (overview(); as data) {
+    @for (note of data.notes; track note) {
+      <p class="muted">{{ note }}</p>
+    }
+
+    <div class="grid-3">
+      <article class="card">
+        <p class="muted">Valor de mercado</p>
+        <h2>{{ data.hasPositions ? (data.marketValue | currency:'BRL':'symbol':'1.2-2':'pt-BR') : '—' }}</h2>
+        @if (data.asOf) {
+          <p class="muted">Referência {{ data.asOf | date:'dd/MM/yyyy' }}</p>
+        }
+      </article>
+      <article class="card">
+        <p class="muted">Valor aplicado</p>
+        <h2>{{ data.appliedAmount !== null ? (data.appliedAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR') : '—' }}</h2>
+      </article>
+      <article class="card">
+        <p class="muted">Patrimônio financeiro</p>
+        <h2>{{ data.hasPositions ? (data.financialWealth | currency:'BRL':'symbol':'1.2-2':'pt-BR') : '—' }}</h2>
+        <p class="muted">Inclui saldo disponível informado na posição</p>
+      </article>
+      <article class="card">
+        <p class="muted">Capital aportado líquido</p>
+        <h2>{{ data.netContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        <p class="muted">Bruto {{ data.grossContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · resgates {{ data.externalRedemptions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+      </article>
+      <article class="card">
+        <p class="muted">Rendimentos e dividendos</p>
+        <h2>{{ data.yields + data.dividends | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+      </article>
+      <article class="card">
+        <p class="muted">Rentabilidade do intervalo</p>
+        <h2>{{ data.periodReturnPercent !== null ? (data.periodReturnPercent | number:'1.0-1') + '%' : '—' }}</h2>
+        @if (data.periodGain !== null) {
+          <p class="muted">Ganho {{ data.periodGain | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+        }
+        @if (data.returnNote) {
+          <p class="muted">{{ data.returnNote }}</p>
+        }
+      </article>
+    </div>
+
+    @if (data.hasPositions) {
+      <article class="card">
+        <h2>Evolução da carteira</h2>
+        <app-chart-panel [options]="evolutionChart()" />
+      </article>
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>Distribuição por classe</h2>
+          <app-chart-panel [options]="classChart()" />
+        </article>
+        <article class="card">
+          <h2>Distribuição por instituição</h2>
+          <app-chart-panel [options]="institutionChart()" />
+        </article>
+      </div>
+
+      <article class="card">
+        <h2>Posição atual</h2>
+        <div class="list">
+          @for (item of data.holdings; track item.assetId) {
+            <div class="list-item">
+              <div>
+                <strong>{{ item.name }}</strong>
+                <div class="muted">
+                  {{ item.assetClass }} · {{ item.institutionName }} · {{ item.accountName }}
+                  @if (item.quantity !== null) {
+                    · qtd {{ item.quantity | number:'1.0-4' }}
+                  }
+                  · {{ item.originalFileName || 'Sem documento' }}
+                </div>
+              </div>
+              <div>
+                <strong>{{ item.marketValue | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+                @if (item.appliedAmount !== null) {
+                  <div class="muted">Aplicado {{ item.appliedAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</div>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </article>
+    }
+
+    <article class="card">
+      <h2>Histórico de aportes e movimentações</h2>
+      @if (data.movements.length === 0) {
+        <p class="muted">Ainda não há movimentação confirmada na conta de investimentos.</p>
+      } @else {
+        <div class="list">
+          @for (item of data.movements; track item.id) {
+            <div class="list-item">
+              <div>
+                <strong>{{ item.description }}</strong>
+                <div class="muted">{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ movementLabel(item.kind) }} · {{ item.accountName }}</div>
+              </div>
+              <span>{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
+            </div>
+          }
+        </div>
+      }
+    </article>
+  }
+</section>

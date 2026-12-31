@@ -1,0 +1,16 @@
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 240px) auto;
+  gap: 0.9rem;
+  align-items: end;
+}
+
+.card h2 {
+  margin: 0.2rem 0 0.4rem;
+}
+
+@media (max-width: 900px) {
+  .filters {
+    grid-template-columns: 1fr;
+  }
+}

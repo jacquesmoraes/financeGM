@@ -23,6 +23,7 @@ public sealed class ReportService
     private readonly MonthlyCloseService _closes;
     private readonly IReportPdfRenderer _pdf;
     private readonly BudgetService _budget;
+    private readonly InvestmentPortfolioService _investments;
 
     public ReportService(
         IAppDbContext db,
@@ -30,7 +31,8 @@ public sealed class ReportService
         DashboardService dashboard,
         MonthlyCloseService closes,
         IReportPdfRenderer pdf,
-        BudgetService budget)
+        BudgetService budget,
+        InvestmentPortfolioService investments)
     {
         _db = db;
         _currentUser = currentUser;
@@ -38,6 +40,7 @@ public sealed class ReportService
         _closes = closes;
         _pdf = pdf;
         _budget = budget;
+        _investments = investments;
     }
 
     public Task<FinancialReportDto> GetMonthlyAsync(int? year, int? month, string? view, CancellationToken cancellationToken)
@@ -153,7 +156,11 @@ public sealed class ReportService
         notes.Add(budget.Available
             ? "O orçamento do relatório usa os limites gravados e as despesas confirmadas da competência."
             : budget.Note);
-        notes.Add("Evolução de investimentos, patrimônio e metas ainda não entram neste relatório porque esses módulos não foram implementados.");
+        var investments = await _investments.GetReportSectionAsync(year, month, cancellationToken);
+        notes.Add(investments.Available
+            ? "A evolução da carteira usa a última posição confirmada e não trata variação patrimonial como rentabilidade sem aportes e resgates."
+            : investments.Note);
+        notes.Add("Patrimônio e metas ainda não entram neste relatório porque esses módulos não foram implementados.");
 
         return new FinancialReportDto(
             kind,
@@ -185,7 +192,7 @@ public sealed class ReportService
             months,
             lines,
             budget,
-            Unavailable("A evolução da carteira ainda não é acompanhada. Aportes externos aparecem só como indicador de caixa."),
+            investments,
             Unavailable("O patrimônio líquido ainda não é registrado."),
             Unavailable("As metas financeiras ainda não são acompanhadas."));
     }

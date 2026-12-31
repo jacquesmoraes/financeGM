@@ -55,6 +55,7 @@ public sealed class ReportTests : IClassFixture<ApiFactory>, IAsyncLifetime
             Assert.NotNull(line.ImportRecordId);
             Assert.NotNull(line.ImportedDocumentId);
         });
+        Assert.False(report.Investments.Available);
         Assert.Contains(report.Notes, note => note.Contains("não foram implementados", StringComparison.OrdinalIgnoreCase));
     }
 

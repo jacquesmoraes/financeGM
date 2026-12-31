@@ -29,6 +29,9 @@ public interface IAppDbContext
     DbSet<MonthlyBudget> MonthlyBudgets { get; }
     DbSet<BudgetCategoryLimit> BudgetCategoryLimits { get; }
     DbSet<AnnualBudget> AnnualBudgets { get; }
+    DbSet<InvestmentAsset> InvestmentAssets { get; }
+    DbSet<InvestmentPosition> InvestmentPositions { get; }
+    DbSet<InvestmentTransaction> InvestmentTransactions { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

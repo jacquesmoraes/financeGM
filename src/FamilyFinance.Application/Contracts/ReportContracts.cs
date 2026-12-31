@@ -60,7 +60,7 @@ public sealed record FinancialReportDto(
     IReadOnlyList<AnnualMonthStatusDto> Months,
     IReadOnlyList<ReportTraceLineDto> Lines,
     BudgetReportSectionDto Budget,
-    UnavailableSectionDto Investments,
+    InvestmentReportSectionDto Investments,
     UnavailableSectionDto NetWorth,
     UnavailableSectionDto Goals);
 

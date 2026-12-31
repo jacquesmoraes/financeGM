@@ -19,7 +19,7 @@ Este roteiro posiciona o que já existe, a etapa intermediária de correções e
 
 ### Fase 2 restante
 
-- A posição da XP em XLSX já é importada. A gestão completa de ativos permanece na fase de investimentos.
+- A posição da XP em XLSX já é importada e alimenta a carteira de investimentos.
 
 ### Fase 3
 
@@ -41,11 +41,15 @@ Concluída nesta etapa: fechamento mensal com documentos esperados derivados das
 
 ### Fase 7
 
-Concluída nesta etapa: relatórios mensais e anuais, exportação em PDF, CSV e JSON, e rastreio do total até o documento de origem. Investimentos, patrimônio e metas continuam fora e aparecem como seções indisponíveis.
+Concluída nesta etapa: relatórios mensais e anuais, exportação em PDF, CSV e JSON, e rastreio do total até o documento de origem. Patrimônio e metas continuam fora e aparecem como seções indisponíveis.
 
 ### Orçamento
 
 Concluído nesta etapa: limite mensal de despesas familiares, tetos por categoria e subcategoria, metas mensal e anual de aportes, planejado versus realizado, percentual consumido, valor restante, categorias acima do orçamento, evolução mensal e projeção de fechamento quando houver dados suficientes. Os limites só existem depois de gravados.
+
+### Investimentos
+
+Concluído nesta etapa: posições confirmadas viram carteira, com valor de mercado, valor aplicado quando informado, distribuição por classe e instituição, evolução do patrimônio financeiro e do capital aportado, histórico de movimentações e rentabilidade apenas quando houver duas posições e os fluxos externos do intervalo.
 
 ### Segurança contínua, antes de qualquer hospedagem
 
@@ -70,4 +74,4 @@ O fechamento mensal e os relatórios já estão no produto. A comparação de co
 
 ## Fora desta etapa
 
-Patrimônio, investimentos, metas e Open Finance continuam depois da estabilização das fases acima.
+Patrimônio, metas e Open Finance continuam depois da estabilização das fases acima.

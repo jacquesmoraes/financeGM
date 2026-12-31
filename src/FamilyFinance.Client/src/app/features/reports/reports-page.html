@@ -172,7 +172,16 @@
           } @else {
             <p class="muted">{{ data.budget.note }}</p>
           }
-          <p class="muted">{{ data.investments.note }}</p>
+          @if (data.investments.available) {
+            <p>Carteira a mercado {{ data.investments.marketValue !== null ? (data.investments.marketValue | currency:'BRL':'symbol':'1.2-2':'pt-BR') : '—' }}</p>
+            <p>Aportes líquidos {{ data.investments.netContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            @if (data.investments.periodReturnPercent !== null) {
+              <p>Rentabilidade {{ data.investments.periodReturnPercent | number:'1.0-1' }}%</p>
+            }
+            <p class="muted">{{ data.investments.note }}</p>
+          } @else {
+            <p class="muted">{{ data.investments.note }}</p>
+          }
           <p class="muted">{{ data.netWorth.note }}</p>
           <p class="muted">{{ data.goals.note }}</p>
         </article>

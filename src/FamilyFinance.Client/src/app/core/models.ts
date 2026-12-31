@@ -94,6 +94,16 @@ export type ReconciliationStatus = 'Suggested' | 'Confirmed' | 'Rejected' | 'Und
 export type InvoiceStatus = 'Open' | 'Closed' | 'Paid' | 'PartiallyPaid' | 'Overdue';
 export type InstallmentStatus = 'Projected' | 'Posted' | 'Cancelled';
 export type MonthlyCloseStatus = 'Open' | 'Closed';
+export type InvestmentMovementKind =
+  | 'Contribution'
+  | 'ExternalRedemption'
+  | 'Application'
+  | 'InternalRedemption'
+  | 'Yield'
+  | 'Dividend'
+  | 'Maturity'
+  | 'Transfer'
+  | 'Other';
 
 export interface CategoryDto {
   id: string;
@@ -535,6 +545,86 @@ export interface BudgetReportSectionDto {
   realizedAnnualContributions: number;
 }
 
+export interface InvestmentHoldingDto {
+  assetId: string;
+  accountId: string;
+  accountName: string;
+  institutionId: string;
+  institutionName: string;
+  holderUserId: string | null;
+  name: string;
+  assetClass: string;
+  referenceDate: string;
+  quantity: number | null;
+  appliedAmount: number | null;
+  marketValue: number;
+  netAmount: number | null;
+  allocationPercent: number | null;
+  importedDocumentId: string | null;
+  originalFileName: string | null;
+}
+
+export interface InvestmentSliceDto {
+  name: string;
+  amount: number;
+  sharePercent: number;
+}
+
+export interface InvestmentEvolutionPointDto {
+  referenceDate: string;
+  marketValue: number;
+  appliedAmount: number | null;
+  contributedCapital: number;
+}
+
+export interface InvestmentMovementDto {
+  id: string;
+  transactionDate: string;
+  description: string;
+  amount: number;
+  direction: CashDirection;
+  kind: InvestmentMovementKind;
+  accountName: string;
+  transactionId: string | null;
+  importedDocumentId: string | null;
+  originalFileName: string | null;
+}
+
+export interface InvestmentOverviewDto {
+  asOf: string | null;
+  hasPositions: boolean;
+  indicatorsPartial: boolean;
+  marketValue: number;
+  appliedAmount: number | null;
+  availableCash: number;
+  financialWealth: number;
+  grossContributions: number;
+  externalRedemptions: number;
+  netContributions: number;
+  yields: number;
+  dividends: number;
+  periodGain: number | null;
+  periodReturnPercent: number | null;
+  returnNote: string | null;
+  holdings: InvestmentHoldingDto[];
+  byClass: InvestmentSliceDto[];
+  byInstitution: InvestmentSliceDto[];
+  evolution: InvestmentEvolutionPointDto[];
+  movements: InvestmentMovementDto[];
+  notes: string[];
+}
+
+export interface InvestmentReportSectionDto {
+  available: boolean;
+  note: string;
+  marketValue: number | null;
+  appliedAmount: number | null;
+  financialWealth: number | null;
+  netContributions: number;
+  periodGain: number | null;
+  periodReturnPercent: number | null;
+}
+
 export interface ReportTraceLineDto {
   transactionId: string;
   transactionDate: string;
@@ -593,7 +683,7 @@ export interface FinancialReportDto {
   months: AnnualMonthStatusDto[];
   lines: ReportTraceLineDto[];
   budget: BudgetReportSectionDto;
-  investments: UnavailableSectionDto;
+  investments: InvestmentReportSectionDto;
   netWorth: UnavailableSectionDto;
   goals: UnavailableSectionDto;
 }

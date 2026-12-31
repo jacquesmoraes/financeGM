@@ -32,7 +32,7 @@ export const routes: Routes = [
       { path: 'fechamento', loadComponent: () => import('./features/close/close-page').then((m) => m.ClosePage) },
       { path: 'cartoes', loadComponent: () => import('./features/cards/cards-page').then((m) => m.CardsPage) },
       { path: 'orcamento', loadComponent: () => import('./features/budget/budget-page').then((m) => m.BudgetPage) },
-      { path: 'investimentos', loadComponent: () => import('./features/shared/empty-module-page').then((m) => m.EmptyModulePage), data: { title: 'Investimentos', description: 'A posição da XP será acompanhada após a importação dos relatórios de investimentos.' } },
+      { path: 'investimentos', loadComponent: () => import('./features/investments/investments-page').then((m) => m.InvestmentsPage) },
       { path: 'patrimonio', loadComponent: () => import('./features/shared/empty-module-page').then((m) => m.EmptyModulePage), data: { title: 'Patrimônio', description: 'Bens, passivos e patrimônio líquido serão registrados quando o módulo estiver disponível.' } },
       { path: 'metas', loadComponent: () => import('./features/shared/empty-module-page').then((m) => m.EmptyModulePage), data: { title: 'Metas financeiras', description: 'As metas de 2027 serão acompanhadas aqui, sem valores fictícios.' } },
       { path: 'relatorios', loadComponent: () => import('./features/reports/reports-page').then((m) => m.ReportsPage) },

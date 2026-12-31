@@ -72,6 +72,8 @@ Os relatórios mensais e anuais reutilizam esses totais. Cada linha aponta para 
 
 O orçamento compara limites gravados com o realizado da competência. Sem valor salvo, o sistema não inventa teto. Aportes usam o bruto externo. A consulta do orçamento não grava dados.
 
+A carteira de investimentos usa posições confirmadas. A rentabilidade desconta aportes e resgates externos. A consulta da carteira não grava dados.
+
 ## Infraestrutura local
 
 Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.

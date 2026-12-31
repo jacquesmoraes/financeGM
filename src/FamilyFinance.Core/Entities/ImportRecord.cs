@@ -31,6 +31,11 @@ public class ImportRecord
     public decimal? CategoryConfidence { get; set; }
     public CategorizationSource CategorizationSource { get; set; } = CategorizationSource.None;
     public bool NeedsCategoryReview { get; set; }
+    public string? AssetClass { get; set; }
+    public decimal? Quantity { get; set; }
+    public decimal? AppliedAmount { get; set; }
+    public decimal? NetAmount { get; set; }
+    public decimal? AllocationPercent { get; set; }
 
     public ImportedDocument ImportedDocument { get; set; } = null!;
 }

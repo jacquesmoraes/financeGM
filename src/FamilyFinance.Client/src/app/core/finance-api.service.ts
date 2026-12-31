@@ -11,6 +11,7 @@ import {
   CreditCardInvoiceDto,
   CsvColumnMappingDto,
   BudgetOverviewDto,
+  InvestmentOverviewDto,
   DashboardDto,
   DashboardQuery,
   ExpensesAnalysisDto,
@@ -353,6 +354,15 @@ export class FinanceApiService {
     return this.http.get<BudgetOverviewDto>('/api/budget', {
       params: new HttpParams().set('competenceMonth', competenceMonth),
     });
+  }
+
+  investments(asOf?: string) {
+    let params = new HttpParams();
+    if (asOf) {
+      params = params.set('asOf', asOf);
+    }
+
+    return this.http.get<InvestmentOverviewDto>('/api/investments', { params });
   }
 
   saveBudget(payload: {

@@ -59,6 +59,7 @@ public sealed class XpPositionXlsxParser : IDocumentParser
         var records = new List<ParsedTransaction>();
         var rejected = new List<RejectedParseLine>();
         string? section = null;
+        string? assetClass = null;
         Dictionary<string, int>? columns = null;
 
         for (var row = 1; row <= lastRow; row++)
@@ -76,6 +77,7 @@ public sealed class XpPositionXlsxParser : IDocumentParser
                 }
 
                 section = first;
+                assetClass = first;
                 columns = null;
                 continue;
             }
@@ -88,10 +90,21 @@ public sealed class XpPositionXlsxParser : IDocumentParser
             if (TryReadHeader(sheet, row, lastCol, out var header))
             {
                 columns = header;
+                if (LooksLikeAllocationLabel(first))
+                {
+                    assetClass = AllocationClass(first) ?? assetClass;
+                }
+
                 continue;
             }
 
-            if (columns is null || string.IsNullOrWhiteSpace(first) || LooksLikeAllocationLabel(first))
+            if (LooksLikeAllocationLabel(first))
+            {
+                assetClass = AllocationClass(first) ?? assetClass;
+                continue;
+            }
+
+            if (columns is null || string.IsNullOrWhiteSpace(first))
             {
                 continue;
             }
@@ -124,7 +137,12 @@ public sealed class XpPositionXlsxParser : IDocumentParser
                 null,
                 null,
                 null,
-                "POSITION"));
+                "POSITION",
+                assetClass,
+                ReadOptionalNumber(sheet, row, columns, "Qtd. total"),
+                ReadOptionalMoney(sheet, row, columns, "Valor aplicado"),
+                ReadOptionalMoney(sheet, row, columns, "Saldo líquido"),
+                ReadOptionalPercent(sheet, row, columns, "% Alocação")));
         }
 
         if (records.Count == 0 && rejected.Count == 0)
@@ -241,6 +259,58 @@ public sealed class XpPositionXlsxParser : IDocumentParser
 
     private static bool LooksLikeAllocationLabel(string value) =>
         value.Contains('%') && value.Contains('|');
+
+    private static string? AllocationClass(string value)
+    {
+        var parts = value.Split('|', 2, StringSplitOptions.TrimEntries);
+        return parts.Length == 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1] : null;
+    }
+
+    private static decimal? ReadOptionalMoney(IXLWorksheet sheet, int row, IReadOnlyDictionary<string, int> columns, string header) =>
+        columns.TryGetValue(header, out var column) && BrazilianMoneyParser.TryParse(Text(sheet.Cell(row, column)), out var amount)
+            ? amount
+            : null;
+
+    private static decimal? ReadOptionalPercent(IXLWorksheet sheet, int row, IReadOnlyDictionary<string, int> columns, string header)
+    {
+        if (!columns.TryGetValue(header, out var column))
+        {
+            return null;
+        }
+
+        var raw = Text(sheet.Cell(row, column)).Replace("%", string.Empty, StringComparison.Ordinal);
+        return BrazilianMoneyParser.TryParse(raw, out var amount) ? amount : null;
+    }
+
+    private static decimal? ReadOptionalNumber(IXLWorksheet sheet, int row, IReadOnlyDictionary<string, int> columns, string header)
+    {
+        if (!columns.TryGetValue(header, out var column))
+        {
+            return null;
+        }
+
+        var raw = Text(sheet.Cell(row, column));
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var normalized = raw.Trim().Replace(" ", string.Empty).Replace("\u00a0", string.Empty);
+        if (normalized.Contains(',') && normalized.Contains('.'))
+        {
+            normalized = normalized.LastIndexOf(',') > normalized.LastIndexOf('.')
+                ? normalized.Replace(".", string.Empty).Replace(',', '.')
+                : normalized.Replace(",", string.Empty);
+        }
+        else if (normalized.Contains(','))
+        {
+            normalized = normalized.Replace(',', '.');
+        }
+
+        return decimal.TryParse(normalized, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var quantity)
+            ? quantity
+            : null;
+    }
 
     private static string Text(IXLCell cell)
     {

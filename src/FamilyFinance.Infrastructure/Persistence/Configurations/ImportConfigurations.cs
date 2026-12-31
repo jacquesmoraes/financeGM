@@ -73,6 +73,11 @@ public sealed class ImportRecordConfiguration : IEntityTypeConfiguration<ImportR
         builder.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
         builder.Property(x => x.CategoryConfidence).HasPrecision(5, 4);
         builder.Property(x => x.CategorizationSource).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.AssetClass).HasMaxLength(120);
+        builder.Property(x => x.Quantity).HasPrecision(18, 6);
+        builder.Property(x => x.AppliedAmount).HasPrecision(18, 2);
+        builder.Property(x => x.NetAmount).HasPrecision(18, 2);
+        builder.Property(x => x.AllocationPercent).HasPrecision(9, 4);
         builder.HasIndex(x => new { x.WorkspaceId, x.Fingerprint });
     }
 }

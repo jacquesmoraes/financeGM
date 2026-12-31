@@ -27,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<MonthlyCloseService>();
         services.AddScoped<ReportService>();
         services.AddScoped<BudgetService>();
+        services.AddScoped<InvestmentPortfolioService>();
         return services;
     }
 }

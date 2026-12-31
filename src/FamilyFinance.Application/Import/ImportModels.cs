@@ -13,7 +13,12 @@ public sealed record ParsedTransaction(
     int? InstallmentNumber,
     int? InstallmentTotal,
     int? SourcePage,
-    string? SourceType = null);
+    string? SourceType = null,
+    string? AssetClass = null,
+    decimal? Quantity = null,
+    decimal? AppliedAmount = null,
+    decimal? NetAmount = null,
+    decimal? AllocationPercent = null);
 
 public sealed record RejectedParseLine(
     int LineNumber,

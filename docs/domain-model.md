@@ -58,9 +58,10 @@ A Fase 7 não cria entidades novas. Os relatórios mensais e anuais agregam lan�
 
 O orçamento persiste MonthlyBudget, BudgetCategoryLimit e AnnualBudget. Os limites só entram depois de gravados. O realizado usa despesas da competência e aportes brutos externos.
 
+A carteira persiste InvestmentAsset, InvestmentPosition e InvestmentTransaction. A posição confirmada não vira lançamento de caixa. Quantidade, valor aplicado e classe só entram quando o arquivo os informa.
+
 Ainda ficam para fases seguintes:
 
-- InvestmentAsset, InvestmentPosition, InvestmentTransaction
 - Asset, Liability, AssetValuation
 - FinancialGoal, GoalProgress
 - CrossWorkspaceLink

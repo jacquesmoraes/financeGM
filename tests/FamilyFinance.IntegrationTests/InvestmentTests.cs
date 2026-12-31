@@ -1,0 +1,141 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using FamilyFinance.Application.Contracts;
+using FamilyFinance.Core.Enums;
+
+namespace FamilyFinance.IntegrationTests;
+
+public sealed class InvestmentTests : IClassFixture<ApiFactory>, IAsyncLifetime
+{
+    private readonly ApiFactory _factory;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    public InvestmentTests(ApiFactory factory)
+    {
+        _factory = factory;
+    }
+
+    public Task InitializeAsync() => _factory.ResetDatabaseAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Confirmed_position_becomes_portfolio_without_cash_transactions()
+    {
+        var client = await AuthenticatedClientAsync();
+        var empty = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.False(empty!.HasPositions);
+        Assert.Equal(0m, empty.MarketValue);
+
+        await ImportPositionAsync(client);
+
+        var overview = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.True(overview!.HasPositions);
+        Assert.Equal(150.00m, overview.MarketValue);
+        Assert.Equal(20.00m, overview.AvailableCash);
+        Assert.Equal(170.00m, overview.FinancialWealth);
+        Assert.Equal(2, overview.Holdings.Count);
+        Assert.Contains(overview.Holdings, x => x.AppliedAmount == 90.00m);
+        Assert.Contains(overview.Holdings, x => x.Quantity == 5m);
+        Assert.Contains(overview.ByClass, x => x.Name == "Renda Fixa");
+        Assert.Null(overview.PeriodReturnPercent);
+
+        var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        Assert.Empty(transactions!);
+
+        var report = await client.GetFromJsonAsync<FinancialReportDto>("/api/reports/monthly?year=2026&month=1", JsonOptions);
+        Assert.True(report!.Investments.Available);
+        Assert.Equal(150.00m, report.Investments.MarketValue);
+
+        var again = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.Equal(overview.MarketValue, again!.MarketValue);
+    }
+
+    [Fact]
+    public async Task Reversing_position_import_removes_holdings_from_the_portfolio()
+    {
+        var client = await AuthenticatedClientAsync();
+        var preview = await ImportPositionAsync(client);
+        (await client.PostAsync($"/api/imports/{preview.Id}/reverse", null)).EnsureSuccessStatusCode();
+
+        var overview = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.False(overview!.HasPositions);
+        Assert.Empty(overview.Holdings);
+    }
+
+    private async Task<ImportPreviewDto> ImportPositionAsync(HttpClient client)
+    {
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "XP").Id,
+            "Investimentos XP",
+            AccountKind.Investment,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        accountResponse.EnsureSuccessStatusCode();
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+
+        using var workbook = new ClosedXML.Excel.XLWorkbook();
+        var sheet = workbook.AddWorksheet("Sua carteira");
+        sheet.Range("F1:G1").Merge();
+        sheet.Cell(1, 6).Value = "Conta: 000 | 15/01/2026, 10:00";
+        sheet.Cell(3, 2).Value = "Total investido";
+        sheet.Cell(3, 3).Value = "Saldo Disponível";
+        sheet.Cell(4, 2).Value = "150,00";
+        sheet.Cell(4, 3).Value = "20,00";
+        sheet.Range("A6:F6").Merge();
+        sheet.Cell(6, 1).Value = "Fundos de Investimentos";
+        sheet.Cell(8, 1).Value = "10% | Renda Fixa";
+        sheet.Cell(8, 4).Value = "Saldo";
+        sheet.Cell(8, 5).Value = "% Alocação";
+        sheet.Cell(8, 6).Value = "Valor aplicado";
+        sheet.Cell(8, 7).Value = "Saldo líquido";
+        sheet.Cell(9, 1).Value = "Fundo Sintetico RF";
+        sheet.Cell(9, 4).Value = "100,00";
+        sheet.Cell(9, 6).Value = "90,00";
+        sheet.Cell(9, 7).Value = "95,00";
+        sheet.Range("A12:F12").Merge();
+        sheet.Cell(12, 1).Value = "Ações";
+        sheet.Cell(14, 1).Value = "5% | Renda Variável Brasil";
+        sheet.Cell(14, 2).Value = "Saldo";
+        sheet.Cell(14, 3).Value = "% Alocação";
+        sheet.Cell(14, 7).Value = "Qtd. total";
+        sheet.Cell(15, 1).Value = "ABCD3";
+        sheet.Cell(15, 2).Value = "50,00";
+        sheet.Cell(15, 7).Value = "5";
+        await using var xlsx = new MemoryStream();
+        workbook.SaveAs(xlsx);
+
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(xlsx.ToArray());
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        content.Add(file, "files", "posicao.xlsx");
+        content.Add(new StringContent(account!.Id.ToString()), "accountId");
+        content.Add(new StringContent(nameof(FinancialDocumentType.InvestmentPosition)), "documentType");
+        var upload = await client.PostAsync("/api/imports", content);
+        upload.EnsureSuccessStatusCode();
+        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
+        (await client.PostAsync($"/api/imports/{preview!.Id}/confirm", null)).EnsureSuccessStatusCode();
+        return preview;
+    }
+
+    private async Task<HttpClient> AuthenticatedClientAsync()
+    {
+        var client = _factory.CreateClient(new() { HandleCookies = true });
+        var response = await client.PostAsJsonAsync("/api/setup/bootstrap", new BootstrapRequest(
+            "Ana",
+            "ana@example.com",
+            "Senha123",
+            "Família"), JsonOptions);
+        response.EnsureSuccessStatusCode();
+        var session = await response.Content.ReadFromJsonAsync<AuthResponse>(JsonOptions);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session!.AccessToken);
+        client.DefaultRequestHeaders.Add("X-Workspace-Id", session.Workspaces[0].Id.ToString());
+        return client;
+    }
+}

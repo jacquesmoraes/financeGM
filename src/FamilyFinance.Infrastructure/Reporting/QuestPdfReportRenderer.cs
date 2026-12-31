@@ -174,7 +174,11 @@ public sealed class QuestPdfReportRenderer : IReportPdfRenderer
                   + (report.Budget.RemainingExpenses is decimal remaining ? $" · restante {Money(remaining)}" : string.Empty)
                   + $" · aportes {Money(report.Budget.RealizedContributions)} · {report.Budget.Note}"
                 : $"Orçamento: {report.Budget.Note}");
-            column.Item().Text($"Investimentos: {report.Investments.Note}");
+            column.Item().Text(report.Investments.Available
+                ? $"Investimentos: mercado {(report.Investments.MarketValue is decimal market ? Money(market) : "não informado")} · aportes líquidos {Money(report.Investments.NetContributions)}"
+                  + (report.Investments.PeriodReturnPercent is decimal ret ? $" · rentabilidade {ret.ToString("0.0", Brazil)}%" : string.Empty)
+                  + $" · {report.Investments.Note}"
+                : $"Investimentos: {report.Investments.Note}");
             column.Item().Text($"Patrimônio: {report.NetWorth.Note}");
             column.Item().Text($"Metas: {report.Goals.Note}");
         });

@@ -6,7 +6,7 @@ Aceito
 
 ## Contexto
 
-A Fase 7 pede relatórios mensais e anuais, exportação em PDF e portabilidade da base de movimentações. Investimentos, patrimônio e metas ainda não existem. Os totais do dashboard já distinguem competência e caixa.
+A Fase 7 pede relatórios mensais e anuais, exportação em PDF e portabilidade da base de movimentações. Patrimônio e metas ainda não existem. Os totais do dashboard já distinguem competência e caixa.
 
 ## Decisão
 
@@ -15,7 +15,7 @@ A Fase 7 pede relatórios mensais e anuais, exportação em PDF e portabilidade 
 - Cada linha do relatório aponta para o lançamento, a categoria e o documento de origem.
 - PDF usa QuestPDF sob Community License, adequada ao uso pessoal deste sistema. PDFsharp a partir de 6.5 passou a AGPL e não entra.
 - CSV e JSON exportam a base confirmada do período, com identificadores de rastreio.
-- Sem orçamento gravado, a seção correspondente permanece indisponível. Evolução de investimentos, patrimônio e metas aparecem como seções indisponíveis, sem valores fictícios.
+- Sem orçamento gravado, a seção correspondente permanece indisponível. Sem posição confirmada, a carteira também fica indisponível. Patrimônio e metas aparecem como seções indisponíveis, sem valores fictícios.
 - Backup e restauração do PostgreSQL e dos arquivos originais continuam para a etapa de segurança antes de hospedagem.
 
 ## Consequências
