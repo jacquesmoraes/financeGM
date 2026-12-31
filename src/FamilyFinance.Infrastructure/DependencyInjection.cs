@@ -6,6 +6,7 @@ using FamilyFinance.Infrastructure.Auth;
 using FamilyFinance.Infrastructure.Identity;
 using FamilyFinance.Infrastructure.Import;
 using FamilyFinance.Infrastructure.Persistence;
+using FamilyFinance.Infrastructure.Reporting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -30,6 +31,7 @@ public static class DependencyInjection
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<IFileStorage, LocalFileStorage>();
+        services.AddScoped<IReportPdfRenderer, QuestPdfReportRenderer>();
         services.AddScoped<IDocumentFormatDetector, DocumentFormatDetector>();
         services.AddScoped<IPdfTextExtractor, PdfPigTextExtractor>();
         services.AddScoped<ISpreadsheetTextExtractor, ClosedXmlSpreadsheetTextExtractor>();

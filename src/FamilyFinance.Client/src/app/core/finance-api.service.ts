@@ -10,9 +10,11 @@ import {
   CreditCardDto,
   CreditCardInvoiceDto,
   CsvColumnMappingDto,
+  BudgetOverviewDto,
   DashboardDto,
   DashboardQuery,
   ExpensesAnalysisDto,
+  FinancialReportDto,
   FinancialDocumentType,
   ImportBatchSummaryDto,
   ImportPreviewDto,
@@ -188,6 +190,8 @@ export class FinanceApiService {
     search?: string;
     competenceMonth?: string;
     cashFlow?: string;
+    competenceFrom?: string;
+    competenceTo?: string;
   }) {
     let params = new HttpParams();
     if (filters?.from) params = params.set('from', filters.from);
@@ -202,7 +206,41 @@ export class FinanceApiService {
     if (filters?.search) params = params.set('search', filters.search);
     if (filters?.competenceMonth) params = params.set('competenceMonth', filters.competenceMonth);
     if (filters?.cashFlow) params = params.set('cashFlow', filters.cashFlow);
+    if (filters?.competenceFrom) params = params.set('competenceFrom', filters.competenceFrom);
+    if (filters?.competenceTo) params = params.set('competenceTo', filters.competenceTo);
     return this.http.get<TransactionDto[]>('/api/transactions', { params });
+  }
+
+  monthlyReport(year: number, month: number, view: string) {
+    return this.http.get<FinancialReportDto>('/api/reports/monthly', {
+      params: new HttpParams().set('year', String(year)).set('month', String(month)).set('view', view),
+    });
+  }
+
+  annualReport(year: number, view: string) {
+    return this.http.get<FinancialReportDto>('/api/reports/annual', {
+      params: new HttpParams().set('year', String(year)).set('view', view),
+    });
+  }
+
+  monthlyReportPdf(year: number, month: number, view: string) {
+    return this.http.get('/api/reports/monthly/pdf', {
+      params: new HttpParams().set('year', String(year)).set('month', String(month)).set('view', view),
+      responseType: 'blob',
+    });
+  }
+
+  annualReportPdf(year: number, view: string) {
+    return this.http.get('/api/reports/annual/pdf', {
+      params: new HttpParams().set('year', String(year)).set('view', view),
+      responseType: 'blob',
+    });
+  }
+
+  exportMovements(format: 'csv' | 'json', year: number, month: number | undefined, view: string) {
+    let params = new HttpParams().set('format', format).set('year', String(year)).set('view', view);
+    if (month) params = params.set('month', String(month));
+    return this.http.get('/api/reports/export', { params, responseType: 'blob' });
   }
 
   dashboard(filters?: DashboardQuery) {
@@ -309,5 +347,21 @@ export class FinanceApiService {
 
   reopenMonth(competenceMonth: string) {
     return this.http.post<MonthlyCloseDto>(`/api/monthly-close/${competenceMonth}/reopen`, {});
+  }
+
+  budget(competenceMonth: string) {
+    return this.http.get<BudgetOverviewDto>('/api/budget', {
+      params: new HttpParams().set('competenceMonth', competenceMonth),
+    });
+  }
+
+  saveBudget(payload: {
+    competenceMonth: string;
+    familyExpenseLimit: number | null;
+    monthlyContributionTarget: number | null;
+    annualContributionTarget: number | null;
+    categoryLimits: { categoryId: string; limitAmount: number | null }[];
+  }) {
+    return this.http.put<BudgetOverviewDto>('/api/budget', payload);
   }
 }

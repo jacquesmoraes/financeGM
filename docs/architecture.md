@@ -68,6 +68,10 @@ A fatura do cartão guarda competência, datas importadas, total declarado e tot
 
 O dashboard escolhe competência ou caixa de forma explícita. A data da compra permanece no lançamento. Intervalo de datas não expande o mês da fatura. Saldo usa a data de referência do período, e comparação sem documentos no período anterior não vira despesa zero.
 
+Os relatórios mensais e anuais reutilizam esses totais. Cada linha aponta para o lançamento, a categoria e o documento de origem. PDF, CSV e JSON são gerados na leitura e não gravam dados financeiros.
+
+O orçamento compara limites gravados com o realizado da competência. Sem valor salvo, o sistema não inventa teto. Aportes usam o bruto externo. A consulta do orçamento não grava dados.
+
 ## Infraestrutura local
 
 Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.

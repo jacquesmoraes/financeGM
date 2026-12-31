@@ -45,7 +45,11 @@ A correspondência aproximada usará implementação própria ou `Raffinert.Fuzz
 
 ## Relatórios (Fase 7)
 
-QuestPDF é elegível para uso pessoal sob Community License, mas não é licença OSI. A decisão final fica para a Fase 7.
+| Biblioteca | Uso | Licença |
+| --- | --- | --- |
+| QuestPDF | Geração do PDF dos relatórios | Community License, uso pessoal deste sistema |
+
+QuestPDF não é licença OSI. A Community License cobre o uso pessoal desta aplicação. PDFsharp a partir de 6.5 passou a AGPL e não é usado.
 
 ## Infraestrutura
 

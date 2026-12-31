@@ -1,0 +1,200 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>Relatórios</h1>
+      <p class="muted">Os totais usam só lançamentos confirmados. Competência e caixa seguem o mesmo critério da visão geral.</p>
+    </div>
+  </header>
+
+  <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
+    <label>Tipo
+      <select formControlName="kind">
+        <option value="Monthly">Mensal</option>
+        <option value="Annual">Anual</option>
+      </select>
+    </label>
+    <label>Ano
+      <select formControlName="year">
+        @for (year of years; track year) {
+          <option [ngValue]="year">{{ year }}</option>
+        }
+      </select>
+    </label>
+    @if (form.controls.kind.value === 'Monthly') {
+      <label>Mês
+        <select formControlName="month">
+          @for (month of months; track month.value) {
+            <option [ngValue]="month.value">{{ month.label }}</option>
+          }
+        </select>
+      </label>
+    }
+    <label>Visão
+      <select formControlName="view">
+        <option value="Competence">Competência</option>
+        <option value="Cash">Caixa / data do lançamento</option>
+      </select>
+    </label>
+    <button class="btn btn-primary" type="submit" [disabled]="loading()">Gerar relatório</button>
+  </form>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  @if (report(); as data) {
+    <div class="actions">
+      <button class="btn btn-primary" type="button" [disabled]="downloading()" (click)="download('pdf')">Exportar PDF</button>
+      <button class="btn btn-ghost" type="button" [disabled]="downloading()" (click)="download('csv')">Exportar CSV</button>
+      <button class="btn btn-ghost" type="button" [disabled]="downloading()" (click)="download('json')">Exportar JSON</button>
+    </div>
+
+    @if (!data.hasTransactions) {
+      <article class="card empty-state">
+        <h2>Sem movimentações confirmadas</h2>
+        <p class="muted">Importe e confirme os documentos do período. Nenhum valor fictício é exibido.</p>
+        <a class="btn btn-primary" routerLink="/importacoes">Importar extrato</a>
+      </article>
+    } @else {
+      <article class="card">
+        <p class="muted">{{ data.periodLabel }}</p>
+        @if (data.indicatorsPartial) {
+          <p class="pill">Indicadores parciais neste período</p>
+        }
+        @if (data.closeStatus) {
+          <p class="muted">Fechamento: {{ data.closeStatus === 'Closed' ? 'fechado' : 'aberto' }}</p>
+        }
+        @for (note of data.notes; track note) {
+          <p class="muted">{{ note }}</p>
+        }
+      </article>
+
+      <div class="grid-3">
+        <button class="card indicator" type="button" (click)="openMovements()">
+          <p class="muted">Receitas</p>
+          <h2>{{ data.income | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </button>
+        <button class="card indicator" type="button" (click)="openMovements()">
+          <p class="muted">Despesas</p>
+          <h2>{{ data.expenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </button>
+        <article class="card">
+          <p class="muted">Resultado</p>
+          <h2>{{ data.result | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </article>
+        <article class="card">
+          <p class="muted">Caixa das contas</p>
+          <h2>{{ data.cashMovement | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </article>
+        <article class="card">
+          <p class="muted">Aportes líquidos</p>
+          <h2>{{ data.contributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </article>
+        <article class="card">
+          <p class="muted">Comprometimento futuro</p>
+          <h2>{{ data.futureCommitment | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        </article>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>Comparação</h2>
+          @if (data.previous.isComparable) {
+            <p>Receitas {{ data.previous.income | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            <p>Despesas {{ data.previous.expenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            @if (data.previous.expenseChangePercent !== null) {
+              <span class="pill">{{ data.previous.expenseChangePercent | number:'1.1-1' }}% nas despesas</span>
+            }
+          } @else {
+            <p class="muted">{{ data.previous.note }}</p>
+          }
+        </article>
+        <article class="card">
+          <h2>Qualidade dos dados</h2>
+          @if (data.quality; as quality) {
+            <p>Categorizado {{ quality.categorizedPercent | number:'1.0-1' }}%</p>
+            <p>Cobertura documental {{ quality.documentCoveragePercent | number:'1.0-1' }}%</p>
+            <p>Revisões pendentes {{ quality.pendingReviewCount }}</p>
+          } @else {
+            <p class="muted">No relatório anual, o fechamento continua sendo conferido mês a mês.</p>
+          }
+        </article>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>Receitas e despesas no período</h2>
+          <app-chart-panel [options]="monthlyChart()" />
+        </article>
+        <article class="card">
+          <h2>Distribuição das despesas</h2>
+          <app-chart-panel [options]="categoryChart()" (chartClick)="onCategoryClick($event)" />
+        </article>
+      </div>
+
+      @if (data.kind === 'Annual') {
+        <article class="card">
+          <h2>Meses do ano</h2>
+          <div class="list">
+            @for (month of data.months; track month.competenceMonth) {
+              <div class="list-item">
+                <div>
+                  <strong>{{ month.competenceMonth }}</strong>
+                  <div class="muted">{{ month.status === 'Closed' ? 'Fechado' : 'Aberto' }} · cobertura {{ month.documentCoveragePercent | number:'1.0-1' }}%</div>
+                </div>
+                <span>{{ month.expenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
+              </div>
+            }
+          </div>
+        </article>
+      }
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>Orçamento e módulos seguintes</h2>
+          @if (data.budget.available) {
+            <p>Despesas planejadas {{ data.budget.plannedExpenses !== null ? (data.budget.plannedExpenses | currency:'BRL':'symbol':'1.2-2':'pt-BR') : 'não definidas' }}</p>
+            <p>Despesas realizadas {{ data.budget.realizedExpenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            @if (data.budget.remainingExpenses !== null) {
+              <p>Restante {{ data.budget.remainingExpenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            }
+            @if (data.budget.expenseConsumedPercent !== null) {
+              <p>{{ data.budget.expenseConsumedPercent | number:'1.0-1' }}% do limite de despesas</p>
+            }
+            <p>Aportes realizados {{ data.budget.realizedContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            @if (data.budget.plannedContributions !== null) {
+              <p>Meta de aportes {{ data.budget.plannedContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            }
+            @if (data.budget.annualContributionTarget !== null) {
+              <p>Meta anual de aportes {{ data.budget.annualContributionTarget | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            }
+            <p class="muted">{{ data.budget.note }}</p>
+          } @else {
+            <p class="muted">{{ data.budget.note }}</p>
+          }
+          <p class="muted">{{ data.investments.note }}</p>
+          <p class="muted">{{ data.netWorth.note }}</p>
+          <p class="muted">{{ data.goals.note }}</p>
+        </article>
+        <article class="card">
+          <h2>Rastreio</h2>
+          <p class="muted">Cada linha liga o relatório à categoria, ao lançamento e ao documento de origem.</p>
+          <div class="list">
+            @for (line of data.lines; track line.transactionId) {
+              <div class="list-item">
+                <div>
+                  <strong>{{ line.originalDescription }}</strong>
+                  <div class="muted">
+                    {{ line.transactionDate | date:'dd/MM/yyyy' }} · {{ line.categoryName || 'Pendente' }} ·
+                    {{ line.originalFileName || 'Sem documento' }}
+                  </div>
+                </div>
+                <span>{{ line.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
+              </div>
+            }
+          </div>
+        </article>
+      </div>
+    }
+  }
+</section>

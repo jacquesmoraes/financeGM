@@ -22,6 +22,36 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.AnnualBudget", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("AnnualContributionTarget")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "Year")
+                        .IsUnique();
+
+                    b.ToTable("annual_budgets", (string)null);
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.AuditLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -55,6 +85,43 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.HasIndex("OccurredAt");
 
                     b.ToTable("audit_logs", (string)null);
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.BudgetCategoryLimit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("LimitAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("MonthlyBudgetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("MonthlyBudgetId", "CategoryId")
+                        .IsUnique();
+
+                    b.ToTable("budget_category_limits", (string)null);
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.CategorizationRule", b =>
@@ -867,6 +934,42 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("merchants", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyBudget", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CompetenceMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal?>("FamilyExpenseLimit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal?>("MonthlyContributionTarget")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "CompetenceMonth")
+                        .IsUnique();
+
+                    b.ToTable("monthly_budgets", (string)null);
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyClose", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1430,6 +1533,40 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.AnnualBudget", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.BudgetCategoryLimit", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.Category", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.MonthlyBudget", "MonthlyBudget")
+                        .WithMany("CategoryLimits")
+                        .HasForeignKey("MonthlyBudgetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Category");
+
+                    b.Navigation("MonthlyBudget");
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.CategorizationRule", b =>
                 {
                     b.HasOne("FamilyFinance.Core.Entities.Category", "Category")
@@ -1617,6 +1754,15 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Navigation("Category");
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyBudget", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyClose", b =>
                 {
                     b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
@@ -1746,6 +1892,11 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("FamilyFinance.Core.Entities.InstallmentPlan", b =>
                 {
                     b.Navigation("Installments");
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyBudget", b =>
+                {
+                    b.Navigation("CategoryLimits");
                 });
 #pragma warning restore 612, 618
         }

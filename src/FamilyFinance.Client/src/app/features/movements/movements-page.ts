@@ -65,6 +65,8 @@ export class MovementsPage implements OnInit {
     pendingOnly: [false],
     cashFlow: [''],
     competenceMonth: [''],
+    competenceFrom: [''],
+    competenceTo: [''],
   });
 
   async ngOnInit(): Promise<void> {
@@ -74,10 +76,15 @@ export class MovementsPage implements OnInit {
     const monthEndDate = new Date(now.getFullYear(), now.getMonth() + 1, 0);
     const monthEnd = `${monthEndDate.getFullYear()}-${String(monthEndDate.getMonth() + 1).padStart(2, '0')}-${String(monthEndDate.getDate()).padStart(2, '0')}`;
     const competenceMonth = params.get('competenceMonth') || '';
+    const competenceFrom = params.get('competenceFrom') || '';
+    const competenceTo = params.get('competenceTo') || '';
+    const competenceRange = Boolean(competenceMonth || competenceFrom || competenceTo);
     this.form.patchValue({
-      from: params.get('from') || (competenceMonth ? '' : monthStart),
-      to: params.get('to') || (competenceMonth ? '' : monthEnd),
+      from: params.get('from') || (competenceRange ? '' : monthStart),
+      to: params.get('to') || (competenceRange ? '' : monthEnd),
       competenceMonth,
+      competenceFrom,
+      competenceTo,
       search: params.get('search') || '',
       holderUserId: params.get('holderUserId') || '',
       institutionId: params.get('institutionId') || '',
@@ -122,6 +129,8 @@ export class MovementsPage implements OnInit {
             pendingOnly: value.pendingOnly || undefined,
             cashFlow: value.cashFlow || undefined,
             competenceMonth: value.competenceMonth || undefined,
+            competenceFrom: value.competenceFrom || undefined,
+            competenceTo: value.competenceTo || undefined,
           }),
         ),
       );

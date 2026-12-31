@@ -54,9 +54,12 @@ A Fase 5 persiste CreditCardInvoice, InstallmentPlan e Installment. A competênc
 
 A Fase 6 persiste MonthlyClose. Os documentos esperados do mês saem das contas e cartões ativos. Um mês só fecha com esses documentos conferidos.
 
+A Fase 7 não cria entidades novas. Os relatórios mensais e anuais agregam lançamentos confirmados e apontam cada linha para categoria, registro importado e documento de origem.
+
+O orçamento persiste MonthlyBudget, BudgetCategoryLimit e AnnualBudget. Os limites só entram depois de gravados. O realizado usa despesas da competência e aportes brutos externos.
+
 Ainda ficam para fases seguintes:
 
-- Budget, BudgetCategory
 - InvestmentAsset, InvestmentPosition, InvestmentTransaction
 - Asset, Liability, AssetValuation
 - FinancialGoal, GoalProgress

@@ -39,6 +39,8 @@ public sealed class TransactionsController : ControllerBase
         [FromQuery] string? search,
         [FromQuery] string? competenceMonth,
         [FromQuery] string? cashFlow,
+        [FromQuery] string? competenceFrom,
+        [FromQuery] string? competenceTo,
         CancellationToken cancellationToken)
     {
         var filter = new TransactionFilter(
@@ -53,7 +55,9 @@ public sealed class TransactionsController : ControllerBase
             holderUserId,
             search,
             competenceMonth,
-            cashFlow);
+            cashFlow,
+            competenceFrom,
+            competenceTo);
         return Ok(await _transactions.ListAsync(filter, cancellationToken));
     }
 

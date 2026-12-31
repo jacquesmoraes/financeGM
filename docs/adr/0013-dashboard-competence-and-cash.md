@@ -22,6 +22,6 @@ O dashboard filtrava cartões pela competência da fatura e agrupava o gráfico 
 
 ## Consequências
 
-- Relatórios futuros reutilizam competência ou data do lançamento de forma explícita.
+- Relatórios mensais e anuais reutilizam competência ou data do lançamento de forma explícita.
 - Saldo calculado só entra quando houver saldo inicial confiável e movimentações completas. Nesta etapa, a ausência continua visível.
 - O layout de posição da XP em XLSX foi observado. A composição completa da fatura Amex permanece pendente de amostra.

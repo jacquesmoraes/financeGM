@@ -458,6 +458,146 @@ export interface MonthlyCloseDto {
   notes: string[];
 }
 
+export interface UnavailableSectionDto {
+  available: boolean;
+  note: string;
+}
+
+export interface BudgetCategoryLimitInput {
+  categoryId: string;
+  limitAmount: number | null;
+}
+
+export interface UpsertBudgetRequest {
+  competenceMonth: string;
+  familyExpenseLimit: number | null;
+  monthlyContributionTarget: number | null;
+  annualContributionTarget: number | null;
+  categoryLimits: BudgetCategoryLimitInput[];
+}
+
+export interface BudgetCategoryStatusDto {
+  categoryId: string;
+  parentId: string | null;
+  name: string;
+  displayName: string;
+  planned: number | null;
+  realized: number;
+  remaining: number | null;
+  consumedPercent: number | null;
+  overBudget: boolean;
+}
+
+export interface BudgetMonthPointDto {
+  competenceMonth: string;
+  plannedExpenses: number | null;
+  realizedExpenses: number;
+  realizedContributions: number;
+}
+
+export interface BudgetOverviewDto {
+  competenceMonth: string;
+  year: number;
+  hasBudget: boolean;
+  hasTransactions: boolean;
+  indicatorsPartial: boolean;
+  familyExpenseLimit: number | null;
+  realizedExpenses: number;
+  remainingExpenses: number | null;
+  expenseConsumedPercent: number | null;
+  expensesOverBudget: boolean;
+  projectedExpenses: number | null;
+  projectionNote: string | null;
+  monthlyContributionTarget: number | null;
+  realizedContributions: number;
+  remainingContributions: number | null;
+  contributionConsumedPercent: number | null;
+  annualContributionTarget: number | null;
+  realizedAnnualContributions: number;
+  remainingAnnualContributions: number | null;
+  annualContributionConsumedPercent: number | null;
+  categories: BudgetCategoryStatusDto[];
+  overBudgetCategories: BudgetCategoryStatusDto[];
+  evolution: BudgetMonthPointDto[];
+  notes: string[];
+}
+
+export interface BudgetReportSectionDto {
+  available: boolean;
+  note: string;
+  plannedExpenses: number | null;
+  realizedExpenses: number;
+  remainingExpenses: number | null;
+  expenseConsumedPercent: number | null;
+  plannedContributions: number | null;
+  realizedContributions: number;
+  annualContributionTarget: number | null;
+  realizedAnnualContributions: number;
+}
+
+export interface ReportTraceLineDto {
+  transactionId: string;
+  transactionDate: string;
+  competenceMonth: string;
+  originalDescription: string;
+  amount: number;
+  kind: TransactionKind;
+  categoryId: string | null;
+  categoryName: string | null;
+  accountId: string | null;
+  accountName: string | null;
+  creditCardId: string | null;
+  creditCardName: string | null;
+  importedDocumentId: string | null;
+  originalFileName: string | null;
+  importRecordId: string | null;
+  importBatchId: string | null;
+}
+
+export interface AnnualMonthStatusDto {
+  competenceMonth: string;
+  status: string;
+  income: number;
+  expenses: number;
+  documentCoveragePercent: number;
+  pendingReviewCount: number;
+}
+
+export interface FinancialReportDto {
+  kind: string;
+  periodLabel: string;
+  from: string;
+  to: string;
+  view: string;
+  dateBasis: string;
+  hasTransactions: boolean;
+  indicatorsPartial: boolean;
+  notes: string[];
+  income: number;
+  expenses: number;
+  result: number;
+  cashInflow: number;
+  cashOutflow: number;
+  cashMovement: number;
+  contributions: number;
+  grossContributions: number;
+  externalRedemptions: number;
+  cardExpenses: number;
+  invoiceTotal: number;
+  futureCommitment: number;
+  previous: PeriodComparisonDto;
+  monthly: MonthlyPointDto[];
+  expensesByCategory: CategorySliceDto[];
+  quality: DataQualityDto | null;
+  closeStatus: string | null;
+  months: AnnualMonthStatusDto[];
+  lines: ReportTraceLineDto[];
+  budget: BudgetReportSectionDto;
+  investments: UnavailableSectionDto;
+  netWorth: UnavailableSectionDto;
+  goals: UnavailableSectionDto;
+}
+
 export interface ApiError {
   message: string;
   errors?: Record<string, string[]>;

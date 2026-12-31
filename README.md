@@ -2,7 +2,7 @@
 
 Sistema web de gestão financeira familiar. A alimentação dos dados ocorre por importação de extratos, faturas e relatórios, sem Open Finance.
 
-A fundação cobre autenticação, workspace, contas e cartões. A importação aceita OFX/CSV/PDF/XLSX, com parsers para os layouts observados de BB, Bradesco Amex, XP e Inter, inclusive a posição da XP em XLSX. Categorização, conciliação, dashboard, despesas, faturas e fechamento mensal já usam apenas lançamentos confirmados. Orçamento, investimentos e patrimônio ficam para as fases seguintes.
+A fundação cobre autenticação, workspace, contas e cartões. A importação aceita OFX/CSV/PDF/XLSX, com parsers para os layouts observados de BB, Bradesco Amex, XP e Inter, inclusive a posição da XP em XLSX. Categorização, conciliação, dashboard, despesas, faturas, fechamento mensal, relatórios e orçamento já usam apenas lançamentos confirmados. Investimentos e patrimônio ficam para as fases seguintes.
 
 ## Stack
 
@@ -60,6 +60,7 @@ Os testes de integração usam Testcontainers e precisam do Docker em execução
 - [Bibliotecas](docs/libraries.md)
 - [Decisões arquiteturais](docs/adr)
 - [Competência, caixa e dashboard](docs/adr/0013-dashboard-competence-and-cash.md)
+- [Orçamento familiar](docs/adr/0016-family-budget.md)
 - [Planejamento](docs/roadmap.md)
 
 ## Segurança
