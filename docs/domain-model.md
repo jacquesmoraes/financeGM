@@ -60,9 +60,9 @@ O orçamento persiste MonthlyBudget, BudgetCategoryLimit e AnnualBudget. Os limi
 
 A carteira persiste InvestmentAsset, InvestmentPosition, InvestmentPositionSnapshot e InvestmentTransaction. A posição confirmada não vira lançamento de caixa. Quantidade, valor aplicado e classe só entram quando o arquivo os informa. Cada conta e data tem uma versão vigente; substituições preservam o histórico. Aportes oficiais usam a data da conta de investimentos quando a transferência está conciliada. O histórico da carteira usa os lançamentos confirmados e reclassifica a movimentação na leitura.
 
-O patrimônio persiste PatrimonialAsset, AssetValuation, Liability e LiabilityValuation. Investimentos e saldos de conta corrente ou poupança entram por referência. A conta de investimentos não soma de novo o caixa já incluído na carteira. Transferência conciliada em trânsito entra como valor referenciado até a data da segunda ponta.
+O patrimônio persiste PatrimonialAsset, AssetValuation, Liability e LiabilityValuation. Investimentos e saldos de conta corrente ou poupança entram por referência. A conta de investimentos não soma de novo o caixa já incluído na carteira. Transferência conciliada em trânsito entra como valor referenciado até a data da segunda ponta. A consulta histórica usa avaliações e saldos até a data de referência.
 
-As metas persistem FinancialGoal e GoalProgress. O progresso automático usa despesas, aportes, patrimônio e passivos já confirmados. A conclusão de despesa e aporte exige cobertura e fechamento do período. Metas qualitativas e recorrentes usam acompanhamento manual. A reserva de emergência só recebe valor depois da confirmação do usuário.
+As metas persistem FinancialGoal e GoalProgress. O progresso automático usa despesas, aportes, patrimônio e passivos já confirmados. A conclusão de despesa e aporte exige cobertura e fechamento do período. Metas qualitativas e recorrentes usam acompanhamento manual até a data de referência. A reserva de emergência só recebe valor depois da confirmação do usuário.
 
 O backup não cria entidade nova. O arquivo guarda o dump do PostgreSQL e os documentos originais da instalação. A restauração confere o pacote em ambiente isolado e só então substitui o banco e os documentos atuais.
 

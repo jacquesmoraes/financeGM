@@ -26,3 +26,7 @@ A Fase 7 pede relatórios mensais e anuais, exportação em PDF e portabilidade 
 ## Atualização da Etapa D
 
 - O relatório anual lista os meses que impedem conclusão. A exportação usa o relatório já gerado. Ver ADR 0022.
+
+## Atualização da Etapa F
+
+- CSV e JSON passam a exportar direção e moeda, além do valor absoluto. Ver ADR 0024.

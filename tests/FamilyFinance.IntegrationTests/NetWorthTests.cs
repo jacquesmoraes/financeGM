@@ -102,6 +102,39 @@ public sealed class NetWorthTests : IClassFixture<ApiFactory>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Later_deactivation_keeps_january_net_worth()
+    {
+        var client = await AuthenticatedClientAsync();
+        var created = await client.PostAsJsonAsync("/api/net-worth/assets", new UpsertPatrimonialAssetRequest(
+            "Imóvel sintético",
+            PatrimonialAssetKind.RealEstate,
+            null,
+            true,
+            200m,
+            new DateOnly(2026, 1, 10),
+            null), JsonOptions);
+        created.EnsureSuccessStatusCode();
+        var asset = await created.Content.ReadFromJsonAsync<PatrimonialAssetDto>(JsonOptions);
+
+        var januaryBefore = await client.GetFromJsonAsync<NetWorthOverviewDto>("/api/net-worth?asOf=2026-01-31", JsonOptions);
+        Assert.Equal(200m, januaryBefore!.ManualAssets);
+
+        var deactivated = await client.PutAsJsonAsync($"/api/net-worth/assets/{asset!.Id}", new UpsertPatrimonialAssetRequest(
+            asset.Name,
+            asset.Kind,
+            asset.OwnerUserId,
+            false,
+            null,
+            null,
+            null), JsonOptions);
+        deactivated.EnsureSuccessStatusCode();
+
+        var januaryAfter = await client.GetFromJsonAsync<NetWorthOverviewDto>("/api/net-worth?asOf=2026-01-31", JsonOptions);
+        Assert.Equal(200m, januaryAfter!.ManualAssets);
+        Assert.Equal(januaryBefore.NetWorth, januaryAfter.NetWorth);
+    }
+
+    [Fact]
     public async Task Net_worth_requires_authentication()
     {
         var client = _factory.CreateClient();

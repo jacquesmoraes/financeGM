@@ -252,6 +252,8 @@ public sealed class ReportService
             item.CompetenceMonth,
             item.OriginalDescription,
             item.Amount,
+            item.Direction,
+            item.Currency,
             item.Kind,
             item.CategoryId,
             item.CategoryId is Guid categoryId && categories.TryGetValue(categoryId, out var categoryName) ? categoryName : null,
@@ -268,13 +270,15 @@ public sealed class ReportService
     private static string ToCsv(IReadOnlyList<ReportTraceLineDto> lines)
     {
         var builder = new StringBuilder();
-        builder.AppendLine("data;competencia;descricao;valor;natureza;categoria;conta;cartao;documento;lancamento;registro;lote");
+        builder.AppendLine("data;competencia;descricao;valor;direcao;moeda;natureza;categoria;conta;cartao;documento;lancamento;registro;lote");
         foreach (var line in lines)
         {
             builder.Append(line.TransactionDate.ToString("dd/MM/yyyy", Brazil)).Append(';')
                 .Append(Escape(line.CompetenceMonth)).Append(';')
                 .Append(Escape(line.OriginalDescription)).Append(';')
                 .Append(line.Amount.ToString("0.00", Brazil)).Append(';')
+                .Append(line.Direction).Append(';')
+                .Append(Escape(line.Currency)).Append(';')
                 .Append(line.Kind).Append(';')
                 .Append(Escape(line.CategoryName)).Append(';')
                 .Append(Escape(line.AccountName)).Append(';')

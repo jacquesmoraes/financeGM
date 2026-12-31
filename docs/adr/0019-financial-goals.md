@@ -33,3 +33,7 @@ A especificação pede metas financeiras, qualitativas e recorrentes, com acompa
 
 - A conclusão definitiva de despesa e aporte exige cobertura e fechamento. Ver ADR 0022.
 - O percentual do teto passa a ser a parcela do limite usada.
+
+## Atualização da Etapa F
+
+- Acompanhamento manual e reserva sem bem vinculado respeitam a data de referência do relatório. Ver ADR 0024.

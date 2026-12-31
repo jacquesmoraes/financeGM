@@ -86,13 +86,57 @@ public sealed class ReportTests : IClassFixture<ApiFactory>, IAsyncLifetime
         var csvText = await csv.Content.ReadAsStringAsync();
         Assert.Contains("Padaria", csvText);
         Assert.Contains("extrato.csv", csvText);
+        Assert.Contains("direcao;moeda", csvText);
+        Assert.Contains("Outflow", csvText);
+        Assert.Contains("Inflow", csvText);
+        Assert.Contains("BRL", csvText);
 
         var json = await client.GetFromJsonAsync<MovementExportDto>("/api/reports/export?format=json&year=2026&month=1", JsonOptions);
         Assert.Equal(2, json!.Items.Count);
+        Assert.Contains(json.Items, x => x.OriginalDescription == "Padaria" && x.Direction == CashDirection.Outflow && x.Currency == "BRL" && x.Amount == 10.50m);
+        Assert.Contains(json.Items, x => x.OriginalDescription == "Salario" && x.Direction == CashDirection.Inflow && x.Currency == "BRL" && x.Amount == 1000.00m);
 
         var again = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=1", JsonOptions);
         Assert.Equal(1000.00m, again!.Income);
         Assert.Equal(10.50m, again.Expenses);
+    }
+
+    [Fact]
+    public async Task Transfer_export_keeps_direction_on_both_legs()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var first = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta origem",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        first.EnsureSuccessStatusCode();
+        var second = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta destino",
+            AccountKind.Savings,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        second.EnsureSuccessStatusCode();
+        var origin = await first.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var destination = await second.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+
+        await ImportCsvAsync(client, origin!.Id, """
+            data;descricao;valor
+            10/01/2026;PIX ENVIADO;-150,00
+            """);
+        await ImportCsvAsync(client, destination!.Id, """
+            data;descricao;valor
+            10/01/2026;PIX RECEBIDO;150,00
+            """);
+
+        var json = await client.GetFromJsonAsync<MovementExportDto>("/api/reports/export?format=json&year=2026&month=1", JsonOptions);
+        Assert.Equal(2, json!.Items.Count);
+        Assert.All(json.Items, item => Assert.Equal(150.00m, item.Amount));
+        Assert.Contains(json.Items, x => x.AccountId == origin.Id && x.Direction == CashDirection.Outflow && x.Currency == "BRL");
+        Assert.Contains(json.Items, x => x.AccountId == destination.Id && x.Direction == CashDirection.Inflow && x.Currency == "BRL");
     }
 
     [Fact]
@@ -125,6 +169,19 @@ public sealed class ReportTests : IClassFixture<ApiFactory>, IAsyncLifetime
         file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
         content.Add(file, "files", "extrato.csv");
         content.Add(new StringContent(account!.Id.ToString()), "accountId");
+        var upload = await client.PostAsync("/api/imports", content);
+        upload.EnsureSuccessStatusCode();
+        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
+        (await client.PostAsync($"/api/imports/{preview!.Id}/confirm", null)).EnsureSuccessStatusCode();
+    }
+
+    private static async Task ImportCsvAsync(HttpClient client, Guid accountId, string csv)
+    {
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+        content.Add(file, "files", "extrato.csv");
+        content.Add(new StringContent(accountId.ToString()), "accountId");
         var upload = await client.PostAsync("/api/imports", content);
         upload.EnsureSuccessStatusCode();
         var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);

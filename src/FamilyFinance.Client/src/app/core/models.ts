@@ -696,6 +696,8 @@ export interface ReportTraceLineDto {
   competenceMonth: string;
   originalDescription: string;
   amount: number;
+  direction: CashDirection;
+  currency: string;
   kind: TransactionKind;
   categoryId: string | null;
   categoryName: string | null;

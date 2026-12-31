@@ -252,24 +252,24 @@ public sealed class NetWorthService
 
         var assets = await _db.PatrimonialAssets.Include(x => x.Valuations).ToListAsync(cancellationToken);
         var liabilities = await _db.Liabilities.Include(x => x.Valuations).ToListAsync(cancellationToken);
-        var activeAssets = assets.Where(x => x.IsActive).ToList();
-        var activeLiabilities = liabilities.Where(x => x.IsActive).ToList();
-        var valuedAssets = activeAssets
+        var valuedAssets = assets
             .Select(item => (Item: item, Valuation: LatestAssetValuation(item, asOf)))
+            .Where(item => item.Valuation is not null || (item.Item.IsActive && BrazilDate(item.Item.CreatedAt) <= asOf))
             .ToList();
-        var valuedLiabilities = activeLiabilities
+        var valuedLiabilities = liabilities
             .Select(item => (Item: item, Valuation: LatestLiabilityValuation(item, asOf)))
+            .Where(item => item.Valuation is not null || (item.Item.IsActive && BrazilDate(item.Item.CreatedAt) <= asOf))
             .ToList();
         var missingAssetValuations = valuedAssets.Count(x => x.Valuation is null);
         var missingLiabilityValuations = valuedLiabilities.Count(x => x.Valuation is null);
         if (missingAssetValuations > 0)
         {
-            notes.Add($"{missingAssetValuations} bem(ns) ativo(s) ainda não têm avaliação até esta data.");
+            notes.Add($"{missingAssetValuations} bem(ns) ainda não têm avaliação até esta data.");
         }
 
         if (missingLiabilityValuations > 0)
         {
-            notes.Add($"{missingLiabilityValuations} passivo(s) ativo(s) ainda não têm saldo até esta data.");
+            notes.Add($"{missingLiabilityValuations} passivo(s) ainda não têm saldo até esta data.");
         }
 
         var inTransit = await ResolveInTransitAsync(asOf, cancellationToken);
@@ -348,7 +348,7 @@ public sealed class NetWorthService
     private async Task<BankCashSnapshot> ResolveBankCashAsync(DateOnly asOf, CancellationToken cancellationToken)
     {
         var accounts = await _db.Accounts
-            .Where(x => x.IsActive && (x.Kind == AccountKind.Checking || x.Kind == AccountKind.Savings))
+            .Where(x => x.Kind == AccountKind.Checking || x.Kind == AccountKind.Savings)
             .ToListAsync(cancellationToken);
         var accountIds = accounts.Select(x => x.Id).ToList();
         var confirmedBatchIds = await _db.ImportBatches
@@ -366,6 +366,10 @@ public sealed class NetWorthService
         var latest = documents
             .GroupBy(x => x.AccountId!.Value)
             .Select(group => group.OrderByDescending(x => x.ClosingBalanceDate).ThenByDescending(x => x.CreatedAt).First())
+            .ToList();
+        var valuedAccountIds = latest.Select(x => x.AccountId!.Value).ToHashSet();
+        accounts = accounts
+            .Where(x => valuedAccountIds.Contains(x.Id) || (x.IsActive && BrazilDate(x.CreatedAt) <= asOf))
             .ToList();
         var items = latest.Select(document =>
         {
@@ -618,6 +622,21 @@ public sealed class NetWorthService
         }
 
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+    }
+
+    private static DateOnly BrazilDate(DateTimeOffset value)
+    {
+        TimeZoneInfo zone;
+        try
+        {
+            zone = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            zone = TimeZoneInfo.FindSystemTimeZoneById("E. South America Standard Time");
+        }
+
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(value, zone).DateTime);
     }
 
     private void EnsureWorkspace()

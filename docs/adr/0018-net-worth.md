@@ -25,3 +25,7 @@ A especificação pede bens, passivos, avaliações ao longo do tempo e o cálcu
 - Recadastrar investimento ou saldo bancário como bem duplicaria o patrimônio. A tela orienta a usar a referência.
 - Relatório e visão geral reutilizam o mesmo cálculo.
 - As metas de patrimônio e de quitação reutilizam bens e passivos já cadastrados.
+
+## Atualização da Etapa F
+
+- O patrimônio de uma data passada usa avaliações e saldos até essa data, sem apagar o valor só porque o cadastro foi desativado depois. Ver ADR 0024.

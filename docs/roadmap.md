@@ -73,7 +73,7 @@ Etapa D da correção de auditoria: metas de despesa e aporte distinguem sem dad
 
 Etapa E da correção de auditoria: o histórico da carteira mantém movimentações antigas sem registro persistido e reclassifica o aporte depois da conciliação, sem gravar na consulta.
 
-A etapa F da correção de auditoria continua pendente de aprovação.
+Etapa F da correção de auditoria: o histórico de metas e patrimônio respeita a data do relatório; a exportação inclui direção e moeda; o desempenho com 24 meses foi medido sem otimização antecipada. Os parsers continuam limitados aos layouts observados.
 
 ## Estabilização técnica e financeira
 

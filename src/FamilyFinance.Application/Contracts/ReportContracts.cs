@@ -10,6 +10,8 @@ public sealed record ReportTraceLineDto(
     string CompetenceMonth,
     string OriginalDescription,
     decimal Amount,
+    CashDirection Direction,
+    string Currency,
     TransactionKind Kind,
     Guid? CategoryId,
     string? CategoryName,

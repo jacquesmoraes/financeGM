@@ -194,6 +194,45 @@ public sealed class GoalTests : IClassFixture<ApiFactory>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Manual_progress_after_january_does_not_change_the_january_report()
+    {
+        var client = await AuthenticatedClientAsync();
+        var created = await client.PostAsJsonAsync("/api/goals", new UpsertGoalRequest(
+            "Reserva sintética manual",
+            GoalKind.Qualitative,
+            GoalMetric.Manual,
+            GoalStatus.Open,
+            GoalRecurrence.None,
+            2026,
+            500m,
+            null,
+            null,
+            null,
+            false,
+            null,
+            true), JsonOptions);
+        created.EnsureSuccessStatusCode();
+        var goal = await created.Content.ReadFromJsonAsync<GoalDto>(JsonOptions);
+
+        (await client.PostAsJsonAsync($"/api/goals/{goal!.Id}/progress", new UpsertGoalProgressRequest(
+            new DateOnly(2026, 1, 31),
+            200m,
+            false,
+            "Janeiro sintético"), JsonOptions)).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/goals/{goal.Id}/progress", new UpsertGoalProgressRequest(
+            new DateOnly(2026, 3, 31),
+            450m,
+            false,
+            "Março sintético"), JsonOptions)).EnsureSuccessStatusCode();
+
+        var january = await client.GetFromJsonAsync<GoalOverviewDto>("/api/goals?year=2026&month=1", JsonOptions);
+        var march = await client.GetFromJsonAsync<GoalOverviewDto>("/api/goals?year=2026&month=3", JsonOptions);
+        Assert.Equal(200m, january!.Goals.Single().CurrentAmount);
+        Assert.Equal(450m, march!.Goals.Single().CurrentAmount);
+        Assert.DoesNotContain(january.Goals.Single().ProgressEntries, x => x.ReferenceDate == new DateOnly(2026, 3, 31));
+    }
+
+    [Fact]
     public async Task Goals_require_authentication()
     {
         var client = _factory.CreateClient();

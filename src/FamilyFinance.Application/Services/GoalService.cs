@@ -78,7 +78,7 @@ public sealed class GoalService
             .ToListAsync(cancellationToken);
         var monthClosed = closedMonths.Contains($"{selectedYear:D4}-{selectedMonth:D2}");
         var yearClosed = Enumerable.Range(1, 12).All(month => closedMonths.Contains($"{selectedYear:D4}-{month:D2}"));
-        var items = goals.Select(goal => ToDto(goal, selectedMonth, monthDashboard, annualDashboard, netWorth, assets, liabilities, monthCovered, yearCovered, monthClosed, yearClosed)).ToList();
+        var items = goals.Select(goal => ToDto(goal, selectedMonth, asOf, today, monthDashboard, annualDashboard, netWorth, assets, liabilities, monthCovered, yearCovered, monthClosed, yearClosed)).ToList();
         var active = items.Where(x => x.IsActive && x.Status != GoalStatus.Cancelled).ToList();
         var notes = new List<string>
         {
@@ -212,6 +212,8 @@ public sealed class GoalService
     private GoalDto ToDto(
         FinancialGoal goal,
         int month,
+        DateOnly asOf,
+        DateOnly today,
         DashboardDto monthDashboard,
         DashboardDto annualDashboard,
         NetWorthOverviewDto netWorth,
@@ -223,10 +225,11 @@ public sealed class GoalService
         bool yearClosed)
     {
         var progress = goal.ProgressEntries
+            .Where(x => x.ReferenceDate <= asOf)
             .OrderByDescending(x => x.ReferenceDate)
             .Select(x => new GoalProgressDto(x.Id, x.ReferenceDate, x.Amount, x.Completed, x.Note))
             .ToList();
-        var evaluation = Evaluate(goal, month, monthDashboard, annualDashboard, netWorth, monthCovered, yearCovered, monthClosed, yearClosed);
+        var evaluation = Evaluate(goal, month, asOf, today, monthDashboard, annualDashboard, netWorth, monthCovered, yearCovered, monthClosed, yearClosed);
         return new GoalDto(
             goal.Id,
             goal.Name,
@@ -248,7 +251,7 @@ public sealed class GoalService
             evaluation.HasSufficientData,
             evaluation.CurrentAmount,
             evaluation.ProgressPercent,
-            evaluation.Met || goal.Status == GoalStatus.Completed,
+            evaluation.Met || (goal.Status == GoalStatus.Completed && asOf >= today),
             evaluation.TrackingState,
             evaluation.Note,
             progress);
@@ -257,6 +260,8 @@ public sealed class GoalService
     private static Evaluation Evaluate(
         FinancialGoal goal,
         int month,
+        DateOnly asOf,
+        DateOnly today,
         DashboardDto monthDashboard,
         DashboardDto annualDashboard,
         NetWorthOverviewDto netWorth,
@@ -297,8 +302,8 @@ public sealed class GoalService
                 true,
                 "Patrimônio líquido",
                 "Ainda não há patrimônio líquido para comparar com a meta."),
-            GoalMetric.EmergencyReserve => EvaluateReserve(goal, netWorth),
-            _ => EvaluateManual(goal, month)
+            GoalMetric.EmergencyReserve => EvaluateReserve(goal, netWorth, asOf),
+            _ => EvaluateManual(goal, month, asOf, today)
         };
     }
 
@@ -387,7 +392,7 @@ public sealed class GoalService
             met ? "Passivo quitado." : "O passivo ainda tem saldo em aberto.");
     }
 
-    private static Evaluation EvaluateReserve(FinancialGoal goal, NetWorthOverviewDto netWorth)
+    private static Evaluation EvaluateReserve(FinancialGoal goal, NetWorthOverviewDto netWorth, DateOnly asOf)
     {
         if (!goal.TargetConfirmed || goal.TargetAmount is null)
         {
@@ -401,7 +406,11 @@ public sealed class GoalService
         }
         else
         {
-            current = goal.ProgressEntries.OrderByDescending(x => x.ReferenceDate).Select(x => x.Amount).FirstOrDefault(x => x is not null);
+            current = goal.ProgressEntries
+                .Where(x => x.ReferenceDate <= asOf)
+                .OrderByDescending(x => x.ReferenceDate)
+                .Select(x => x.Amount)
+                .FirstOrDefault(x => x is not null);
         }
 
         if (current is null)
@@ -420,17 +429,18 @@ public sealed class GoalService
             met ? "Reserva de emergência atingida." : "Reserva de emergência ainda abaixo da meta.");
     }
 
-    private static Evaluation EvaluateManual(FinancialGoal goal, int month)
+    private static Evaluation EvaluateManual(FinancialGoal goal, int month, DateOnly asOf, DateOnly today)
     {
         var latest = goal.Recurrence == GoalRecurrence.Monthly
-            ? goal.ProgressEntries.Where(x => x.ReferenceDate.Year == goal.Year && x.ReferenceDate.Month == month).OrderByDescending(x => x.ReferenceDate).FirstOrDefault()
-            : goal.ProgressEntries.OrderByDescending(x => x.ReferenceDate).FirstOrDefault();
+            ? goal.ProgressEntries.Where(x => x.ReferenceDate <= asOf && x.ReferenceDate.Year == goal.Year && x.ReferenceDate.Month == month).OrderByDescending(x => x.ReferenceDate).FirstOrDefault()
+            : goal.ProgressEntries.Where(x => x.ReferenceDate <= asOf).OrderByDescending(x => x.ReferenceDate).FirstOrDefault();
         if (latest is null)
         {
-            return new Evaluation(false, false, null, null, goal.Status == GoalStatus.Completed, GoalTrackingState.Manual, "Acompanhamento manual. Registre o andamento quando houver novidade.");
+            var completedNow = goal.Status == GoalStatus.Completed && asOf >= today;
+            return new Evaluation(false, false, null, null, completedNow, GoalTrackingState.Manual, "Acompanhamento manual. Registre o andamento quando houver novidade.");
         }
 
-        var completed = latest.Completed || goal.Status == GoalStatus.Completed;
+        var completed = latest.Completed || (goal.Status == GoalStatus.Completed && asOf >= today);
         decimal? percent = completed
             ? 100m
             : latest.Amount is decimal amount && goal.TargetAmount is decimal target
