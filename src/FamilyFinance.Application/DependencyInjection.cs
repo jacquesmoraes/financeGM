@@ -28,6 +28,9 @@ public static class DependencyInjection
         services.AddScoped<ReportService>();
         services.AddScoped<BudgetService>();
         services.AddScoped<InvestmentPortfolioService>();
+        services.AddScoped<NetWorthService>();
+        services.AddScoped<GoalService>();
+        services.AddScoped<BackupService>();
         return services;
     }
 }

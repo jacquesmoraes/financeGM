@@ -5,7 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 import { EChartsCoreOption } from 'echarts/core';
 import { firstValueFrom } from 'rxjs';
 import { FinanceApiService } from '../../core/finance-api.service';
-import { AccountDto, CategoryDto, CreditCardDto, DashboardDto, InstitutionDto, MemberDto } from '../../core/models';
+import { AccountDto, CategoryDto, CreditCardDto, DashboardDto, GoalOverviewDto, InstitutionDto, MemberDto, NetWorthOverviewDto } from '../../core/models';
 import { ThemeService } from '../../core/theme.service';
 import { ChartPanel } from '../shared/chart-panel';
 import { chartPalette, monthLabel } from '../shared/chart-theme';
@@ -24,6 +24,8 @@ export class OverviewPage implements OnInit {
   private readonly theme = inject(ThemeService);
 
   readonly dashboard = signal<DashboardDto | null>(null);
+  readonly netWorth = signal<NetWorthOverviewDto | null>(null);
+  readonly goals = signal<GoalOverviewDto | null>(null);
   readonly members = signal<MemberDto[]>([]);
   readonly institutions = signal<InstitutionDto[]>([]);
   readonly accounts = signal<AccountDto[]>([]);
@@ -88,6 +90,29 @@ export class OverviewPage implements OnInit {
     };
   });
 
+  readonly goalsChart = computed<EChartsCoreOption>(() => {
+    this.theme.theme();
+    const data = (this.goals()?.goals ?? []).filter((item) => item.isActive && item.progressPercent !== null);
+    const palette = chartPalette();
+    return {
+      color: [palette.accent],
+      tooltip: { trigger: 'axis' },
+      grid: { left: 48, right: 16, top: 24, bottom: 48 },
+      xAxis: {
+        type: 'category',
+        data: data.map((item) => item.name),
+        axisLabel: { color: palette.muted, rotate: 20 },
+      },
+      yAxis: {
+        type: 'value',
+        max: 100,
+        axisLabel: { color: palette.muted },
+        splitLine: { lineStyle: { color: palette.line } },
+      },
+      series: [{ name: 'Progresso', type: 'bar', data: data.map((item) => item.progressPercent) }],
+    };
+  });
+
   readonly categoryChart = computed<EChartsCoreOption>(() => {
     this.theme.theme();
     const data = this.dashboard()?.expensesByCategory ?? [];
@@ -120,12 +145,20 @@ export class OverviewPage implements OnInit {
     this.cards.set(cards);
     this.categories.set(categories);
     await this.reload();
+    try {
+      this.netWorth.set(await firstValueFrom(this.api.netWorth()));
+    } catch {
+      this.netWorth.set(null);
+    }
   }
 
   async reload(): Promise<void> {
     this.loading.set(true);
     try {
       this.dashboard.set(await firstValueFrom(this.api.dashboard(this.query())));
+      this.netWorth.set(await firstValueFrom(this.api.netWorth()));
+      const form = this.form.getRawValue();
+      this.goals.set(await firstValueFrom(this.api.goals(Number(form.year), Number(form.month))));
       this.error.set(null);
     } catch {
       this.error.set('Não foi possível carregar os indicadores.');

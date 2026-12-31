@@ -74,6 +74,12 @@ O orçamento compara limites gravados com o realizado da competência. Sem valor
 
 A carteira de investimentos usa posições confirmadas. A rentabilidade desconta aportes e resgates externos. A consulta da carteira não grava dados.
 
+O patrimônio líquido soma bens avaliados, saldos declarados de conta corrente e poupança, e a carteira por referência, e subtrai os passivos. A consulta do patrimônio não grava dados.
+
+As metas usam acompanhamento automático quando despesas, aportes, patrimônio ou passivos já confirmados bastam. Qualitativas e recorrentes ficam no acompanhamento manual. A consulta das metas não grava dados.
+
+O backup empacota o dump do PostgreSQL e os documentos originais. A listagem não grava dados. Criação e restauração ficam restritas ao responsável. Os arquivos de backup não entram no Git.
+
 ## Infraestrutura local
 
 Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.
@@ -86,3 +92,5 @@ Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante
 - Upload futuro com limite de tamanho e validação de tipo.
 - Nunca armazenar senhas bancárias.
 - Documentos financeiros reais nunca entram no repositório.
+- Backups ficam na pasta local `backups/` e também não entram no repositório.
+- Restauração exige confirmação e rejeita caminhos inválidos no arquivo.

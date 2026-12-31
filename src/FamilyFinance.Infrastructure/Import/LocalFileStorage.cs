@@ -1,3 +1,4 @@
+using FamilyFinance.Application.Abstractions;
 using FamilyFinance.Application.Import;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Options;
@@ -10,7 +11,7 @@ public sealed class FileStorageOptions
     public string Root { get; set; } = "uploads";
 }
 
-public sealed class LocalFileStorage : IFileStorage
+public sealed class LocalFileStorage : IFileStorage, IDocumentArchive
 {
     private readonly string _root;
 
@@ -51,4 +52,55 @@ public sealed class LocalFileStorage : IFileStorage
         Stream stream = File.OpenRead(fullPath);
         return Task.FromResult(stream);
     }
+
+    public Task CopyToDirectoryAsync(string destinationDirectory, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(destinationDirectory);
+        if (!Directory.Exists(_root))
+        {
+            return Task.CompletedTask;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var relative = Path.GetRelativePath(_root, file);
+            var destination = Path.Combine(destinationDirectory, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination, overwrite: true);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task ReplaceFromDirectoryAsync(string sourceDirectory, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(_root);
+        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Delete(file);
+        }
+
+        if (!Directory.Exists(sourceDirectory))
+        {
+            return Task.CompletedTask;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var relative = Path.GetRelativePath(sourceDirectory, file);
+            var destination = Path.Combine(_root, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination, overwrite: true);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public int CountFiles()
+        => Directory.Exists(_root)
+            ? Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).Count()
+            : 0;
 }

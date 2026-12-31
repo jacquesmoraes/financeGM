@@ -24,6 +24,8 @@ public sealed class ReportService
     private readonly IReportPdfRenderer _pdf;
     private readonly BudgetService _budget;
     private readonly InvestmentPortfolioService _investments;
+    private readonly NetWorthService _netWorth;
+    private readonly GoalService _goals;
 
     public ReportService(
         IAppDbContext db,
@@ -32,7 +34,9 @@ public sealed class ReportService
         MonthlyCloseService closes,
         IReportPdfRenderer pdf,
         BudgetService budget,
-        InvestmentPortfolioService investments)
+        InvestmentPortfolioService investments,
+        NetWorthService netWorth,
+        GoalService goals)
     {
         _db = db;
         _currentUser = currentUser;
@@ -41,6 +45,8 @@ public sealed class ReportService
         _pdf = pdf;
         _budget = budget;
         _investments = investments;
+        _netWorth = netWorth;
+        _goals = goals;
     }
 
     public Task<FinancialReportDto> GetMonthlyAsync(int? year, int? month, string? view, CancellationToken cancellationToken)
@@ -160,7 +166,14 @@ public sealed class ReportService
         notes.Add(investments.Available
             ? "A evolução da carteira usa a última posição confirmada e não trata variação patrimonial como rentabilidade sem aportes e resgates."
             : investments.Note);
-        notes.Add("Patrimônio e metas ainda não entram neste relatório porque esses módulos não foram implementados.");
+        var netWorth = await _netWorth.GetReportSectionAsync(year, month, cancellationToken);
+        notes.Add(netWorth.Available
+            ? "O patrimônio líquido do relatório usa o fim do período e soma bens, saldos bancários e investimentos por referência."
+            : netWorth.Note);
+        var goals = await _goals.GetReportSectionAsync(year, month, cancellationToken);
+        notes.Add(goals.Available
+            ? "As metas do relatório usam o progresso automático quando há dados suficientes e o acompanhamento manual nos demais casos."
+            : goals.Note);
 
         return new FinancialReportDto(
             kind,
@@ -193,8 +206,8 @@ public sealed class ReportService
             lines,
             budget,
             investments,
-            Unavailable("O patrimônio líquido ainda não é registrado."),
-            Unavailable("As metas financeiras ainda não são acompanhadas."));
+            netWorth,
+            goals);
     }
 
     private async Task<IReadOnlyList<ReportTraceLineDto>> LoadLinesAsync(DashboardDto dashboard, CancellationToken cancellationToken)

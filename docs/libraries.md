@@ -56,4 +56,5 @@ QuestPDF não é licença OSI. A Community License cobre o uso pessoal desta apl
 - Git
 - Docker e Docker Compose
 - PostgreSQL 17
+- `pg_dump` e `pg_restore` do PostgreSQL, no PATH ou no container do banco
 - Node.js compatível com Angular 22

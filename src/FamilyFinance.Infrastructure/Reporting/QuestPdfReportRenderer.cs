@@ -168,7 +168,7 @@ public sealed class QuestPdfReportRenderer : IReportPdfRenderer
     {
         container.Column(column =>
         {
-            column.Item().Text("Seções ainda indisponíveis").SemiBold().FontSize(12);
+            column.Item().Text("Orçamento, investimentos, patrimônio e metas").SemiBold().FontSize(12);
             column.Item().Text(report.Budget.Available
                 ? $"Orçamento: planejado {(report.Budget.PlannedExpenses is decimal planned ? Money(planned) : "não definido")} · realizado {Money(report.Budget.RealizedExpenses)}"
                   + (report.Budget.RemainingExpenses is decimal remaining ? $" · restante {Money(remaining)}" : string.Empty)
@@ -179,8 +179,12 @@ public sealed class QuestPdfReportRenderer : IReportPdfRenderer
                   + (report.Investments.PeriodReturnPercent is decimal ret ? $" · rentabilidade {ret.ToString("0.0", Brazil)}%" : string.Empty)
                   + $" · {report.Investments.Note}"
                 : $"Investimentos: {report.Investments.Note}");
-            column.Item().Text($"Patrimônio: {report.NetWorth.Note}");
-            column.Item().Text($"Metas: {report.Goals.Note}");
+            column.Item().Text(report.NetWorth.Available
+                ? $"Patrimônio: ativos {(report.NetWorth.TotalAssets is decimal assets ? Money(assets) : "não informado")} · passivos {(report.NetWorth.TotalLiabilities is decimal liabilities ? Money(liabilities) : "não informado")} · líquido {(report.NetWorth.NetWorth is decimal worth ? Money(worth) : "não informado")} · {report.NetWorth.Note}"
+                : $"Patrimônio: {report.NetWorth.Note}");
+            column.Item().Text(report.Goals.Available
+                ? $"Metas: {report.Goals.CompletedCount} de {report.Goals.ActiveCount} concluída(s) · {report.Goals.Note}"
+                : $"Metas: {report.Goals.Note}");
         });
     }
 

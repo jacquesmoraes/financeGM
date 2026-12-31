@@ -46,6 +46,12 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
     public DbSet<InvestmentAsset> InvestmentAssets => Set<InvestmentAsset>();
     public DbSet<InvestmentPosition> InvestmentPositions => Set<InvestmentPosition>();
     public DbSet<InvestmentTransaction> InvestmentTransactions => Set<InvestmentTransaction>();
+    public DbSet<PatrimonialAsset> PatrimonialAssets => Set<PatrimonialAsset>();
+    public DbSet<AssetValuation> AssetValuations => Set<AssetValuation>();
+    public DbSet<Liability> Liabilities => Set<Liability>();
+    public DbSet<LiabilityValuation> LiabilityValuations => Set<LiabilityValuation>();
+    public DbSet<FinancialGoal> FinancialGoals => Set<FinancialGoal>();
+    public DbSet<GoalProgress> GoalProgressEntries => Set<GoalProgress>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -128,6 +134,24 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<InvestmentTransaction>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<PatrimonialAsset>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<AssetValuation>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<Liability>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<LiabilityValuation>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<FinancialGoal>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<GoalProgress>().HasQueryFilter(x =>
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
     }
 

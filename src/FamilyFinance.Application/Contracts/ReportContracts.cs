@@ -61,8 +61,8 @@ public sealed record FinancialReportDto(
     IReadOnlyList<ReportTraceLineDto> Lines,
     BudgetReportSectionDto Budget,
     InvestmentReportSectionDto Investments,
-    UnavailableSectionDto NetWorth,
-    UnavailableSectionDto Goals);
+    NetWorthReportSectionDto NetWorth,
+    GoalsReportSectionDto Goals);
 
 public sealed record MovementExportDto(
     DateOnly From,

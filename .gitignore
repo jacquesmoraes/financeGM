@@ -23,6 +23,7 @@ secrets.json
 ## Uploads and financial documents
 uploads/
 storage/
+backups/
 *.ofx
 *.OFX
 *.qfx

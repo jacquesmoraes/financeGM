@@ -1,0 +1,505 @@
+using FamilyFinance.Application.Abstractions;
+using FamilyFinance.Application.Common;
+using FamilyFinance.Application.Contracts;
+using FamilyFinance.Core.Entities;
+using FamilyFinance.Core.Enums;
+using FamilyFinance.Core.Goals;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+
+namespace FamilyFinance.Application.Services;
+
+public sealed class GoalService
+{
+    private readonly IAppDbContext _db;
+    private readonly ICurrentUser _currentUser;
+    private readonly IAuditService _audit;
+    private readonly DashboardService _dashboard;
+    private readonly NetWorthService _netWorth;
+    private readonly IValidator<UpsertGoalRequest> _goalValidator;
+    private readonly IValidator<UpsertGoalProgressRequest> _progressValidator;
+
+    public GoalService(
+        IAppDbContext db,
+        ICurrentUser currentUser,
+        IAuditService audit,
+        DashboardService dashboard,
+        NetWorthService netWorth,
+        IValidator<UpsertGoalRequest> goalValidator,
+        IValidator<UpsertGoalProgressRequest> progressValidator)
+    {
+        _db = db;
+        _currentUser = currentUser;
+        _audit = audit;
+        _dashboard = dashboard;
+        _netWorth = netWorth;
+        _goalValidator = goalValidator;
+        _progressValidator = progressValidator;
+    }
+
+    public async Task<GoalOverviewDto> GetAsync(int? year, int? month, CancellationToken cancellationToken)
+    {
+        EnsureWorkspace();
+        var today = BrazilToday();
+        var selectedYear = year ?? today.Year;
+        var selectedMonth = month ?? (selectedYear == today.Year ? today.Month : 12);
+        ValidateYearMonth(selectedYear, selectedMonth);
+
+        var goals = await _db.FinancialGoals
+            .Include(x => x.ProgressEntries)
+            .Where(x => x.Year == selectedYear)
+            .OrderBy(x => x.Name)
+            .ToListAsync(cancellationToken);
+        var assets = await _db.PatrimonialAssets.ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
+        var liabilities = await _db.Liabilities.ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
+        var monthDashboard = await _dashboard.GetAsync(
+            new DashboardFilter(selectedYear, selectedMonth, null, null, null, null, null, null, null, "Competence"),
+            cancellationToken);
+        var annualDashboard = await _dashboard.GetAsync(
+            new DashboardFilter(selectedYear, null, null, null, null, null, null, null, null, "Competence"),
+            cancellationToken);
+        var asOf = new DateOnly(selectedYear, selectedMonth, DateTime.DaysInMonth(selectedYear, selectedMonth));
+        if (asOf > today)
+        {
+            asOf = today;
+        }
+
+        var netWorth = await _netWorth.GetAsync(asOf, cancellationToken);
+        var items = goals.Select(goal => ToDto(goal, selectedMonth, monthDashboard, annualDashboard, netWorth, assets, liabilities)).ToList();
+        var active = items.Where(x => x.IsActive && x.Status != GoalStatus.Cancelled).ToList();
+        var notes = new List<string>
+        {
+            "As metas só existem depois de cadastradas. O sistema não sugere valores iniciais.",
+            "A reserva de emergência só recebe valor depois da sua confirmação.",
+            "O acompanhamento automático usa despesas, aportes, patrimônio e passivos já confirmados. O restante fica no acompanhamento manual."
+        };
+        if (items.Count == 0)
+        {
+            notes.Add("Ainda não há meta cadastrada para este ano.");
+        }
+
+        if (monthDashboard.IndicatorsPartial)
+        {
+            notes.Add("Os totais automáticos desta competência são parciais enquanto houver documentos faltantes, natureza desconhecida ou revisão pendente.");
+        }
+
+        return new GoalOverviewDto(
+            selectedYear,
+            selectedMonth,
+            items.Count > 0,
+            active.Count,
+            active.Count(x => x.Met || x.Status == GoalStatus.Completed),
+            active.Count(x => x.Automatic),
+            items,
+            notes);
+    }
+
+    public async Task<GoalsReportSectionDto> GetReportSectionAsync(int year, int? month, CancellationToken cancellationToken)
+    {
+        var overview = await GetAsync(year, month, cancellationToken);
+        if (!overview.HasGoals)
+        {
+            return new GoalsReportSectionDto(
+                false,
+                "Ainda não há meta cadastrada para este período.",
+                0,
+                0,
+                []);
+        }
+
+        return new GoalsReportSectionDto(
+            true,
+            "O progresso automático usa os mesmos totais da visão geral. Metas qualitativas e recorrentes usam o acompanhamento manual.",
+            overview.ActiveCount,
+            overview.CompletedCount,
+            overview.Goals.Where(x => x.IsActive).ToList());
+    }
+
+    public async Task<GoalDto> CreateAsync(UpsertGoalRequest request, CancellationToken cancellationToken)
+    {
+        EnsureWorkspace();
+        await ValidationHelper.ValidateAsync(_goalValidator, request, cancellationToken);
+        await EnsureLinksAsync(request, cancellationToken);
+        EnsureTargetRules(request);
+        var now = DateTimeOffset.UtcNow;
+        var entity = new FinancialGoal
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = _currentUser.WorkspaceId!.Value,
+            CreatedAt = now
+        };
+        Apply(entity, request, now);
+        _db.FinancialGoals.Add(entity);
+        await _db.SaveChangesAsync(cancellationToken);
+        await _audit.WriteAsync("goal.created", nameof(FinancialGoal), entity.Id, cancellationToken);
+        return (await GetAsync(entity.Year, null, cancellationToken)).Goals.First(x => x.Id == entity.Id);
+    }
+
+    public async Task<GoalDto> UpdateAsync(Guid id, UpsertGoalRequest request, CancellationToken cancellationToken)
+    {
+        EnsureWorkspace();
+        await ValidationHelper.ValidateAsync(_goalValidator, request, cancellationToken);
+        await EnsureLinksAsync(request, cancellationToken);
+        EnsureTargetRules(request);
+        var entity = await _db.FinancialGoals.FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
+            ?? throw new NotFoundException("Meta não encontrada.");
+        Apply(entity, request, DateTimeOffset.UtcNow);
+        await _db.SaveChangesAsync(cancellationToken);
+        await _audit.WriteAsync("goal.updated", nameof(FinancialGoal), entity.Id, cancellationToken);
+        return (await GetAsync(entity.Year, null, cancellationToken)).Goals.First(x => x.Id == entity.Id);
+    }
+
+    public async Task<GoalDto> AddProgressAsync(Guid id, UpsertGoalProgressRequest request, CancellationToken cancellationToken)
+    {
+        EnsureWorkspace();
+        await ValidationHelper.ValidateAsync(_progressValidator, request, cancellationToken);
+        var entity = await _db.FinancialGoals.Include(x => x.ProgressEntries).FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
+            ?? throw new NotFoundException("Meta não encontrada.");
+        var now = DateTimeOffset.UtcNow;
+        var existing = entity.ProgressEntries.FirstOrDefault(x => x.ReferenceDate == request.ReferenceDate);
+        if (existing is null)
+        {
+            _db.GoalProgressEntries.Add(new GoalProgress
+            {
+                Id = Guid.NewGuid(),
+                WorkspaceId = entity.WorkspaceId,
+                GoalId = entity.Id,
+                ReferenceDate = request.ReferenceDate,
+                Amount = request.Amount,
+                Completed = request.Completed,
+                Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+        }
+        else
+        {
+            existing.Amount = request.Amount;
+            existing.Completed = request.Completed;
+            existing.Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+            existing.UpdatedAt = now;
+        }
+
+        if (request.Completed && entity.Kind != GoalKind.Recurring)
+        {
+            entity.Status = GoalStatus.Completed;
+        }
+        else if (entity.Status == GoalStatus.Open)
+        {
+            entity.Status = GoalStatus.InProgress;
+        }
+
+        entity.UpdatedAt = now;
+        await _db.SaveChangesAsync(cancellationToken);
+        await _audit.WriteAsync("goal.progressed", nameof(FinancialGoal), entity.Id, cancellationToken);
+        return (await GetAsync(entity.Year, request.ReferenceDate.Month, cancellationToken)).Goals.First(x => x.Id == entity.Id);
+    }
+
+    private GoalDto ToDto(
+        FinancialGoal goal,
+        int month,
+        DashboardDto monthDashboard,
+        DashboardDto annualDashboard,
+        NetWorthOverviewDto netWorth,
+        IReadOnlyDictionary<Guid, string> assets,
+        IReadOnlyDictionary<Guid, string> liabilities)
+    {
+        var progress = goal.ProgressEntries
+            .OrderByDescending(x => x.ReferenceDate)
+            .Select(x => new GoalProgressDto(x.Id, x.ReferenceDate, x.Amount, x.Completed, x.Note))
+            .ToList();
+        var evaluation = Evaluate(goal, month, monthDashboard, annualDashboard, netWorth);
+        return new GoalDto(
+            goal.Id,
+            goal.Name,
+            goal.Kind,
+            goal.Metric,
+            goal.Status,
+            goal.Recurrence,
+            goal.Year,
+            goal.TargetAmount,
+            goal.TargetDate,
+            goal.LinkedAssetId,
+            goal.LinkedAssetId is Guid assetId && assets.TryGetValue(assetId, out var assetName) ? assetName : null,
+            goal.LinkedLiabilityId,
+            goal.LinkedLiabilityId is Guid liabilityId && liabilities.TryGetValue(liabilityId, out var liabilityName) ? liabilityName : null,
+            goal.TargetConfirmed,
+            goal.Notes,
+            goal.IsActive,
+            evaluation.Automatic,
+            evaluation.HasSufficientData,
+            evaluation.CurrentAmount,
+            evaluation.ProgressPercent,
+            evaluation.Met || goal.Status == GoalStatus.Completed,
+            evaluation.Note,
+            progress);
+    }
+
+    private static Evaluation Evaluate(
+        FinancialGoal goal,
+        int month,
+        DashboardDto monthDashboard,
+        DashboardDto annualDashboard,
+        NetWorthOverviewDto netWorth)
+    {
+        if (goal.Status == GoalStatus.Cancelled)
+        {
+            return new Evaluation(false, true, null, null, false, "Meta cancelada.");
+        }
+
+        return goal.Metric switch
+        {
+            GoalMetric.MonthlyExpenses => EvaluateCeiling(
+                goal.TargetAmount,
+                monthDashboard.HasTransactions ? monthDashboard.Expenses : null,
+                "Despesas da competência",
+                "Ainda não há despesas confirmadas nesta competência."),
+            GoalMetric.MonthlyContributions => EvaluateFloor(
+                goal.TargetAmount,
+                monthDashboard.HasTransactions || monthDashboard.GrossContributions > 0 ? monthDashboard.GrossContributions : null,
+                "Aportes brutos do mês",
+                "Ainda não há aporte confirmado nesta competência."),
+            GoalMetric.AnnualContributions => EvaluateFloor(
+                goal.TargetAmount,
+                annualDashboard.HasTransactions || annualDashboard.GrossContributions > 0 ? annualDashboard.GrossContributions : null,
+                "Aportes brutos do ano",
+                "Ainda não há aporte confirmado neste ano."),
+            GoalMetric.LiabilityPayoff => EvaluatePayoff(goal, netWorth),
+            GoalMetric.NetWorth => EvaluateFloor(
+                goal.TargetAmount,
+                netWorth.HasData ? netWorth.NetWorth : null,
+                "Patrimônio líquido",
+                "Ainda não há patrimônio líquido para comparar com a meta."),
+            GoalMetric.EmergencyReserve => EvaluateReserve(goal, netWorth),
+            _ => EvaluateManual(goal, month)
+        };
+    }
+
+    private static Evaluation EvaluateCeiling(decimal? target, decimal? current, string label, string missing)
+    {
+        if (target is null)
+        {
+            return new Evaluation(true, false, current, null, false, "Informe o valor da meta para acompanhar automaticamente.");
+        }
+
+        if (current is null)
+        {
+            return new Evaluation(true, false, null, null, false, missing);
+        }
+
+        var met = current <= target;
+        return new Evaluation(
+            true,
+            true,
+            current,
+            GoalMath.CeilingProgressPercent(target, current.Value),
+            met,
+            met ? $"{label} dentro da meta." : $"{label} acima da meta.");
+    }
+
+    private static Evaluation EvaluateFloor(decimal? target, decimal? current, string label, string missing)
+    {
+        if (target is null)
+        {
+            return new Evaluation(true, false, current, null, false, "Informe o valor da meta para acompanhar automaticamente.");
+        }
+
+        if (current is null)
+        {
+            return new Evaluation(true, false, null, null, false, missing);
+        }
+
+        var met = current >= target;
+        return new Evaluation(
+            true,
+            true,
+            current,
+            GoalMath.FloorProgressPercent(target, current.Value),
+            met,
+            met ? $"{label} atingiu a meta." : $"{label} ainda abaixo da meta.");
+    }
+
+    private static Evaluation EvaluatePayoff(FinancialGoal goal, NetWorthOverviewDto netWorth)
+    {
+        if (goal.LinkedLiabilityId is not Guid liabilityId)
+        {
+            return new Evaluation(true, false, null, null, false, "Vincule o passivo para acompanhar a quitação.");
+        }
+
+        var liability = netWorth.Liabilities.FirstOrDefault(x => x.Id == liabilityId);
+        if (liability?.CurrentAmount is not decimal current)
+        {
+            return new Evaluation(true, false, null, null, false, "O passivo vinculado ainda não tem saldo até esta data.");
+        }
+
+        var met = current <= 0;
+        return new Evaluation(
+            true,
+            true,
+            current,
+            GoalMath.PayoffProgressPercent(goal.TargetAmount, current),
+            met,
+            met ? "Passivo quitado." : "O passivo ainda tem saldo em aberto.");
+    }
+
+    private static Evaluation EvaluateReserve(FinancialGoal goal, NetWorthOverviewDto netWorth)
+    {
+        if (!goal.TargetConfirmed || goal.TargetAmount is null)
+        {
+            return new Evaluation(true, false, null, null, false, "Confirme o valor da reserva de emergência para acompanhar a meta.");
+        }
+
+        decimal? current = null;
+        if (goal.LinkedAssetId is Guid assetId)
+        {
+            current = netWorth.Assets.FirstOrDefault(x => x.Id == assetId)?.CurrentAmount;
+        }
+        else
+        {
+            current = goal.ProgressEntries.OrderByDescending(x => x.ReferenceDate).Select(x => x.Amount).FirstOrDefault(x => x is not null);
+        }
+
+        if (current is null)
+        {
+            return new Evaluation(true, false, null, null, false, "Ainda não há valor atual da reserva. Vincule um bem ou registre o acompanhamento manual.");
+        }
+
+        var met = current >= goal.TargetAmount;
+        return new Evaluation(
+            true,
+            true,
+            current,
+            GoalMath.FloorProgressPercent(goal.TargetAmount, current.Value),
+            met,
+            met ? "Reserva de emergência atingida." : "Reserva de emergência ainda abaixo da meta.");
+    }
+
+    private static Evaluation EvaluateManual(FinancialGoal goal, int month)
+    {
+        var latest = goal.Recurrence == GoalRecurrence.Monthly
+            ? goal.ProgressEntries.Where(x => x.ReferenceDate.Year == goal.Year && x.ReferenceDate.Month == month).OrderByDescending(x => x.ReferenceDate).FirstOrDefault()
+            : goal.ProgressEntries.OrderByDescending(x => x.ReferenceDate).FirstOrDefault();
+        if (latest is null)
+        {
+            return new Evaluation(false, false, null, null, goal.Status == GoalStatus.Completed, "Acompanhamento manual. Registre o andamento quando houver novidade.");
+        }
+
+        var completed = latest.Completed || goal.Status == GoalStatus.Completed;
+        decimal? percent = completed
+            ? 100m
+            : latest.Amount is decimal amount && goal.TargetAmount is decimal target
+                ? GoalMath.FloorProgressPercent(target, amount)
+                : null;
+        return new Evaluation(
+            false,
+            true,
+            latest.Amount,
+            percent,
+            completed,
+            completed ? "Acompanhamento manual marcado como concluído." : "Acompanhamento manual em andamento.");
+    }
+
+    private async Task EnsureLinksAsync(UpsertGoalRequest request, CancellationToken cancellationToken)
+    {
+        if (request.LinkedAssetId is Guid assetId && !await _db.PatrimonialAssets.AnyAsync(x => x.Id == assetId, cancellationToken))
+        {
+            throw new NotFoundException("Bem vinculado não encontrado.");
+        }
+
+        if (request.LinkedLiabilityId is Guid liabilityId && !await _db.Liabilities.AnyAsync(x => x.Id == liabilityId, cancellationToken))
+        {
+            throw new NotFoundException("Passivo vinculado não encontrado.");
+        }
+    }
+
+    private static void EnsureTargetRules(UpsertGoalRequest request)
+    {
+        if (request.Metric == GoalMetric.EmergencyReserve && request.TargetAmount is not null && !request.TargetConfirmed)
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["targetConfirmed"] = ["Confirme o valor da reserva de emergência antes de gravar."]
+            });
+        }
+
+        if (request.Metric == GoalMetric.LiabilityPayoff && request.LinkedLiabilityId is null)
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["linkedLiabilityId"] = ["Vincule o passivo da quitação."]
+            });
+        }
+
+        if (request.Kind == GoalKind.Financial
+            && request.Metric is GoalMetric.MonthlyExpenses or GoalMetric.MonthlyContributions or GoalMetric.AnnualContributions or GoalMetric.NetWorth
+            && request.TargetAmount is null)
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["targetAmount"] = ["Informe o valor da meta financeira."]
+            });
+        }
+    }
+
+    private static void Apply(FinancialGoal entity, UpsertGoalRequest request, DateTimeOffset now)
+    {
+        entity.Name = request.Name.Trim();
+        entity.Kind = request.Kind;
+        entity.Metric = request.Kind == GoalKind.Financial ? request.Metric : GoalMetric.Manual;
+        entity.Status = request.Status;
+        entity.Recurrence = request.Kind == GoalKind.Recurring ? GoalRecurrence.Monthly : request.Recurrence;
+        entity.Year = request.Year;
+        entity.TargetAmount = request.Metric == GoalMetric.EmergencyReserve && !request.TargetConfirmed ? null : request.TargetAmount;
+        entity.TargetDate = request.TargetDate;
+        entity.LinkedAssetId = request.LinkedAssetId;
+        entity.LinkedLiabilityId = request.LinkedLiabilityId;
+        entity.TargetConfirmed = request.TargetConfirmed;
+        entity.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        entity.IsActive = request.IsActive;
+        entity.UpdatedAt = now;
+    }
+
+    private static void ValidateYearMonth(int year, int month)
+    {
+        if (year is < 2000 or > 2100)
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]> { ["year"] = ["Informe um ano válido."] });
+        }
+
+        if (month is < 1 or > 12)
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]> { ["month"] = ["Informe um mês entre 1 e 12."] });
+        }
+    }
+
+    private static DateOnly BrazilToday()
+    {
+        TimeZoneInfo zone;
+        try
+        {
+            zone = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            zone = TimeZoneInfo.FindSystemTimeZoneById("E. South America Standard Time");
+        }
+
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+    }
+
+    private void EnsureWorkspace()
+    {
+        if (_currentUser.WorkspaceId is null)
+        {
+            throw new ForbiddenException("Workspace não selecionado.");
+        }
+    }
+
+    private sealed record Evaluation(
+        bool Automatic,
+        bool HasSufficientData,
+        decimal? CurrentAmount,
+        decimal? ProgressPercent,
+        bool Met,
+        string Note);
+}

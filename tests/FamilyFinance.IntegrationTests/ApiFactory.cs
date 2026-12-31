@@ -34,6 +34,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Jwt:Issuer", "FamilyFinance");
         builder.UseSetting("Jwt:Audience", "FamilyFinance.Client");
         builder.UseSetting("FileStorage:Root", Path.Combine(Path.GetTempPath(), "familyfinance-uploads", Guid.NewGuid().ToString("N")));
+        builder.UseSetting("Backup:Root", Path.Combine(Path.GetTempPath(), "familyfinance-backups", Guid.NewGuid().ToString("N")));
+        builder.UseSetting("Backup:DockerContainer", _postgres.Id);
     }
 
     public async Task ResetDatabaseAsync()

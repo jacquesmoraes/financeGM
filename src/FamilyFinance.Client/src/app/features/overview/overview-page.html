@@ -87,6 +87,26 @@
         <p class="muted">Envie um OFX, CSV, XLSX ou PDF de fatura, revise a prévia e confirme. Nenhum valor fictício é exibido.</p>
         <a class="btn btn-primary" routerLink="/importacoes">Importar extrato</a>
       </article>
+      <a class="card indicator" routerLink="/patrimonio">
+        <p class="muted">Patrimônio líquido</p>
+        @if (netWorth()?.hasData) {
+          <h2>{{ netWorth()!.netWorth | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+          <p class="muted">Ativos {{ netWorth()!.totalAssets | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · passivos {{ netWorth()!.totalLiabilities | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+        } @else {
+          <h2>—</h2>
+          <p class="muted">Aparece quando houver bem, passivo, saldo bancário ou posição de investimentos.</p>
+        }
+      </a>
+      <a class="card indicator" routerLink="/metas">
+        <p class="muted">Metas financeiras</p>
+        @if (goals()?.hasGoals) {
+          <h2>{{ goals()!.completedCount }} / {{ goals()!.activeCount }}</h2>
+          <p class="muted">Concluídas neste acompanhamento</p>
+        } @else {
+          <h2>—</h2>
+          <p class="muted">Aparece depois que as metas do ano forem cadastradas.</p>
+        }
+      </a>
     } @else {
       <article class="card">
         <p class="muted">{{ data.periodLabel }}</p>
@@ -146,6 +166,26 @@
             <p class="muted">Saldo disponível informado pelo banco: {{ data.bankAvailableBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} em {{ data.accountsWithAvailableBalance }} conta(s).</p>
           }
         </article>
+        <a class="card indicator" routerLink="/patrimonio">
+          <p class="muted">Patrimônio líquido</p>
+          @if (netWorth()?.hasData) {
+            <h2>{{ netWorth()!.netWorth | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+            <p class="muted">Ativos {{ netWorth()!.totalAssets | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · passivos {{ netWorth()!.totalLiabilities | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          } @else {
+            <h2>—</h2>
+            <p class="muted">Aparece quando houver bem, passivo, saldo bancário ou posição de investimentos.</p>
+          }
+        </a>
+        <a class="card indicator" routerLink="/metas">
+          <p class="muted">Metas financeiras</p>
+          @if (goals()?.hasGoals) {
+            <h2>{{ goals()!.completedCount }} / {{ goals()!.activeCount }}</h2>
+            <p class="muted">Concluídas neste acompanhamento</p>
+          } @else {
+            <h2>—</h2>
+            <p class="muted">Aparece depois que as metas do ano forem cadastradas.</p>
+          }
+        </a>
         <button class="card indicator" type="button" (click)="openMovements('CardExpense')">
           <p class="muted">Despesas de cartão</p>
           <h2>{{ data.cardExpenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
@@ -200,6 +240,15 @@
           }
         </article>
       </div>
+
+      <article class="card">
+        <h2>Progresso das metas</h2>
+        @if (goals()?.hasGoals) {
+          <app-chart-panel [options]="goalsChart()" />
+        } @else {
+          <p class="muted">Cadastre as metas do ano para acompanhar o progresso. Nenhum valor fictício é exibido.</p>
+        }
+      </article>
     }
   }
 </section>

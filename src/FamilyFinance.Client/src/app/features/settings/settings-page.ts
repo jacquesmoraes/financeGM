@@ -8,6 +8,7 @@ import {
   AccountDto,
   AccountKind,
   AccountOwnership,
+  BackupDto,
   CreditCardDto,
   InstitutionDto,
   InvitationDto,
@@ -31,10 +32,13 @@ export class SettingsPage implements OnInit {
   readonly institutions = signal<InstitutionDto[]>([]);
   readonly accounts = signal<AccountDto[]>([]);
   readonly cards = signal<CreditCardDto[]>([]);
+  readonly backups = signal<BackupDto[]>([]);
   readonly editingCardId = signal<string | null>(null);
   readonly inviteLink = signal<string | null>(null);
   readonly error = signal<string | null>(null);
   readonly saving = signal(false);
+  readonly restoreConfirm = signal(false);
+  readonly restoreFile = signal<File | null>(null);
 
   readonly inviteForm = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
@@ -80,6 +84,12 @@ export class SettingsPage implements OnInit {
     this.institutions.set(institutions);
     this.accounts.set(accounts);
     this.cards.set(cards);
+
+    if (this.auth.currentWorkspace()?.role === 'Owner') {
+      this.backups.set(await firstValueFrom(this.api.backups()));
+    } else {
+      this.backups.set([]);
+    }
 
     if (!this.accountForm.controls.institutionId.value && institutions[0]) {
       this.accountForm.patchValue({ institutionId: institutions[0].id });
@@ -228,5 +238,75 @@ export class SettingsPage implements OnInit {
 
   kindLabel(kind: AccountKind): string {
     return { Checking: 'Conta corrente', Savings: 'Poupança', Investment: 'Investimentos' }[kind];
+  }
+
+  formatBackupSize(bytes: number): string {
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+    if (bytes < 1024 * 1024) {
+      return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  formatBackupDate(value: string): string {
+    return new Date(value).toLocaleString('pt-BR');
+  }
+
+  onRestoreFile(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.restoreFile.set(input.files?.[0] ?? null);
+  }
+
+  async createBackup(): Promise<void> {
+    await this.runSave(async () => {
+      await firstValueFrom(this.api.createBackup());
+    }, 'Não foi possível criar o backup.');
+  }
+
+  async downloadBackup(fileName: string): Promise<void> {
+    this.error.set(null);
+    try {
+      const file = await firstValueFrom(this.api.downloadBackup(fileName));
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      this.error.set(readApiError(err, 'Não foi possível baixar o backup.'));
+    }
+  }
+
+  async deleteBackup(fileName: string): Promise<void> {
+    await this.runSave(async () => {
+      await firstValueFrom(this.api.deleteBackup(fileName));
+    }, 'Não foi possível apagar o backup.');
+  }
+
+  async restoreBackup(): Promise<void> {
+    const file = this.restoreFile();
+    if (!file || !this.restoreConfirm()) {
+      this.error.set('Selecione o arquivo e confirme que os dados atuais serão substituídos.');
+      return;
+    }
+
+    if (this.saving()) {
+      return;
+    }
+
+    this.saving.set(true);
+    this.error.set(null);
+    try {
+      await firstValueFrom(this.api.restoreBackup(file, true));
+      this.restoreFile.set(null);
+      this.restoreConfirm.set(false);
+      window.location.reload();
+    } catch (err) {
+      this.error.set(readApiError(err, 'Não foi possível restaurar o backup.'));
+      this.saving.set(false);
+    }
   }
 }

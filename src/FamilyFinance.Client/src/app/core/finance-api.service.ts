@@ -12,6 +12,18 @@ import {
   CsvColumnMappingDto,
   BudgetOverviewDto,
   InvestmentOverviewDto,
+  NetWorthOverviewDto,
+  PatrimonialAssetDto,
+  LiabilityDto,
+  PatrimonialAssetKind,
+  LiabilityKind,
+  BackupDto,
+  GoalOverviewDto,
+  GoalDto,
+  GoalKind,
+  GoalMetric,
+  GoalStatus,
+  GoalRecurrence,
   DashboardDto,
   DashboardQuery,
   ExpensesAnalysisDto,
@@ -363,6 +375,108 @@ export class FinanceApiService {
     }
 
     return this.http.get<InvestmentOverviewDto>('/api/investments', { params });
+  }
+
+  netWorth(asOf?: string) {
+    let params = new HttpParams();
+    if (asOf) {
+      params = params.set('asOf', asOf);
+    }
+
+    return this.http.get<NetWorthOverviewDto>('/api/net-worth', { params });
+  }
+
+  goals(year?: number, month?: number) {
+    let params = new HttpParams();
+    if (year) {
+      params = params.set('year', year);
+    }
+    if (month) {
+      params = params.set('month', month);
+    }
+
+    return this.http.get<GoalOverviewDto>('/api/goals', { params });
+  }
+
+  saveGoal(payload: {
+    name: string;
+    kind: GoalKind;
+    metric: GoalMetric;
+    status: GoalStatus;
+    recurrence: GoalRecurrence;
+    year: number;
+    targetAmount: number | null;
+    targetDate: string | null;
+    linkedAssetId: string | null;
+    linkedLiabilityId: string | null;
+    targetConfirmed: boolean;
+    notes: string | null;
+    isActive: boolean;
+  }, id?: string) {
+    return id ? this.http.put<GoalDto>(`/api/goals/${id}`, payload) : this.http.post<GoalDto>('/api/goals', payload);
+  }
+
+  addGoalProgress(id: string, payload: { referenceDate: string; amount: number | null; completed: boolean; note: string | null }) {
+    return this.http.post<GoalDto>(`/api/goals/${id}/progress`, payload);
+  }
+
+  saveAsset(payload: {
+    name: string;
+    kind: PatrimonialAssetKind;
+    ownerUserId: string | null;
+    isActive: boolean;
+    amount: number | null;
+    referenceDate: string | null;
+    note: string | null;
+  }, id?: string) {
+    return id
+      ? this.http.put<PatrimonialAssetDto>(`/api/net-worth/assets/${id}`, payload)
+      : this.http.post<PatrimonialAssetDto>('/api/net-worth/assets', payload);
+  }
+
+  addAssetValuation(id: string, payload: { referenceDate: string; amount: number; note: string | null }) {
+    return this.http.post<PatrimonialAssetDto>(`/api/net-worth/assets/${id}/valuations`, payload);
+  }
+
+  saveLiability(payload: {
+    name: string;
+    kind: LiabilityKind;
+    ownerUserId: string | null;
+    isActive: boolean;
+    amount: number | null;
+    referenceDate: string | null;
+    note: string | null;
+  }, id?: string) {
+    return id
+      ? this.http.put<LiabilityDto>(`/api/net-worth/liabilities/${id}`, payload)
+      : this.http.post<LiabilityDto>('/api/net-worth/liabilities', payload);
+  }
+
+  addLiabilityValuation(id: string, payload: { referenceDate: string; amount: number; note: string | null }) {
+    return this.http.post<LiabilityDto>(`/api/net-worth/liabilities/${id}/valuations`, payload);
+  }
+
+  backups() {
+    return this.http.get<BackupDto[]>('/api/backups');
+  }
+
+  createBackup() {
+    return this.http.post<BackupDto>('/api/backups', {});
+  }
+
+  downloadBackup(fileName: string) {
+    return this.http.get(`/api/backups/${encodeURIComponent(fileName)}`, { responseType: 'blob' });
+  }
+
+  deleteBackup(fileName: string) {
+    return this.http.delete(`/api/backups/${encodeURIComponent(fileName)}`);
+  }
+
+  restoreBackup(file: File, confirm: boolean) {
+    const body = new FormData();
+    body.append('file', file);
+    body.append('confirm', String(confirm));
+    return this.http.post('/api/backups/restore', body);
   }
 
   saveBudget(payload: {

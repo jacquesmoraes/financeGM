@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Configurações</h1>
-      <p class="muted">Membros, instituições, contas e cartões do workspace familiar.</p>
+      <p class="muted">Membros, instituições, contas, cartões e backup do workspace familiar.</p>
     </div>
   </header>
 
@@ -179,4 +179,41 @@
       </form>
     </article>
   </div>
+
+  @if (auth.currentWorkspace()?.role === 'Owner') {
+    <article class="card stack">
+      <h2>Backup</h2>
+      <p class="muted">O arquivo inclui o banco e os documentos originais. Ele fica só neste computador e não entra no Git.</p>
+      <button class="btn btn-primary" type="button" (click)="createBackup()" [disabled]="saving()">Criar backup</button>
+
+      @if (backups().length === 0) {
+        <p class="muted">Nenhum backup criado ainda.</p>
+      }
+      <div class="list">
+        @for (backup of backups(); track backup.fileName) {
+          <div class="list-item">
+            <div>
+              <strong>{{ backup.fileName }}</strong>
+              <div class="muted">{{ formatBackupDate(backup.createdAt) }} · {{ formatBackupSize(backup.sizeBytes) }} · {{ backup.documentCount }} documento(s)</div>
+            </div>
+            <div class="stack">
+              <button class="btn btn-ghost" type="button" (click)="downloadBackup(backup.fileName)">Baixar</button>
+              <button class="btn btn-ghost" type="button" (click)="deleteBackup(backup.fileName)" [disabled]="saving()">Apagar</button>
+            </div>
+          </div>
+        }
+      </div>
+
+      <form class="stack" (submit)="$event.preventDefault(); restoreBackup()">
+        <label>Restaurar a partir de um arquivo
+          <input type="file" accept=".zip,application/zip" (change)="onRestoreFile($event)">
+        </label>
+        <label>
+          <input type="checkbox" [checked]="restoreConfirm()" (change)="restoreConfirm.set($any($event.target).checked)">
+          Confirmo que os dados atuais serão substituídos pelo backup.
+        </label>
+        <button class="btn btn-primary" type="submit" [disabled]="saving()">Restaurar backup</button>
+      </form>
+    </article>
+  }
 </section>

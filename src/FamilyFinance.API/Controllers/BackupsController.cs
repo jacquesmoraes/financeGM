@@ -1,0 +1,58 @@
+using FamilyFinance.Application.Contracts;
+using FamilyFinance.Application.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FamilyFinance.API.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/backups")]
+public sealed class BackupsController : ControllerBase
+{
+    private readonly BackupService _backups;
+
+    public BackupsController(BackupService backups)
+    {
+        _backups = backups;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<BackupDto>>> List(CancellationToken cancellationToken)
+        => Ok(await _backups.ListAsync(cancellationToken));
+
+    [HttpPost]
+    public async Task<ActionResult<BackupDto>> Create(CancellationToken cancellationToken)
+        => Ok(await _backups.CreateAsync(cancellationToken));
+
+    [HttpGet("{fileName}")]
+    public async Task<IActionResult> Download(string fileName, CancellationToken cancellationToken)
+    {
+        var (content, name) = await _backups.OpenDownloadAsync(fileName, cancellationToken);
+        return File(content, "application/zip", name);
+    }
+
+    [HttpDelete("{fileName}")]
+    public async Task<IActionResult> Delete(string fileName, CancellationToken cancellationToken)
+    {
+        await _backups.DeleteAsync(fileName, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("restore")]
+    [RequestSizeLimit(200_000_000)]
+    public async Task<IActionResult> Restore(
+        [FromForm] IFormFile file,
+        [FromForm] bool confirm,
+        CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length == 0)
+        {
+            return BadRequest(new { message = "Envie o arquivo de backup." });
+        }
+
+        await using var stream = file.OpenReadStream();
+        await _backups.RestoreAsync(stream, file.Length, confirm, cancellationToken);
+        return NoContent();
+    }
+}

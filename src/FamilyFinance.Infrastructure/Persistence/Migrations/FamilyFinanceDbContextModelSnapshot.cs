@@ -52,6 +52,45 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("annual_budgets", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.AssetValuation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<DateOnly>("ReferenceDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("AssetId", "ReferenceDate")
+                        .IsUnique();
+
+                    b.ToTable("asset_valuations", (string)null);
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.AuditLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -383,6 +422,83 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("accounts", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.FinancialGoal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid?>("LinkedAssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("LinkedLiabilityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Metric")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<string>("Recurrence")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<decimal?>("TargetAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("TargetConfirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("TargetDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LinkedAssetId");
+
+                    b.HasIndex("LinkedLiabilityId");
+
+                    b.HasIndex("WorkspaceId", "Year", "Name");
+
+                    b.ToTable("financial_goals", (string)null);
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.FinancialInstitution", b =>
                 {
                     b.Property<Guid>("Id")
@@ -453,6 +569,48 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("workspaces", (string)null);
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.GoalProgress", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("Completed")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GoalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<DateOnly>("ReferenceDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("GoalId", "ReferenceDate")
+                        .IsUnique();
+
+                    b.ToTable("goal_progress", (string)null);
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.ImportBatch", b =>
@@ -1088,6 +1246,83 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("invoice_payment_allocations", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.Liability", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "Name");
+
+                    b.ToTable("liabilities", (string)null);
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.LiabilityValuation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("LiabilityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<DateOnly>("ReferenceDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("LiabilityId", "ReferenceDate")
+                        .IsUnique();
+
+                    b.ToTable("liability_valuations", (string)null);
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.Merchant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1216,6 +1451,44 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("monthly_closes", (string)null);
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.PatrimonialAsset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "Name");
+
+                    b.ToTable("patrimonial_assets", (string)null);
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.RefreshToken", b =>
@@ -1751,6 +2024,23 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.AssetValuation", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.PatrimonialAsset", "Asset")
+                        .WithMany("Valuations")
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Asset");
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.BudgetCategoryLimit", b =>
                 {
                     b.HasOne("FamilyFinance.Core.Entities.Category", "Category")
@@ -1851,6 +2141,25 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Navigation("Workspace");
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.FinancialGoal", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.PatrimonialAsset", null)
+                        .WithMany()
+                        .HasForeignKey("LinkedAssetId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("FamilyFinance.Core.Entities.Liability", null)
+                        .WithMany()
+                        .HasForeignKey("LinkedLiabilityId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.FinancialInstitution", b =>
                 {
                     b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", "Workspace")
@@ -1860,6 +2169,23 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Workspace");
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.GoalProgress", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialGoal", "Goal")
+                        .WithMany("ProgressEntries")
+                        .HasForeignKey("GoalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Goal");
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.ImportBatch", b =>
@@ -2013,6 +2339,32 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.Liability", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.LiabilityValuation", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.Liability", "Liability")
+                        .WithMany("Valuations")
+                        .HasForeignKey("LiabilityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Liability");
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.Merchant", b =>
                 {
                     b.HasOne("FamilyFinance.Core.Entities.Category", "Category")
@@ -2034,6 +2386,15 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyClose", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.PatrimonialAsset", b =>
                 {
                     b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
                         .WithMany()
@@ -2131,6 +2492,11 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Navigation("Children");
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.FinancialGoal", b =>
+                {
+                    b.Navigation("ProgressEntries");
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.FinancialInstitution", b =>
                 {
                     b.Navigation("Accounts");
@@ -2169,9 +2535,19 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Navigation("Positions");
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.Liability", b =>
+                {
+                    b.Navigation("Valuations");
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyBudget", b =>
                 {
                     b.Navigation("CategoryLimits");
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.PatrimonialAsset", b =>
+                {
+                    b.Navigation("Valuations");
                 });
 #pragma warning restore 612, 618
         }

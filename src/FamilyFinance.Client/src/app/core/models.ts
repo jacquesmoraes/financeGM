@@ -1,6 +1,19 @@
 export type WorkspaceType = 'Personal' | 'Business';
 export type WorkspaceRole = 'Owner' | 'Member';
 export type AccountKind = 'Checking' | 'Savings' | 'Investment';
+export type PatrimonialAssetKind = 'RealEstate' | 'Land' | 'Vehicle' | 'Other';
+export type LiabilityKind = 'Financing' | 'Loan' | 'Other';
+export type GoalKind = 'Financial' | 'Qualitative' | 'Recurring';
+export type GoalMetric =
+  | 'Manual'
+  | 'MonthlyExpenses'
+  | 'MonthlyContributions'
+  | 'AnnualContributions'
+  | 'LiabilityPayoff'
+  | 'NetWorth'
+  | 'EmergencyReserve';
+export type GoalStatus = 'Open' | 'InProgress' | 'Completed' | 'Cancelled';
+export type GoalRecurrence = 'None' | 'Monthly';
 export type AccountOwnership = 'Individual' | 'Joint';
 export type InvitationStatus = 'Pending' | 'Accepted' | 'Revoked' | 'Expired';
 
@@ -684,8 +697,142 @@ export interface FinancialReportDto {
   lines: ReportTraceLineDto[];
   budget: BudgetReportSectionDto;
   investments: InvestmentReportSectionDto;
-  netWorth: UnavailableSectionDto;
-  goals: UnavailableSectionDto;
+  netWorth: NetWorthReportSectionDto;
+  goals: GoalsReportSectionDto;
+}
+
+export interface ValuationDto {
+  id: string;
+  referenceDate: string;
+  amount: number;
+  note: string | null;
+}
+
+export interface PatrimonialAssetDto {
+  id: string;
+  name: string;
+  kind: PatrimonialAssetKind;
+  ownerUserId: string | null;
+  ownerName: string | null;
+  isActive: boolean;
+  currentAmount: number | null;
+  valuationDate: string | null;
+  valuations: ValuationDto[];
+}
+
+export interface LiabilityDto {
+  id: string;
+  name: string;
+  kind: LiabilityKind;
+  ownerUserId: string | null;
+  ownerName: string | null;
+  isActive: boolean;
+  currentAmount: number | null;
+  valuationDate: string | null;
+  valuations: ValuationDto[];
+}
+
+export interface ReferencedItemDto {
+  source: string;
+  sourceId: string | null;
+  name: string;
+  amount: number;
+  referenceDate: string | null;
+  note: string;
+}
+
+export interface NetWorthEvolutionPointDto {
+  referenceDate: string;
+  assets: number;
+  liabilities: number;
+  netWorth: number;
+}
+
+export interface NetWorthOverviewDto {
+  asOf: string;
+  hasData: boolean;
+  indicatorsPartial: boolean;
+  totalAssets: number | null;
+  totalLiabilities: number | null;
+  netWorth: number | null;
+  bankCash: number | null;
+  investments: number | null;
+  manualAssets: number;
+  referencedAssets: ReferencedItemDto[];
+  assets: PatrimonialAssetDto[];
+  liabilities: LiabilityDto[];
+  evolution: NetWorthEvolutionPointDto[];
+  notes: string[];
+}
+
+export interface NetWorthReportSectionDto {
+  available: boolean;
+  note: string;
+  totalAssets: number | null;
+  totalLiabilities: number | null;
+  netWorth: number | null;
+  bankCash: number | null;
+  investments: number | null;
+}
+
+export interface GoalProgressDto {
+  id: string;
+  referenceDate: string;
+  amount: number | null;
+  completed: boolean;
+  note: string | null;
+}
+
+export interface GoalDto {
+  id: string;
+  name: string;
+  kind: GoalKind;
+  metric: GoalMetric;
+  status: GoalStatus;
+  recurrence: GoalRecurrence;
+  year: number;
+  targetAmount: number | null;
+  targetDate: string | null;
+  linkedAssetId: string | null;
+  linkedAssetName: string | null;
+  linkedLiabilityId: string | null;
+  linkedLiabilityName: string | null;
+  targetConfirmed: boolean;
+  notes: string | null;
+  isActive: boolean;
+  automatic: boolean;
+  hasSufficientData: boolean;
+  currentAmount: number | null;
+  progressPercent: number | null;
+  met: boolean;
+  progressNote: string;
+  progressEntries: GoalProgressDto[];
+}
+
+export interface GoalOverviewDto {
+  year: number;
+  month: number;
+  hasGoals: boolean;
+  activeCount: number;
+  completedCount: number;
+  automaticCount: number;
+  goals: GoalDto[];
+  notes: string[];
+}
+
+export interface GoalsReportSectionDto {
+  available: boolean;
+  note: string;
+  activeCount: number;
+  completedCount: number;
+  goals: GoalDto[];
+}
+
+export interface BackupDto {
+  fileName: string;
+  sizeBytes: number;
+  createdAt: string;
+  documentCount: number;
 }
 
 export interface ApiError {

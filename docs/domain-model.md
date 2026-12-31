@@ -60,10 +60,14 @@ O orçamento persiste MonthlyBudget, BudgetCategoryLimit e AnnualBudget. Os limi
 
 A carteira persiste InvestmentAsset, InvestmentPosition e InvestmentTransaction. A posição confirmada não vira lançamento de caixa. Quantidade, valor aplicado e classe só entram quando o arquivo os informa.
 
-Ainda ficam para fases seguintes:
+O patrimônio persiste PatrimonialAsset, AssetValuation, Liability e LiabilityValuation. Investimentos e saldos de conta corrente ou poupança entram por referência. A conta de investimentos não soma de novo o caixa já incluído na carteira.
 
-- Asset, Liability, AssetValuation
-- FinancialGoal, GoalProgress
+As metas persistem FinancialGoal e GoalProgress. O progresso automático usa despesas, aportes, patrimônio e passivos já confirmados. Metas qualitativas e recorrentes usam acompanhamento manual. A reserva de emergência só recebe valor depois da confirmação do usuário.
+
+O backup não cria entidade nova. O arquivo guarda o dump do PostgreSQL e os documentos originais. A restauração substitui o banco e os documentos atuais.
+
+Ainda fica para fases seguintes:
+
 - CrossWorkspaceLink
 
 ## Relacionamentos

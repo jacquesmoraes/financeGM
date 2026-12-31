@@ -20,4 +20,4 @@ A posição da XP em XLSX já era importada e não gerava lançamento de caixa. 
 ## Consequências
 
 - Sem segunda posição, o valor de mercado aparece e a rentabilidade fica indisponível.
-- Patrimônio líquido com bens e passivos permanece na fase seguinte.
+- O patrimônio líquido referencia a carteira e não recadastra o valor de mercado nem o caixa da posição.

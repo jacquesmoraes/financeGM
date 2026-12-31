@@ -182,8 +182,19 @@
           } @else {
             <p class="muted">{{ data.investments.note }}</p>
           }
-          <p class="muted">{{ data.netWorth.note }}</p>
-          <p class="muted">{{ data.goals.note }}</p>
+          @if (data.netWorth.available) {
+            <p>Patrimônio líquido {{ data.netWorth.netWorth !== null ? (data.netWorth.netWorth | currency:'BRL':'symbol':'1.2-2':'pt-BR') : '—' }}</p>
+            <p>Ativos {{ data.netWorth.totalAssets !== null ? (data.netWorth.totalAssets | currency:'BRL':'symbol':'1.2-2':'pt-BR') : '—' }} · passivos {{ data.netWorth.totalLiabilities !== null ? (data.netWorth.totalLiabilities | currency:'BRL':'symbol':'1.2-2':'pt-BR') : '—' }}</p>
+            <p class="muted">{{ data.netWorth.note }}</p>
+          } @else {
+            <p class="muted">{{ data.netWorth.note }}</p>
+          }
+          @if (data.goals.available) {
+            <p>Metas concluídas {{ data.goals.completedCount }} de {{ data.goals.activeCount }}</p>
+            <p class="muted">{{ data.goals.note }}</p>
+          } @else {
+            <p class="muted">{{ data.goals.note }}</p>
+          }
         </article>
         <article class="card">
           <h2>Rastreio</h2>

@@ -30,6 +30,7 @@ services:
       Jwt__Issuer: FamilyFinance
       Jwt__Audience: FamilyFinance.Client
       Cors__Origins__0: http://localhost:4200
+      Backup__DockerContainer: ""
     ports:
       - "5080:8080"
     depends_on:

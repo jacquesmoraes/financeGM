@@ -32,6 +32,12 @@ public interface IAppDbContext
     DbSet<InvestmentAsset> InvestmentAssets { get; }
     DbSet<InvestmentPosition> InvestmentPositions { get; }
     DbSet<InvestmentTransaction> InvestmentTransactions { get; }
+    DbSet<PatrimonialAsset> PatrimonialAssets { get; }
+    DbSet<AssetValuation> AssetValuations { get; }
+    DbSet<Liability> Liabilities { get; }
+    DbSet<LiabilityValuation> LiabilityValuations { get; }
+    DbSet<FinancialGoal> FinancialGoals { get; }
+    DbSet<GoalProgress> GoalProgressEntries { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

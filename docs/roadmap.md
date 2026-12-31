@@ -29,7 +29,7 @@ Concluída nesta etapa: categorização por regras, revisão de pendências, con
 
 Concluída nesta etapa: dashboard com indicadores e gráficos reais, filtros, histórico de movimentações com revisão de categorias e análise de despesas por competência.
 
-Indicadores de patrimônio e metas permanecem nas fases seguintes. O saldo disponível só aparece quando um extrato confirmado declara o saldo da conta.
+O indicador de patrimônio líquido usa o módulo de patrimônio. O progresso das metas usa o módulo de metas. O saldo disponível só aparece quando um extrato confirmado declara o saldo da conta.
 
 ### Fase 5
 
@@ -41,7 +41,7 @@ Concluída nesta etapa: fechamento mensal com documentos esperados derivados das
 
 ### Fase 7
 
-Concluída nesta etapa: relatórios mensais e anuais, exportação em PDF, CSV e JSON, e rastreio do total até o documento de origem. Patrimônio e metas continuam fora e aparecem como seções indisponíveis.
+Concluída nesta etapa: relatórios mensais e anuais, exportação em PDF, CSV e JSON, e rastreio do total até o documento de origem. A seção de patrimônio usa o fim do período. A seção de metas usa o mesmo acompanhamento da tela de metas.
 
 ### Orçamento
 
@@ -51,10 +51,17 @@ Concluído nesta etapa: limite mensal de despesas familiares, tetos por categori
 
 Concluído nesta etapa: posições confirmadas viram carteira, com valor de mercado, valor aplicado quando informado, distribuição por classe e instituição, evolução do patrimônio financeiro e do capital aportado, histórico de movimentações e rentabilidade apenas quando houver duas posições e os fluxos externos do intervalo.
 
+### Patrimônio
+
+Concluído nesta etapa: cadastro de bens e passivos com avaliações ao longo do tempo, composição do patrimônio líquido, referência a saldos bancários e à carteira sem duplicar valor, evolução patrimonial, indicador na visão geral e seção no relatório. Sem cadastro e sem documento confirmado, o sistema não inventa valor.
+
+### Metas
+
+Concluído nesta etapa: metas financeiras, qualitativas e recorrentes, com acompanhamento automático quando há dados suficientes e acompanhamento manual nos demais casos. As metas só existem depois de cadastradas. A reserva de emergência não recebe valor sem confirmação.
+
 ### Segurança contínua, antes de qualquer hospedagem
 
-- Backup e restauração do PostgreSQL e dos documentos originais.
-- Os backups não entram no Git e não usam dados reais em testes automatizados.
+Concluído nesta etapa: backup e restauração do PostgreSQL e dos documentos originais. Somente o responsável gerencia os arquivos. Os backups ficam fora do Git e os testes usam dados sintéticos.
 
 ## Estabilização técnica e financeira
 
@@ -74,4 +81,4 @@ O fechamento mensal e os relatórios já estão no produto. A comparação de co
 
 ## Fora desta etapa
 
-Patrimônio, metas e Open Finance continuam depois da estabilização das fases acima.
+Open Finance continua depois da estabilização das fases acima. A hospedagem continua depois desta etapa de segurança.

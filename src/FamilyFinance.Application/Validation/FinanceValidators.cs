@@ -65,3 +65,60 @@ public sealed class UpsertCreditCardRequestValidator : AbstractValidator<UpsertC
         RuleFor(x => x.DueDay).InclusiveBetween(1, 28).When(x => x.DueDay.HasValue);
     }
 }
+
+public sealed class UpsertPatrimonialAssetRequestValidator : AbstractValidator<UpsertPatrimonialAssetRequest>
+{
+    public UpsertPatrimonialAssetRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(160);
+        RuleFor(x => x.Kind).IsInEnum();
+        RuleFor(x => x.Amount).GreaterThanOrEqualTo(0).When(x => x.Amount.HasValue);
+        RuleFor(x => x.Note).MaximumLength(240);
+    }
+}
+
+public sealed class UpsertLiabilityRequestValidator : AbstractValidator<UpsertLiabilityRequest>
+{
+    public UpsertLiabilityRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(160);
+        RuleFor(x => x.Kind).IsInEnum();
+        RuleFor(x => x.Amount).GreaterThanOrEqualTo(0).When(x => x.Amount.HasValue);
+        RuleFor(x => x.Note).MaximumLength(240);
+    }
+}
+
+public sealed class UpsertValuationRequestValidator : AbstractValidator<UpsertValuationRequest>
+{
+    public UpsertValuationRequestValidator()
+    {
+        RuleFor(x => x.ReferenceDate).Must(date => date != default).WithMessage("Informe a data da avaliação.");
+        RuleFor(x => x.Amount).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.Note).MaximumLength(240);
+    }
+}
+
+public sealed class UpsertGoalRequestValidator : AbstractValidator<UpsertGoalRequest>
+{
+    public UpsertGoalRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
+        RuleFor(x => x.Kind).IsInEnum();
+        RuleFor(x => x.Metric).IsInEnum();
+        RuleFor(x => x.Status).IsInEnum();
+        RuleFor(x => x.Recurrence).IsInEnum();
+        RuleFor(x => x.Year).InclusiveBetween(2000, 2100);
+        RuleFor(x => x.TargetAmount).GreaterThanOrEqualTo(0).When(x => x.TargetAmount.HasValue);
+        RuleFor(x => x.Notes).MaximumLength(400);
+    }
+}
+
+public sealed class UpsertGoalProgressRequestValidator : AbstractValidator<UpsertGoalProgressRequest>
+{
+    public UpsertGoalProgressRequestValidator()
+    {
+        RuleFor(x => x.ReferenceDate).Must(date => date != default).WithMessage("Informe a data do acompanhamento.");
+        RuleFor(x => x.Amount).GreaterThanOrEqualTo(0).When(x => x.Amount.HasValue);
+        RuleFor(x => x.Note).MaximumLength(240);
+    }
+}
