@@ -28,3 +28,8 @@ A especificação pede metas financeiras, qualitativas e recorrentes, com acompa
 
 - Metas de aportes do mês e do ano usam aportes líquidos externos, alinhadas ao dashboard, ao orçamento e aos relatórios.
 - Sem dado suficiente, o progresso continua indisponível em vez de assumir zero.
+
+## Atualização da Etapa D
+
+- A conclusão definitiva de despesa e aporte exige cobertura e fechamento. Ver ADR 0022.
+- O percentual do teto passa a ser a parcela do limite usada.

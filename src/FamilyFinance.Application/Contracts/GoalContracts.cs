@@ -52,6 +52,7 @@ public sealed record GoalDto(
     decimal? CurrentAmount,
     decimal? ProgressPercent,
     bool Met,
+    GoalTrackingState TrackingState,
     string ProgressNote,
     IReadOnlyList<GoalProgressDto> ProgressEntries);
 

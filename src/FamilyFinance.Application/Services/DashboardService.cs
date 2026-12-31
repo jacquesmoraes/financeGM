@@ -62,7 +62,7 @@ public sealed class DashboardService
         var pending = await CountPendingAsync(period, filter, useCompetence, accounts, cards, cancellationToken);
         var unknownNature = currentItems.Count(x => x.Kind == TransactionKind.Other);
         var contributions = await CalculateContributionsAsync(period, filter, useCompetence, accounts, cards, cancellationToken);
-        var hasTransactions = await _db.Transactions.AnyAsync(x => !x.IsReversed, cancellationToken);
+        var hasTransactions = currentItems.Count > 0;
         var balances = await ResolveBalancesAsync(period, filter, accounts, today, cancellationToken);
         var invoiceMonths = period.MonthsCovered().Select(month => $"{month.Year:D4}-{month.Month:D2}").ToList();
         var invoiceApplies = _invoices.InvoiceTotalApplies(filter) && useCompetence && period.CoversWholeMonths;

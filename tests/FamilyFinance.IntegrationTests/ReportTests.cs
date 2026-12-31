@@ -71,6 +71,8 @@ public sealed class ReportTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(12, annual.Months.Count);
         Assert.Equal(1000.00m, annual.Income);
         Assert.Equal(10.50m, annual.Expenses);
+        Assert.Contains(annual.Notes, note => note.Contains("Meses que impedem conclusão", StringComparison.Ordinal));
+        Assert.Contains(annual.Notes, note => note.Contains("2026-02", StringComparison.Ordinal));
 
         var pdf = await client.GetAsync("/api/reports/monthly/pdf?year=2026&month=1");
         pdf.EnsureSuccessStatusCode();

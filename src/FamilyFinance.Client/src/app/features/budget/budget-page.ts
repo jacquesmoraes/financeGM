@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
 import { BudgetOverviewDto } from '../../core/models';
+import { canSaveLoadedCompetence } from '../../core/period-guards';
 import { ThemeService } from '../../core/theme.service';
 import { ChartPanel } from '../shared/chart-panel';
 import { chartPalette } from '../shared/chart-theme';
@@ -31,6 +32,7 @@ export class BudgetPage implements OnInit {
   readonly budget = signal<BudgetOverviewDto | null>(null);
   readonly error = signal<string | null>(null);
   readonly saving = signal(false);
+  private loadSeq = 0;
 
   readonly form = this.fb.nonNullable.group({
     competenceMonth: [this.currentMonth()],
@@ -70,26 +72,47 @@ export class BudgetPage implements OnInit {
     return this.form.controls.categoryLimits;
   }
 
+  canSave(): boolean {
+    return canSaveLoadedCompetence(this.budget()?.competenceMonth, this.form.controls.competenceMonth.value);
+  }
+
   async ngOnInit(): Promise<void> {
     await this.reload();
   }
 
   async reload(): Promise<void> {
+    const seq = ++this.loadSeq;
+    const competenceMonth = this.form.controls.competenceMonth.value;
     try {
-      const overview = await firstValueFrom(this.api.budget(this.form.controls.competenceMonth.value));
+      const overview = await firstValueFrom(this.api.budget(competenceMonth));
+      if (seq !== this.loadSeq) {
+        return;
+      }
+
       this.budget.set(overview);
       this.patchForm(overview);
       this.error.set(null);
     } catch (err) {
+      if (seq !== this.loadSeq) {
+        return;
+      }
+
+      this.budget.set(null);
       this.error.set(readApiError(err, 'Não foi possível carregar o orçamento.'));
     }
   }
 
   async save(): Promise<void> {
+    const loaded = this.budget()?.competenceMonth;
+    if (!canSaveLoadedCompetence(loaded, this.form.controls.competenceMonth.value)) {
+      this.error.set('Carregue a competência selecionada antes de salvar o orçamento.');
+      return;
+    }
+
     this.saving.set(true);
     try {
       const value = this.form.getRawValue();
-      const competenceMonth = this.budget()?.competenceMonth ?? value.competenceMonth;
+      const competenceMonth = loaded!;
       const overview = await firstValueFrom(
         this.api.saveBudget({
           competenceMonth,

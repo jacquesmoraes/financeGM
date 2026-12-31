@@ -69,7 +69,9 @@ Etapa A da correção de auditoria: o backup continua global da instalação, co
 
 Etapa C da correção de auditoria: a cobertura do mês usa intervalo declarado, documentos complementares ou confirmação manual auditada. Conciliação parcial devolve o residual à revisão, mês fechado bloqueia alteração até reabrir, e a fatura mostra original, aplicado e residual do pagamento.
 
-As etapas D a F da correção de auditoria continuam pendentes de aprovação.
+Etapa D da correção de auditoria: metas de despesa e aporte distinguem sem dados, dentro da meta até o momento, atingida e ultrapassada. A conclusão definitiva exige cobertura e fechamento. O relatório anual lista os meses que impedem conclusão. Orçamento, exportação e patrimônio da visão geral respeitam a competência e o período já carregados.
+
+As etapas E e F da correção de auditoria continuam pendentes de aprovação.
 
 ## Estabilização técnica e financeira
 

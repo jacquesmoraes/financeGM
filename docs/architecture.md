@@ -76,7 +76,7 @@ A carteira de investimentos usa a posição vigente de cada conta e data. Uma no
 
 O patrimônio líquido soma bens avaliados, saldos declarados de conta corrente e poupança, a carteira por referência e transferências em trânsito, e subtrai os passivos. A consulta do patrimônio não grava dados.
 
-As metas usam acompanhamento automático quando despesas, aportes, patrimônio ou passivos já confirmados bastam. Qualitativas e recorrentes ficam no acompanhamento manual. A consulta das metas não grava dados.
+As metas usam acompanhamento automático quando despesas, aportes, patrimônio ou passivos já confirmados bastam. Despesa e aporte só ficam atingidos depois da cobertura e do fechamento. Qualitativas e recorrentes ficam no acompanhamento manual. A consulta das metas não grava dados.
 
 O backup empacota o dump do PostgreSQL e os documentos originais da instalação inteira. A listagem não grava dados. A administração global fica com o responsável enquanto existir um único workspace. A restauração valida o pacote em banco temporário antes de substituir o estado atual e recupera o banco e os documentos anteriores se a troca falhar. Os arquivos de backup não entram no Git.
 

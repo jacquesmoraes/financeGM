@@ -25,5 +25,5 @@ O fechamento tratava qualquer lançamento ou data de saldo no mês como document
 ## Consequências
 
 - Extrato sem período declarado precisa de complemento ou confirmação antes do fechamento.
-- Metas automáticas de despesa e aporte só acompanham competência com cobertura completa. O estado “cumprida” sem dados suficientes permanece na Etapa D.
+- Metas automáticas de despesa e aporte só acompanham competência com cobertura completa. A conclusão definitiva e os estados de acompanhamento foram tratados na Etapa D.
 - Caixa e reservas continuam fora desta etapa.

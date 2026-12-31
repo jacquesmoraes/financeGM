@@ -5,10 +5,11 @@ namespace FamilyFinance.UnitTests;
 public sealed class GoalMathTests
 {
     [Fact]
-    public void Ceiling_goal_is_complete_when_realized_stays_within_target()
+    public void Ceiling_progress_is_the_share_of_the_limit_used()
     {
-        Assert.Equal(100m, GoalMath.CeilingProgressPercent(100m, 80m));
-        Assert.Equal(80.0m, GoalMath.CeilingProgressPercent(80m, 100m));
+        Assert.Equal(80.0m, GoalMath.CeilingProgressPercent(100m, 80m));
+        Assert.Equal(100m, GoalMath.CeilingProgressPercent(80m, 100m));
+        Assert.Equal(0m, GoalMath.CeilingProgressPercent(100m, 0m));
         Assert.Null(GoalMath.CeilingProgressPercent(null, 10m));
     }
 

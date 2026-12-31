@@ -9,12 +9,12 @@ public static class GoalMath
             return null;
         }
 
-        if (realized <= limit)
+        if (realized <= 0)
         {
-            return 100m;
+            return 0m;
         }
 
-        return Math.Round(limit / realized * 100m, 1, MidpointRounding.AwayFromZero);
+        return Math.Round(Math.Min(realized, limit) / limit * 100m, 1, MidpointRounding.AwayFromZero);
     }
 
     public static decimal? FloorProgressPercent(decimal? target, decimal realized)

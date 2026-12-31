@@ -22,3 +22,7 @@ A Fase 7 pede relatórios mensais e anuais, exportação em PDF e portabilidade 
 
 - Relatórios parciais permanecem sinalizados enquanto houver pendência, documento faltante ou mês aberto.
 - A tela de Relatórios deixa de ser um aviso vazio e passa a gerar o documento do período escolhido.
+
+## Atualização da Etapa D
+
+- O relatório anual lista os meses que impedem conclusão. A exportação usa o relatório já gerado. Ver ADR 0022.

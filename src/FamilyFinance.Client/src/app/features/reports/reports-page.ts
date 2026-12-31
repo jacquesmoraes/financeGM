@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
 import { FinancialReportDto } from '../../core/models';
+import { GeneratedReportFilter, sameGeneratedReport } from '../../core/period-guards';
 import { ThemeService } from '../../core/theme.service';
 import { ChartPanel } from '../shared/chart-panel';
 import { chartPalette, monthLabel } from '../shared/chart-theme';
@@ -28,6 +29,8 @@ export class ReportsPage implements OnInit {
   readonly error = signal<string | null>(null);
   readonly loading = signal(false);
   readonly downloading = signal(false);
+  readonly generated = signal<GeneratedReportFilter | null>(null);
+  private loadSeq = 0;
 
   readonly years = Array.from({ length: 6 }, (_, index) => new Date().getFullYear() - index);
   readonly months = [
@@ -97,11 +100,22 @@ export class ReportsPage implements OnInit {
     };
   });
 
+  canExport(): boolean {
+    const current = this.form.getRawValue();
+    return sameGeneratedReport(this.generated(), {
+      kind: current.kind,
+      year: Number(current.year),
+      month: Number(current.month),
+      view: current.view,
+    });
+  }
+
   async ngOnInit(): Promise<void> {
     await this.reload();
   }
 
   async reload(): Promise<void> {
+    const seq = ++this.loadSeq;
     this.loading.set(true);
     try {
       const value = this.form.getRawValue();
@@ -109,12 +123,28 @@ export class ReportsPage implements OnInit {
         value.kind === 'Annual'
           ? await firstValueFrom(this.api.annualReport(value.year, value.view))
           : await firstValueFrom(this.api.monthlyReport(value.year, value.month, value.view));
+      if (seq !== this.loadSeq) {
+        return;
+      }
+
       this.report.set(report);
+      this.generated.set({
+        kind: value.kind,
+        year: Number(value.year),
+        month: Number(value.month),
+        view: value.view,
+      });
       this.error.set(null);
     } catch (err) {
+      if (seq !== this.loadSeq) {
+        return;
+      }
+
       this.error.set(readApiError(err, 'Não foi possível carregar o relatório.'));
     } finally {
-      this.loading.set(false);
+      if (seq === this.loadSeq) {
+        this.loading.set(false);
+      }
     }
   }
 
@@ -143,7 +173,19 @@ export class ReportsPage implements OnInit {
   }
 
   async download(kind: 'pdf' | 'csv' | 'json'): Promise<void> {
-    const value = this.form.getRawValue();
+    const current = this.form.getRawValue();
+    const generated = this.generated();
+    if (!sameGeneratedReport(generated, {
+      kind: current.kind,
+      year: Number(current.year),
+      month: Number(current.month),
+      view: current.view,
+    })) {
+      this.error.set('Gere o relatório novamente antes de exportar. O filtro atual ainda não é o relatório visível.');
+      return;
+    }
+
+    const value = generated!;
     this.downloading.set(true);
     try {
       const file =

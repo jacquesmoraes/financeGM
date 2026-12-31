@@ -92,6 +92,7 @@
         @if (netWorth()?.hasData) {
           <h2>{{ netWorth()!.netWorth | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
           <p class="muted">Ativos {{ netWorth()!.totalAssets | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · passivos {{ netWorth()!.totalLiabilities | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          <p class="muted">Referência {{ netWorth()!.asOf | date:'dd/MM/yyyy' }}</p>
         } @else {
           <h2>—</h2>
           <p class="muted">Aparece quando houver bem, passivo, saldo bancário ou posição de investimentos.</p>
@@ -171,6 +172,7 @@
           @if (netWorth()?.hasData) {
             <h2>{{ netWorth()!.netWorth | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
             <p class="muted">Ativos {{ netWorth()!.totalAssets | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · passivos {{ netWorth()!.totalLiabilities | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            <p class="muted">Referência {{ netWorth()!.asOf | date:'dd/MM/yyyy' }}</p>
           } @else {
             <h2>—</h2>
             <p class="muted">Aparece quando houver bem, passivo, saldo bancário ou posição de investimentos.</p>

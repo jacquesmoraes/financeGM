@@ -6,6 +6,7 @@ import { EChartsCoreOption } from 'echarts/core';
 import { firstValueFrom } from 'rxjs';
 import { FinanceApiService } from '../../core/finance-api.service';
 import { AccountDto, CategoryDto, CreditCardDto, DashboardDto, GoalOverviewDto, InstitutionDto, MemberDto, NetWorthOverviewDto } from '../../core/models';
+import { netWorthAsOf } from '../../core/period-guards';
 import { ThemeService } from '../../core/theme.service';
 import { ChartPanel } from '../shared/chart-panel';
 import { chartPalette, monthLabel } from '../shared/chart-theme';
@@ -145,18 +146,14 @@ export class OverviewPage implements OnInit {
     this.cards.set(cards);
     this.categories.set(categories);
     await this.reload();
-    try {
-      this.netWorth.set(await firstValueFrom(this.api.netWorth()));
-    } catch {
-      this.netWorth.set(null);
-    }
   }
 
   async reload(): Promise<void> {
     this.loading.set(true);
     try {
-      this.dashboard.set(await firstValueFrom(this.api.dashboard(this.query())));
-      this.netWorth.set(await firstValueFrom(this.api.netWorth()));
+      const dashboard = await firstValueFrom(this.api.dashboard(this.query()));
+      this.dashboard.set(dashboard);
+      this.netWorth.set(await firstValueFrom(this.api.netWorth(netWorthAsOf(dashboard.to))));
       const form = this.form.getRawValue();
       this.goals.set(await firstValueFrom(this.api.goals(Number(form.year), Number(form.month))));
       this.error.set(null);

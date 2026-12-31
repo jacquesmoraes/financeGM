@@ -156,6 +156,14 @@ public sealed class ReportService
             }
 
             notes.Add("O fechamento continua mensal. O relatório anual só consolida os meses do ano escolhido.");
+            var blocking = months
+                .Where(x => x.Status != MonthlyCloseStatus.Closed.ToString() || x.DocumentCoveragePercent < 100m)
+                .Select(x => x.CompetenceMonth)
+                .ToList();
+            if (blocking.Count > 0)
+            {
+                notes.Add($"Meses que impedem conclusão: {string.Join(", ", blocking)}.");
+            }
         }
 
         var budget = await _budget.GetReportSectionAsync(year, month, cancellationToken);

@@ -27,3 +27,7 @@ O orçamento familiar precisa comparar o planejado com o realizado da competênc
 
 - Aportes realizados do mês e do ano passam a usar o aporte líquido externo, o mesmo indicador oficial do dashboard, das metas e dos relatórios.
 - A decisão original desta ADR usava o bruto. Bruto, resgates e líquido continuam disponíveis no painel.
+
+## Atualização da Etapa D
+
+- A gravação só aceita a competência já carregada na tela. Ver ADR 0022.

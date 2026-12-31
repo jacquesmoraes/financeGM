@@ -11,9 +11,11 @@ import {
   GoalMetric,
   GoalOverviewDto,
   GoalStatus,
+  GoalTrackingState,
   LiabilityDto,
   PatrimonialAssetDto,
 } from '../../core/models';
+import { monthEnd, netWorthAsOf } from '../../core/period-guards';
 import { ThemeService } from '../../core/theme.service';
 import { ChartPanel } from '../shared/chart-panel';
 import { chartPalette } from '../shared/chart-theme';
@@ -133,9 +135,10 @@ export class GoalsPage implements OnInit {
     try {
       const year = Number(this.filterForm.controls.year.value);
       const month = Number(this.filterForm.controls.month.value);
+      const asOf = netWorthAsOf(this.referenceDate(year, month));
       const [overview, netWorth] = await Promise.all([
         firstValueFrom(this.api.goals(year, month)),
-        firstValueFrom(this.api.netWorth()),
+        firstValueFrom(this.api.netWorth(asOf)),
       ]);
       this.overview.set(overview);
       this.assets.set(netWorth.assets);
@@ -252,6 +255,21 @@ export class GoalsPage implements OnInit {
     return this.statuses.find((item) => item.value === status)?.label ?? status;
   }
 
+  trackingLabel(state: GoalTrackingState): string {
+    switch (state) {
+      case 'InsufficientData':
+        return 'Sem dados suficientes';
+      case 'WithinTargetSoFar':
+        return 'Dentro da meta até o momento';
+      case 'Achieved':
+        return 'Meta atingida';
+      case 'Exceeded':
+        return 'Meta ultrapassada';
+      default:
+        return 'Acompanhamento manual';
+    }
+  }
+
   private toAmount(value: number | string | null): number | null {
     if (value === null || value === undefined || value === '') {
       return null;
@@ -264,5 +282,11 @@ export class GoalsPage implements OnInit {
   private today(): string {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+
+  private referenceDate(year: number, month: number): string {
+    const end = monthEnd(year, month);
+    const today = this.today();
+    return end > today ? today : end;
   }
 }

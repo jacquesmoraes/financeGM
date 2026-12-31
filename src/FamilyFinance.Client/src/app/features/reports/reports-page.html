@@ -44,9 +44,12 @@
 
   @if (report(); as data) {
     <div class="actions">
-      <button class="btn btn-primary" type="button" [disabled]="downloading()" (click)="download('pdf')">Exportar PDF</button>
-      <button class="btn btn-ghost" type="button" [disabled]="downloading()" (click)="download('csv')">Exportar CSV</button>
-      <button class="btn btn-ghost" type="button" [disabled]="downloading()" (click)="download('json')">Exportar JSON</button>
+      @if (!canExport()) {
+        <p class="muted">O filtro mudou. Gere o relatório novamente antes de exportar.</p>
+      }
+      <button class="btn btn-primary" type="button" [disabled]="downloading() || !canExport()" (click)="download('pdf')">Exportar PDF</button>
+      <button class="btn btn-ghost" type="button" [disabled]="downloading() || !canExport()" (click)="download('csv')">Exportar CSV</button>
+      <button class="btn btn-ghost" type="button" [disabled]="downloading() || !canExport()" (click)="download('json')">Exportar JSON</button>
     </div>
 
     @if (!data.hasTransactions) {

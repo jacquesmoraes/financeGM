@@ -149,7 +149,10 @@
         }
       </div>
 
-      <button class="btn btn-primary" type="submit" [disabled]="saving()">Salvar orçamento</button>
+      @if (!canSave()) {
+        <p class="muted">A competência do campo mudou. Aplique o filtro antes de salvar, para não gravar o mês anterior.</p>
+      }
+      <button class="btn btn-primary" type="submit" [disabled]="saving() || !canSave()">Salvar orçamento</button>
     </form>
   }
 </section>

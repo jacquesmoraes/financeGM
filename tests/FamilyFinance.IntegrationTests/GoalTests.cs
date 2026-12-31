@@ -103,8 +103,16 @@ public sealed class GoalTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.True(expenses.Automatic);
         Assert.True(expenses.HasSufficientData);
         Assert.Equal(10.50m, expenses.CurrentAmount);
-        Assert.True(expenses.Met);
-        Assert.Equal(100m, expenses.ProgressPercent);
+        Assert.False(expenses.Met);
+        Assert.Equal(GoalTrackingState.WithinTargetSoFar, expenses.TrackingState);
+        Assert.Equal(52.5m, expenses.ProgressPercent);
+
+        var february = await client.GetFromJsonAsync<GoalOverviewDto>("/api/goals?year=2026&month=2", JsonOptions);
+        var februaryExpenses = february!.Goals.Single(x => x.Metric == GoalMetric.MonthlyExpenses);
+        Assert.False(februaryExpenses.HasSufficientData);
+        Assert.False(februaryExpenses.Met);
+        Assert.Equal(GoalTrackingState.InsufficientData, februaryExpenses.TrackingState);
+        Assert.Null(februaryExpenses.CurrentAmount);
 
         var progress = await client.PostAsJsonAsync($"/api/goals/{qualitativeGoal!.Id}/progress", new UpsertGoalProgressRequest(
             new DateOnly(2026, 1, 31),
@@ -128,11 +136,81 @@ public sealed class GoalTests : IClassFixture<ApiFactory>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Expense_goal_is_achieved_only_after_the_month_is_closed()
+    {
+        var client = await AuthenticatedClientAsync();
+        await ImportJanuaryAsync(client);
+
+        var created = await client.PostAsJsonAsync("/api/goals", new UpsertGoalRequest(
+            "Teto sintético de despesas",
+            GoalKind.Financial,
+            GoalMetric.MonthlyExpenses,
+            GoalStatus.Open,
+            GoalRecurrence.None,
+            2026,
+            5m,
+            new DateOnly(2026, 1, 31),
+            null,
+            null,
+            true,
+            null,
+            true), JsonOptions);
+        created.EnsureSuccessStatusCode();
+
+        var exceeded = await client.GetFromJsonAsync<GoalOverviewDto>("/api/goals?year=2026&month=1", JsonOptions);
+        var over = exceeded!.Goals.Single(x => x.Metric == GoalMetric.MonthlyExpenses);
+        Assert.Equal(GoalTrackingState.Exceeded, over.TrackingState);
+        Assert.False(over.Met);
+
+        var within = await client.PutAsJsonAsync($"/api/goals/{over.Id}", new UpsertGoalRequest(
+            "Teto sintético de despesas",
+            GoalKind.Financial,
+            GoalMetric.MonthlyExpenses,
+            GoalStatus.Open,
+            GoalRecurrence.None,
+            2026,
+            20m,
+            new DateOnly(2026, 1, 31),
+            null,
+            null,
+            true,
+            null,
+            true), JsonOptions);
+        within.EnsureSuccessStatusCode();
+
+        var openMonth = await client.GetFromJsonAsync<GoalOverviewDto>("/api/goals?year=2026&month=1", JsonOptions);
+        var openGoal = openMonth!.Goals.Single(x => x.Metric == GoalMetric.MonthlyExpenses);
+        Assert.Equal(GoalTrackingState.WithinTargetSoFar, openGoal.TrackingState);
+        Assert.False(openGoal.Met);
+
+        await ConfirmCategoriesAsync(client);
+        var closed = await client.PostAsync("/api/monthly-close/2026-01/close", null);
+        closed.EnsureSuccessStatusCode();
+
+        var afterClose = await client.GetFromJsonAsync<GoalOverviewDto>("/api/goals?year=2026&month=1", JsonOptions);
+        var achieved = afterClose!.Goals.Single(x => x.Metric == GoalMetric.MonthlyExpenses);
+        Assert.Equal(GoalTrackingState.Achieved, achieved.TrackingState);
+        Assert.True(achieved.Met);
+    }
+
+    [Fact]
     public async Task Goals_require_authentication()
     {
         var client = _factory.CreateClient();
         var response = await client.GetAsync("/api/goals?year=2027&month=1");
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    private static async Task ConfirmCategoriesAsync(HttpClient client)
+    {
+        var pending = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions?pendingOnly=true", JsonOptions);
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        var categoryId = categories!.First(x => x.ParentId is not null).Id;
+        foreach (var item in pending ?? [])
+        {
+            var assigned = await client.PostAsJsonAsync($"/api/transactions/{item.Id}/category", new AssignCategoryRequest(categoryId, false), JsonOptions);
+            assigned.EnsureSuccessStatusCode();
+        }
     }
 
     private async Task ImportJanuaryAsync(HttpClient client)

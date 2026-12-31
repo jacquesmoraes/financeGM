@@ -72,13 +72,20 @@ public sealed class GoalService
         var monthEnd = new DateOnly(selectedYear, selectedMonth, DateTime.DaysInMonth(selectedYear, selectedMonth));
         var monthCovered = await _coverage.PeriodHasCoverageAsync(monthStart, monthEnd, cancellationToken);
         var yearCovered = await _coverage.PeriodHasCoverageAsync(new DateOnly(selectedYear, 1, 1), new DateOnly(selectedYear, 12, 31), cancellationToken);
-        var items = goals.Select(goal => ToDto(goal, selectedMonth, monthDashboard, annualDashboard, netWorth, assets, liabilities, monthCovered, yearCovered)).ToList();
+        var closedMonths = await _db.MonthlyCloses
+            .Where(x => x.Status == MonthlyCloseStatus.Closed && x.CompetenceMonth.StartsWith($"{selectedYear:D4}-"))
+            .Select(x => x.CompetenceMonth)
+            .ToListAsync(cancellationToken);
+        var monthClosed = closedMonths.Contains($"{selectedYear:D4}-{selectedMonth:D2}");
+        var yearClosed = Enumerable.Range(1, 12).All(month => closedMonths.Contains($"{selectedYear:D4}-{month:D2}"));
+        var items = goals.Select(goal => ToDto(goal, selectedMonth, monthDashboard, annualDashboard, netWorth, assets, liabilities, monthCovered, yearCovered, monthClosed, yearClosed)).ToList();
         var active = items.Where(x => x.IsActive && x.Status != GoalStatus.Cancelled).ToList();
         var notes = new List<string>
         {
             "As metas só existem depois de cadastradas. O sistema não sugere valores iniciais.",
             "A reserva de emergência só recebe valor depois da sua confirmação.",
-            "O acompanhamento automático usa despesas, aportes, patrimônio e passivos já confirmados. O restante fica no acompanhamento manual."
+            "O acompanhamento automático usa despesas, aportes, patrimônio e passivos já confirmados. O restante fica no acompanhamento manual.",
+            "Meta de despesa ou aporte só fica atingida depois da cobertura e do fechamento do período. Até lá, o estado pode ser sem dados, dentro da meta até o momento ou ultrapassada."
         };
         if (items.Count == 0)
         {
@@ -211,13 +218,15 @@ public sealed class GoalService
         IReadOnlyDictionary<Guid, string> assets,
         IReadOnlyDictionary<Guid, string> liabilities,
         bool monthCovered,
-        bool yearCovered)
+        bool yearCovered,
+        bool monthClosed,
+        bool yearClosed)
     {
         var progress = goal.ProgressEntries
             .OrderByDescending(x => x.ReferenceDate)
             .Select(x => new GoalProgressDto(x.Id, x.ReferenceDate, x.Amount, x.Completed, x.Note))
             .ToList();
-        var evaluation = Evaluate(goal, month, monthDashboard, annualDashboard, netWorth, monthCovered, yearCovered);
+        var evaluation = Evaluate(goal, month, monthDashboard, annualDashboard, netWorth, monthCovered, yearCovered, monthClosed, yearClosed);
         return new GoalDto(
             goal.Id,
             goal.Name,
@@ -240,6 +249,7 @@ public sealed class GoalService
             evaluation.CurrentAmount,
             evaluation.ProgressPercent,
             evaluation.Met || goal.Status == GoalStatus.Completed,
+            evaluation.TrackingState,
             evaluation.Note,
             progress);
     }
@@ -251,11 +261,13 @@ public sealed class GoalService
         DashboardDto annualDashboard,
         NetWorthOverviewDto netWorth,
         bool monthCovered,
-        bool yearCovered)
+        bool yearCovered,
+        bool monthClosed,
+        bool yearClosed)
     {
         if (goal.Status == GoalStatus.Cancelled)
         {
-            return new Evaluation(false, true, null, null, false, "Meta cancelada.");
+            return new Evaluation(false, true, null, null, false, GoalTrackingState.Manual, "Meta cancelada.");
         }
 
         return goal.Metric switch
@@ -263,22 +275,26 @@ public sealed class GoalService
             GoalMetric.MonthlyExpenses => EvaluateCeiling(
                 goal.TargetAmount,
                 monthCovered ? monthDashboard.Expenses : null,
+                monthClosed,
                 "Despesas da competência",
-                "A cobertura documental desta competência ainda não está completa."),
+                "Sem dados suficientes: a cobertura documental desta competência ainda não está completa."),
             GoalMetric.MonthlyContributions => EvaluateFloor(
                 goal.TargetAmount,
                 monthCovered ? monthDashboard.Contributions : null,
+                monthClosed,
                 "Aportes líquidos do mês",
-                "A cobertura documental desta competência ainda não está completa."),
+                "Sem dados suficientes: a cobertura documental desta competência ainda não está completa."),
             GoalMetric.AnnualContributions => EvaluateFloor(
                 goal.TargetAmount,
                 yearCovered ? annualDashboard.Contributions : null,
+                yearClosed,
                 "Aportes líquidos do ano",
-                "A cobertura documental deste ano ainda não está completa."),
+                "Sem dados suficientes: a cobertura documental deste ano ainda não está completa."),
             GoalMetric.LiabilityPayoff => EvaluatePayoff(goal, netWorth),
             GoalMetric.NetWorth => EvaluateFloor(
                 goal.TargetAmount,
                 netWorth.HasData ? netWorth.NetWorth : null,
+                true,
                 "Patrimônio líquido",
                 "Ainda não há patrimônio líquido para comparar com a meta."),
             GoalMetric.EmergencyReserve => EvaluateReserve(goal, netWorth),
@@ -286,61 +302,78 @@ public sealed class GoalService
         };
     }
 
-    private static Evaluation EvaluateCeiling(decimal? target, decimal? current, string label, string missing)
+    private static Evaluation EvaluateCeiling(decimal? target, decimal? current, bool periodClosed, string label, string missing)
     {
         if (target is null)
         {
-            return new Evaluation(true, false, current, null, false, "Informe o valor da meta para acompanhar automaticamente.");
+            return new Evaluation(true, false, current, null, false, GoalTrackingState.InsufficientData, "Informe o valor da meta para acompanhar automaticamente.");
         }
 
         if (current is null)
         {
-            return new Evaluation(true, false, null, null, false, missing);
+            return new Evaluation(true, false, null, null, false, GoalTrackingState.InsufficientData, missing);
         }
 
-        var met = current <= target;
-        return new Evaluation(
-            true,
-            true,
-            current,
-            GoalMath.CeilingProgressPercent(target, current.Value),
-            met,
-            met ? $"{label} dentro da meta." : $"{label} acima da meta.");
+        var within = current <= target;
+        var progress = GoalMath.CeilingProgressPercent(target, current.Value);
+        if (!within)
+        {
+            return new Evaluation(true, true, current, progress, false, GoalTrackingState.Exceeded, $"{label} acima da meta.");
+        }
+
+        if (!periodClosed)
+        {
+            return new Evaluation(true, true, current, progress, false, GoalTrackingState.WithinTargetSoFar, $"{label} dentro da meta até o momento.");
+        }
+
+        return new Evaluation(true, true, current, progress, true, GoalTrackingState.Achieved, $"{label} atingiu a meta.");
     }
 
-    private static Evaluation EvaluateFloor(decimal? target, decimal? current, string label, string missing)
+    private static Evaluation EvaluateFloor(decimal? target, decimal? current, bool periodClosed, string label, string missing)
     {
         if (target is null)
         {
-            return new Evaluation(true, false, current, null, false, "Informe o valor da meta para acompanhar automaticamente.");
+            return new Evaluation(true, false, current, null, false, GoalTrackingState.InsufficientData, "Informe o valor da meta para acompanhar automaticamente.");
         }
 
         if (current is null)
         {
-            return new Evaluation(true, false, null, null, false, missing);
+            return new Evaluation(true, false, null, null, false, GoalTrackingState.InsufficientData, missing);
         }
 
-        var met = current >= target;
-        return new Evaluation(
-            true,
-            true,
-            current,
-            GoalMath.FloorProgressPercent(target, current.Value),
-            met,
-            met ? $"{label} atingiu a meta." : $"{label} ainda abaixo da meta.");
+        var reached = current >= target;
+        var progress = GoalMath.FloorProgressPercent(target, current.Value);
+        if (!reached)
+        {
+            return new Evaluation(
+                true,
+                true,
+                current,
+                progress,
+                false,
+                GoalTrackingState.WithinTargetSoFar,
+                periodClosed ? $"{label} ainda abaixo da meta." : $"{label} ainda abaixo da meta até o momento.");
+        }
+
+        if (!periodClosed)
+        {
+            return new Evaluation(true, true, current, progress, false, GoalTrackingState.WithinTargetSoFar, $"{label} já alcançou o valor até o momento.");
+        }
+
+        return new Evaluation(true, true, current, progress, true, GoalTrackingState.Achieved, $"{label} atingiu a meta.");
     }
 
     private static Evaluation EvaluatePayoff(FinancialGoal goal, NetWorthOverviewDto netWorth)
     {
         if (goal.LinkedLiabilityId is not Guid liabilityId)
         {
-            return new Evaluation(true, false, null, null, false, "Vincule o passivo para acompanhar a quitação.");
+            return new Evaluation(true, false, null, null, false, GoalTrackingState.InsufficientData, "Vincule o passivo para acompanhar a quitação.");
         }
 
         var liability = netWorth.Liabilities.FirstOrDefault(x => x.Id == liabilityId);
         if (liability?.CurrentAmount is not decimal current)
         {
-            return new Evaluation(true, false, null, null, false, "O passivo vinculado ainda não tem saldo até esta data.");
+            return new Evaluation(true, false, null, null, false, GoalTrackingState.InsufficientData, "O passivo vinculado ainda não tem saldo até esta data.");
         }
 
         var met = current <= 0;
@@ -350,6 +383,7 @@ public sealed class GoalService
             current,
             GoalMath.PayoffProgressPercent(goal.TargetAmount, current),
             met,
+            met ? GoalTrackingState.Achieved : GoalTrackingState.WithinTargetSoFar,
             met ? "Passivo quitado." : "O passivo ainda tem saldo em aberto.");
     }
 
@@ -357,7 +391,7 @@ public sealed class GoalService
     {
         if (!goal.TargetConfirmed || goal.TargetAmount is null)
         {
-            return new Evaluation(true, false, null, null, false, "Confirme o valor da reserva de emergência para acompanhar a meta.");
+            return new Evaluation(true, false, null, null, false, GoalTrackingState.InsufficientData, "Confirme o valor da reserva de emergência para acompanhar a meta.");
         }
 
         decimal? current = null;
@@ -372,7 +406,7 @@ public sealed class GoalService
 
         if (current is null)
         {
-            return new Evaluation(true, false, null, null, false, "Ainda não há valor atual da reserva. Vincule um bem ou registre o acompanhamento manual.");
+            return new Evaluation(true, false, null, null, false, GoalTrackingState.InsufficientData, "Ainda não há valor atual da reserva. Vincule um bem ou registre o acompanhamento manual.");
         }
 
         var met = current >= goal.TargetAmount;
@@ -382,6 +416,7 @@ public sealed class GoalService
             current,
             GoalMath.FloorProgressPercent(goal.TargetAmount, current.Value),
             met,
+            met ? GoalTrackingState.Achieved : GoalTrackingState.WithinTargetSoFar,
             met ? "Reserva de emergência atingida." : "Reserva de emergência ainda abaixo da meta.");
     }
 
@@ -392,7 +427,7 @@ public sealed class GoalService
             : goal.ProgressEntries.OrderByDescending(x => x.ReferenceDate).FirstOrDefault();
         if (latest is null)
         {
-            return new Evaluation(false, false, null, null, goal.Status == GoalStatus.Completed, "Acompanhamento manual. Registre o andamento quando houver novidade.");
+            return new Evaluation(false, false, null, null, goal.Status == GoalStatus.Completed, GoalTrackingState.Manual, "Acompanhamento manual. Registre o andamento quando houver novidade.");
         }
 
         var completed = latest.Completed || goal.Status == GoalStatus.Completed;
@@ -407,6 +442,7 @@ public sealed class GoalService
             latest.Amount,
             percent,
             completed,
+            completed ? GoalTrackingState.Achieved : GoalTrackingState.Manual,
             completed ? "Acompanhamento manual marcado como concluído." : "Acompanhamento manual em andamento.");
     }
 
@@ -512,5 +548,6 @@ public sealed class GoalService
         decimal? CurrentAmount,
         decimal? ProgressPercent,
         bool Met,
+        GoalTrackingState TrackingState,
         string Note);
 }

@@ -62,7 +62,7 @@ A carteira persiste InvestmentAsset, InvestmentPosition, InvestmentPositionSnaps
 
 O patrimônio persiste PatrimonialAsset, AssetValuation, Liability e LiabilityValuation. Investimentos e saldos de conta corrente ou poupança entram por referência. A conta de investimentos não soma de novo o caixa já incluído na carteira. Transferência conciliada em trânsito entra como valor referenciado até a data da segunda ponta.
 
-As metas persistem FinancialGoal e GoalProgress. O progresso automático usa despesas, aportes, patrimônio e passivos já confirmados. Metas qualitativas e recorrentes usam acompanhamento manual. A reserva de emergência só recebe valor depois da confirmação do usuário.
+As metas persistem FinancialGoal e GoalProgress. O progresso automático usa despesas, aportes, patrimônio e passivos já confirmados. A conclusão de despesa e aporte exige cobertura e fechamento do período. Metas qualitativas e recorrentes usam acompanhamento manual. A reserva de emergência só recebe valor depois da confirmação do usuário.
 
 O backup não cria entidade nova. O arquivo guarda o dump do PostgreSQL e os documentos originais da instalação. A restauração confere o pacote em ambiente isolado e só então substitui o banco e os documentos atuais.
 
