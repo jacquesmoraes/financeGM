@@ -413,8 +413,8 @@ public sealed class InvestmentPortfolioService
             .Select(group => group.OrderByDescending(x => x.ClosingBalanceDate).First())
             .Sum(x => x.AvailableBalance ?? 0m);
 
-        var movements = await LoadMovementsAsync(asOf, cancellationToken);
         var contribution = await CalculateContributionsAsync(null, asOf, cancellationToken);
+        var movements = await LoadMovementsAsync(asOf, contribution, cancellationToken);
         var market = current.Sum(x => x.MarketValue);
         var appliedValues = current.Where(x => x.AppliedAmount is not null).Select(x => x.AppliedAmount!.Value).ToList();
         decimal? applied = appliedValues.Count == 0 ? null : appliedValues.Sum();
@@ -601,49 +601,90 @@ public sealed class InvestmentPortfolioService
             .ToList();
     }
 
-    private async Task<List<InvestmentMovementDto>> LoadMovementsAsync(DateOnly? asOf, CancellationToken cancellationToken)
+    private async Task<List<InvestmentMovementDto>> LoadMovementsAsync(
+        DateOnly? asOf,
+        ExternalContributionResult contribution,
+        CancellationToken cancellationToken)
     {
-        var persisted = await _db.InvestmentTransactions.Where(x => !x.IsReversed && (asOf == null || x.TransactionDate <= asOf)).ToListAsync(cancellationToken);
         var accounts = await _db.Accounts.ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
         var documents = await _db.ImportedDocuments.ToDictionaryAsync(x => x.Id, x => x.OriginalFileName, cancellationToken);
-        if (persisted.Count > 0)
-        {
-            return persisted
-                .OrderByDescending(x => x.TransactionDate)
-                .Select(x => new InvestmentMovementDto(
-                    x.Id,
-                    x.TransactionDate,
-                    x.Description,
-                    x.Amount,
-                    x.Direction,
-                    x.Kind,
-                    accounts.GetValueOrDefault(x.AccountId, "Conta de investimentos"),
-                    x.TransactionId,
-                    x.ImportedDocumentId,
-                    x.ImportedDocumentId is Guid documentId && documents.TryGetValue(documentId, out var fileName) ? fileName : null))
-                .ToList();
-        }
-
         var investmentAccountIds = (await _db.Accounts.Where(x => x.Kind == AccountKind.Investment).Select(x => x.Id).ToListAsync(cancellationToken)).ToHashSet();
-        var contribution = await CalculateContributionsAsync(null, asOf, cancellationToken);
+        var persisted = await _db.InvestmentTransactions
+            .Where(x => !x.IsReversed && (asOf == null || x.TransactionDate <= asOf))
+            .ToListAsync(cancellationToken);
+        var persistedByTransaction = persisted
+            .Where(x => x.TransactionId is not null)
+            .GroupBy(x => x.TransactionId!.Value)
+            .ToDictionary(group => group.Key, group => group.OrderByDescending(x => x.CreatedAt).First());
         var transactions = await _db.Transactions
             .Where(x => !x.IsReversed && x.AccountId != null && investmentAccountIds.Contains(x.AccountId.Value) && (asOf == null || x.TransactionDate <= asOf))
             .ToListAsync(cancellationToken);
-        return transactions
+        var liveIds = transactions.Select(x => x.Id).ToHashSet();
+        var movements = transactions
+            .Select(transaction =>
+            {
+                persistedByTransaction.TryGetValue(transaction.Id, out var persistedRow);
+                return ToMovementDto(transaction, persistedRow, contribution, accounts, documents);
+            })
+            .ToList();
+        var missingIds = persisted
+            .Where(x => x.TransactionId is Guid id && !liveIds.Contains(id))
+            .Select(x => x.TransactionId!.Value)
+            .Distinct()
+            .ToList();
+        var linked = missingIds.Count == 0
+            ? new Dictionary<Guid, Transaction>()
+            : await _db.Transactions.Where(x => missingIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
+
+        foreach (var orphan in persisted.Where(x => x.TransactionId is null || !liveIds.Contains(x.TransactionId.Value)))
+        {
+            if (orphan.TransactionId is Guid transactionId)
+            {
+                if (!linked.TryGetValue(transactionId, out var transaction) || transaction.IsReversed)
+                {
+                    continue;
+                }
+
+                movements.Add(ToMovementDto(transaction, orphan, contribution, accounts, documents));
+                continue;
+            }
+
+            movements.Add(new InvestmentMovementDto(
+                orphan.Id,
+                orphan.TransactionDate,
+                orphan.Description,
+                orphan.Amount,
+                orphan.Direction,
+                orphan.Kind,
+                accounts.GetValueOrDefault(orphan.AccountId, "Conta de investimentos"),
+                orphan.TransactionId,
+                orphan.ImportedDocumentId,
+                orphan.ImportedDocumentId is Guid documentId && documents.TryGetValue(documentId, out var fileName) ? fileName : null));
+        }
+
+        return movements
             .OrderByDescending(x => x.TransactionDate)
-            .Select(x => new InvestmentMovementDto(
-                x.Id,
-                x.TransactionDate,
-                x.OriginalDescription,
-                x.Amount,
-                x.Direction,
-                Classify(x, contribution),
-                accounts.GetValueOrDefault(x.AccountId!.Value, "Conta de investimentos"),
-                x.Id,
-                x.ImportedDocumentId,
-                x.ImportedDocumentId is Guid documentId && documents.TryGetValue(documentId, out var fileName) ? fileName : null))
+            .ThenBy(x => x.Description)
             .ToList();
     }
+
+    private static InvestmentMovementDto ToMovementDto(
+        Transaction transaction,
+        InvestmentTransaction? persisted,
+        ExternalContributionResult contribution,
+        IReadOnlyDictionary<Guid, string> accounts,
+        IReadOnlyDictionary<Guid, string> documents)
+        => new(
+            persisted?.Id ?? transaction.Id,
+            transaction.TransactionDate,
+            transaction.OriginalDescription,
+            transaction.Amount,
+            transaction.Direction,
+            Classify(transaction, contribution),
+            accounts.GetValueOrDefault(transaction.AccountId!.Value, "Conta de investimentos"),
+            transaction.Id,
+            transaction.ImportedDocumentId,
+            transaction.ImportedDocumentId is Guid documentId && documents.TryGetValue(documentId, out var fileName) ? fileName : null);
 
     private async Task<ExternalContributionResult> CalculateContributionsAsync(DateOnly? from, DateOnly? to, CancellationToken cancellationToken)
     {

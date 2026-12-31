@@ -27,6 +27,10 @@ A posição da XP em XLSX já era importada e não gerava lançamento de caixa. 
 - O percentual do período é o ganho dividido pelo patrimônio financeiro inicial mais os aportes líquidos positivos do intervalo. A fórmula não é ponderada pelo tempo e não anualiza o resultado.
 - O relatório distingue aportes líquidos do período e aportes líquidos acumulados.
 
+## Atualização da Etapa E
+
+- O histórico da carteira inclui lançamentos confirmados mesmo sem linha persistida, e a classificação acompanha a conciliação atual. Ver ADR 0023.
+
 ## Consequências
 
 - Sem segunda posição, o valor de mercado aparece e a rentabilidade fica indisponível.

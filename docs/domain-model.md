@@ -58,7 +58,7 @@ A Fase 7 não cria entidades novas. Os relatórios mensais e anuais agregam lan�
 
 O orçamento persiste MonthlyBudget, BudgetCategoryLimit e AnnualBudget. Os limites só entram depois de gravados. O realizado usa despesas da competência e aportes líquidos externos.
 
-A carteira persiste InvestmentAsset, InvestmentPosition, InvestmentPositionSnapshot e InvestmentTransaction. A posição confirmada não vira lançamento de caixa. Quantidade, valor aplicado e classe só entram quando o arquivo os informa. Cada conta e data tem uma versão vigente; substituições preservam o histórico. Aportes oficiais usam a data da conta de investimentos quando a transferência está conciliada.
+A carteira persiste InvestmentAsset, InvestmentPosition, InvestmentPositionSnapshot e InvestmentTransaction. A posição confirmada não vira lançamento de caixa. Quantidade, valor aplicado e classe só entram quando o arquivo os informa. Cada conta e data tem uma versão vigente; substituições preservam o histórico. Aportes oficiais usam a data da conta de investimentos quando a transferência está conciliada. O histórico da carteira usa os lançamentos confirmados e reclassifica a movimentação na leitura.
 
 O patrimônio persiste PatrimonialAsset, AssetValuation, Liability e LiabilityValuation. Investimentos e saldos de conta corrente ou poupança entram por referência. A conta de investimentos não soma de novo o caixa já incluído na carteira. Transferência conciliada em trânsito entra como valor referenciado até a data da segunda ponta.
 

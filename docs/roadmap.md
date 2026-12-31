@@ -71,7 +71,9 @@ Etapa C da correção de auditoria: a cobertura do mês usa intervalo declarado,
 
 Etapa D da correção de auditoria: metas de despesa e aporte distinguem sem dados, dentro da meta até o momento, atingida e ultrapassada. A conclusão definitiva exige cobertura e fechamento. O relatório anual lista os meses que impedem conclusão. Orçamento, exportação e patrimônio da visão geral respeitam a competência e o período já carregados.
 
-As etapas E e F da correção de auditoria continuam pendentes de aprovação.
+Etapa E da correção de auditoria: o histórico da carteira mantém movimentações antigas sem registro persistido e reclassifica o aporte depois da conciliação, sem gravar na consulta.
+
+A etapa F da correção de auditoria continua pendente de aprovação.
 
 ## Estabilização técnica e financeira
 

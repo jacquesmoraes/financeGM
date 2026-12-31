@@ -1,10 +1,14 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FamilyFinance.Application.Contracts;
 using FamilyFinance.Core.Enums;
+using FamilyFinance.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FamilyFinance.IntegrationTests;
 
@@ -138,6 +142,100 @@ public sealed class InvestmentTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(0m, overview.PeriodReturnPercent);
     }
 
+    [Fact]
+    public async Task First_confirmed_investment_import_lists_the_portfolio_movements()
+    {
+        var client = await AuthenticatedClientAsync();
+        var investment = await CreateAccountAsync(client, "XP", "Investimentos XP", AccountKind.Investment);
+        await ImportInvestmentAsync(client, investment.Id, """
+            Data;Hora;Descricao;Valor;Saldo
+            11/01/26;11:00:00;Aplicacao;-80,00;220,00
+            12/01/26;12:00:00;Resgate;50,00;270,00
+            """);
+
+        var overview = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.Equal(2, overview!.Movements.Count);
+        Assert.Contains(overview.Movements, x => x.Description.Contains("Aplicacao", StringComparison.OrdinalIgnoreCase) && x.Kind == InvestmentMovementKind.Application);
+        Assert.Contains(overview.Movements, x => x.Description.Contains("Resgate", StringComparison.OrdinalIgnoreCase) && x.Kind == InvestmentMovementKind.InternalRedemption);
+    }
+
+    [Fact]
+    public async Task Older_movements_without_persisted_rows_stay_visible_after_a_later_import()
+    {
+        var client = await AuthenticatedClientAsync();
+        var investment = await CreateAccountAsync(client, "XP", "Investimentos XP", AccountKind.Investment);
+        await ImportInvestmentAsync(client, investment.Id, """
+            Data;Hora;Descricao;Valor;Saldo
+            11/01/26;11:00:00;Aplicacao;-80,00;220,00
+            """);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FamilyFinanceDbContext>();
+            db.InvestmentTransactions.RemoveRange(await db.InvestmentTransactions.IgnoreQueryFilters().ToListAsync());
+            await db.SaveChangesAsync();
+        }
+
+        await ImportInvestmentAsync(client, investment.Id, """
+            Data;Hora;Descricao;Valor;Saldo
+            12/01/26;12:00:00;Resgate;50,00;270,00
+            """);
+
+        var overview = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.Equal(2, overview!.Movements.Count);
+        Assert.Contains(overview.Movements, x => x.Description.Contains("Aplicacao", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(overview.Movements, x => x.Description.Contains("Resgate", StringComparison.OrdinalIgnoreCase));
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FamilyFinanceDbContext>();
+            Assert.Equal(1, await db.InvestmentTransactions.IgnoreQueryFilters().CountAsync(x => !x.IsReversed));
+        }
+    }
+
+    [Fact]
+    public async Task Later_reconciliation_reclassifies_the_persisted_movement()
+    {
+        var client = await AuthenticatedClientAsync();
+        var checking = await CreateAccountAsync(client, "BB", "Conta BB", AccountKind.Checking);
+        var investment = await CreateAccountAsync(client, "XP", "Investimentos XP", AccountKind.Investment);
+        await ImportStatementAsync(client, checking.Id, """
+            data;descricao;valor
+            10/01/2026;PIX ENVIADO;-300,00
+            """);
+        await ImportInvestmentAsync(client, investment.Id, """
+            Data;Hora;Descricao;Valor;Saldo
+            10/01/26;10:00:00;TED RECEBIDA;300,00;300,00
+            """);
+
+        var before = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        var pending = Assert.Single(before!.Movements, x => x.Description.Contains("TED RECEBIDA", StringComparison.OrdinalIgnoreCase));
+        Assert.NotEqual(InvestmentMovementKind.Contribution, pending.Kind);
+
+        InvestmentMovementKind persistedKind;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FamilyFinanceDbContext>();
+            persistedKind = Assert.Single(await db.InvestmentTransactions.IgnoreQueryFilters().Where(x => !x.IsReversed).ToListAsync()).Kind;
+        }
+
+        var suggestions = await (await client.PostAsync("/api/reconciliations/suggest", null))
+            .Content.ReadFromJsonAsync<List<ReconciliationDto>>(JsonOptions);
+        var pair = Assert.Single(suggestions!, x => x.Kind == ReconciliationKind.InternalTransfer && x.Status == ReconciliationStatus.Suggested);
+        (await client.PostAsync($"/api/reconciliations/{pair.Id}/confirm", null)).EnsureSuccessStatusCode();
+
+        var after = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        var classified = Assert.Single(after!.Movements, x => x.Description.Contains("TED RECEBIDA", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(InvestmentMovementKind.Contribution, classified.Kind);
+        Assert.Equal(300.00m, after.GrossContributions);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FamilyFinanceDbContext>();
+            Assert.Equal(persistedKind, Assert.Single(await db.InvestmentTransactions.IgnoreQueryFilters().Where(x => !x.IsReversed).ToListAsync()).Kind);
+        }
+    }
+
     private async Task<ImportPreviewDto> ImportPositionAsync(
         HttpClient client,
         decimal invested = 150.00m,
@@ -225,6 +323,46 @@ public sealed class InvestmentTests : IClassFixture<ApiFactory>, IAsyncLifetime
         var upload = await client.PostAsync("/api/imports", content);
         upload.EnsureSuccessStatusCode();
         return (await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions))!;
+    }
+
+    private static async Task<AccountDto> CreateAccountAsync(HttpClient client, string institutionCode, string name, AccountKind kind)
+    {
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var response = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == institutionCode).Id,
+            name,
+            kind,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<AccountDto>(JsonOptions))!;
+    }
+
+    private static async Task ImportStatementAsync(HttpClient client, Guid accountId, string csv)
+    {
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+        content.Add(file, "files", "extrato.csv");
+        content.Add(new StringContent(accountId.ToString()), "accountId");
+        var upload = await client.PostAsync("/api/imports", content);
+        upload.EnsureSuccessStatusCode();
+        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
+        (await client.PostAsync($"/api/imports/{preview!.Id}/confirm", null)).EnsureSuccessStatusCode();
+    }
+
+    private static async Task ImportInvestmentAsync(HttpClient client, Guid accountId, string csv)
+    {
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+        content.Add(file, "files", "xp.csv");
+        content.Add(new StringContent(accountId.ToString()), "accountId");
+        content.Add(new StringContent(nameof(FinancialDocumentType.InvestmentMovements)), "documentType");
+        var upload = await client.PostAsync("/api/imports", content);
+        upload.EnsureSuccessStatusCode();
+        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
+        (await client.PostAsync($"/api/imports/{preview!.Id}/confirm", null)).EnsureSuccessStatusCode();
     }
 
     private async Task<HttpClient> AuthenticatedClientAsync()
