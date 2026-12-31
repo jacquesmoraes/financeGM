@@ -27,6 +27,8 @@ public class ImportRecord
     public string? Inconsistency { get; set; }
     public string Fingerprint { get; set; } = string.Empty;
     public bool IncludeOnConfirm { get; set; } = true;
+    public string? OmitReason { get; set; }
+    public DuplicateReviewDecision DuplicateReviewDecision { get; set; } = DuplicateReviewDecision.None;
     public Guid? CategoryId { get; set; }
     public decimal? CategoryConfidence { get; set; }
     public CategorizationSource CategorizationSource { get; set; } = CategorizationSource.None;

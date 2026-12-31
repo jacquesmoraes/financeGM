@@ -53,7 +53,7 @@ public sealed class MonthlyCloseService
                 ?? "O mês ainda não pode ser fechado.");
         }
 
-        await _coverage.PersistExpectedSourcesAsync(month, cancellationToken);
+        await _coverage.FreezeExpectedSourcesAsync(month, cancellationToken);
         var close = await GetOrCreateAsync(month, cancellationToken);
         var now = DateTimeOffset.UtcNow;
         close.Status = MonthlyCloseStatus.Closed;
@@ -155,18 +155,71 @@ public sealed class MonthlyCloseService
         existing.Reason = request.Reason.Trim();
         existing.ConfirmedByUserId = _currentUser.UserId;
         existing.ConfirmedAt = now;
+        existing.ImportedDocumentId = request.ImportedDocumentId
+            ?? (await _coverage.EvaluateMonthAsync(month, cancellationToken))
+                .FirstOrDefault(x => x.AccountId == request.AccountId && x.CreditCardId == request.CreditCardId && x.DocumentType == request.DocumentType)
+                ?.ImportedDocumentId;
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("monthlyclose.coverage-confirmed", nameof(MonthlyCoverageConfirmation), existing.Id, cancellationToken);
         return await GetAsync(month, cancellationToken);
     }
 
-    public async Task ReopenMonthsTouchedByBatchAsync(Guid batchId, CancellationToken cancellationToken)
+    public async Task EnsureBatchMonthsOpenAsync(Guid batchId, bool includeReconciliationCounterparts, CancellationToken cancellationToken)
     {
         if (_currentUser.WorkspaceId is null)
         {
             return;
         }
 
+        var months = await CollectAffectedMonthsAsync(batchId, includeReconciliationCounterparts, cancellationToken);
+        if (months.Count == 0)
+        {
+            return;
+        }
+
+        var closed = await _db.MonthlyCloses
+            .Where(x => x.Status == MonthlyCloseStatus.Closed && months.Contains(x.CompetenceMonth))
+            .Select(x => x.CompetenceMonth)
+            .OrderBy(x => x)
+            .ToListAsync(cancellationToken);
+        if (closed.Count == 0)
+        {
+            return;
+        }
+
+        throw new ConflictException(
+            $"Reabra os meses fechados afetados antes de continuar: {string.Join(", ", closed)}.");
+    }
+
+    public async Task InvalidateCoverageForDocumentsAsync(IReadOnlyCollection<Guid> documentIds, CancellationToken cancellationToken)
+    {
+        if (documentIds.Count == 0)
+        {
+            return;
+        }
+
+        var confirmations = await _db.MonthlyCoverageConfirmations
+            .Where(x => x.ImportedDocumentId != null && documentIds.Contains(x.ImportedDocumentId.Value))
+            .ToListAsync(cancellationToken);
+        if (confirmations.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var confirmation in confirmations)
+        {
+            _db.MonthlyCoverageConfirmations.Remove(confirmation);
+            await _audit.WriteAsync("monthlyclose.coverage-invalidated", nameof(MonthlyCoverageConfirmation), confirmation.Id, cancellationToken);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<List<string>> CollectAffectedMonthsAsync(
+        Guid batchId,
+        bool includeReconciliationCounterparts,
+        CancellationToken cancellationToken)
+    {
         var documentIds = await _db.ImportedDocuments
             .Where(x => x.ImportBatchId == batchId)
             .Select(x => x.Id)
@@ -179,32 +232,48 @@ public sealed class MonthlyCloseService
                 ? record.CompetenceMonth
                 : record.TransactionDate is DateOnly date ? MonthOf(date) : null)
             .Where(month => month is not null)
+            .Select(month => month!)
+            .ToHashSet();
+
+        var snapshots = await _db.InvestmentPositionSnapshots
+            .Where(x => x.ImportBatchId == batchId)
+            .Select(x => x.ReferenceDate)
+            .ToListAsync(cancellationToken);
+        foreach (var date in snapshots)
+        {
+            months.Add(MonthOf(date));
+        }
+
+        if (!includeReconciliationCounterparts)
+        {
+            return months.OrderBy(x => x).ToList();
+        }
+
+        var transactionIds = await _db.Transactions
+            .Where(x => x.ImportBatchId == batchId)
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
+        if (transactionIds.Count == 0)
+        {
+            return months.OrderBy(x => x).ToList();
+        }
+
+        var links = await _db.TransactionReconciliations
+            .Where(x => x.Status == ReconciliationStatus.Confirmed || x.Status == ReconciliationStatus.Suggested)
+            .Where(x => transactionIds.Contains(x.LeftTransactionId) || transactionIds.Contains(x.RightTransactionId))
+            .ToListAsync(cancellationToken);
+        var counterpartIds = links
+            .SelectMany(x => new[] { x.LeftTransactionId, x.RightTransactionId })
+            .Where(id => !transactionIds.Contains(id))
             .Distinct()
             .ToList();
-        if (months.Count == 0)
+        var counterparts = await _db.Transactions.Where(x => counterpartIds.Contains(x.Id)).ToListAsync(cancellationToken);
+        foreach (var counterpart in counterparts)
         {
-            return;
+            months.Add(counterpart.CreditCardId is not null ? counterpart.CompetenceMonth : MonthOf(counterpart.TransactionDate));
         }
 
-        var closed = await _db.MonthlyCloses
-            .Where(x => x.Status == MonthlyCloseStatus.Closed && months.Contains(x.CompetenceMonth))
-            .ToListAsync(cancellationToken);
-        if (closed.Count == 0)
-        {
-            return;
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        foreach (var close in closed)
-        {
-            close.Status = MonthlyCloseStatus.Open;
-            close.ClosedAt = null;
-            close.ClosedByUserId = null;
-            close.UpdatedAt = now;
-            await _audit.WriteAsync("monthlyclose.reopened", nameof(MonthlyClose), close.Id, cancellationToken);
-        }
-
-        await _db.SaveChangesAsync(cancellationToken);
+        return months.OrderBy(x => x).ToList();
     }
 
     private async Task<CloseSnapshot> BuildSnapshotAsync(string month, CancellationToken cancellationToken)
@@ -247,7 +316,8 @@ public sealed class MonthlyCloseService
             + records.Count(x =>
                 monthDocumentIds.Contains(x.ImportedDocumentId)
                 && !string.IsNullOrWhiteSpace(x.Inconsistency)
-                && x.Status != ImportRecordStatus.Skipped);
+                && x.Status != ImportRecordStatus.Skipped
+                && x.DuplicateReviewDecision != DuplicateReviewDecision.AcceptedLegitimate);
         var uninterpreted = documents.Count(document =>
             monthDocumentIds.Contains(document.Id)
             && (previewBatchIds.Contains(document.ImportBatchId) || confirmedBatchIds.Contains(document.ImportBatchId))
@@ -282,7 +352,7 @@ public sealed class MonthlyCloseService
 
         var notes = new List<string>
         {
-            "A posição de investimentos entra na conferência do mês quando houver conta de investimento ativa.",
+            "A posição de investimentos entra na conferência do mês quando houver conta de investimento ativa. Posição incompleta não cobre o mês até validação auditada.",
             "A presença de lançamentos não comprova o mês inteiro. A cobertura usa o intervalo declarado, documentos complementares sem lacuna ou confirmação manual auditada."
         };
         foreach (var source in expected.Where(x => !x.Imported && !string.IsNullOrWhiteSpace(x.CoverageNote)))

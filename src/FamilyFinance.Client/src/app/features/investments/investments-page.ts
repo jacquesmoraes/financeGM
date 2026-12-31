@@ -75,8 +75,21 @@ export class InvestmentsPage implements OnInit {
   }
 
   async validateCompleteness(snapshotId: string): Promise<void> {
+    const reason = window.prompt('Informe a justificativa da validação da posição.');
+    if (!reason?.trim()) {
+      return;
+    }
+
+    const evidence = window.prompt('Informe a evidência usada para validar a posição.');
+    if (!evidence?.trim()) {
+      return;
+    }
+
     try {
-      await firstValueFrom(this.api.validatePositionCompleteness(snapshotId));
+      await firstValueFrom(this.api.validatePositionCompleteness(snapshotId, {
+        reason: reason.trim(),
+        evidence: evidence.trim(),
+      }));
       await this.reload();
     } catch (err) {
       this.error.set(readApiError(err, 'Não foi possível registrar a validação da posição.'));

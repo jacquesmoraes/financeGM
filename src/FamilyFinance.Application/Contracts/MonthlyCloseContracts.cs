@@ -19,7 +19,8 @@ public sealed record ConfirmCoverageRequest(
     Guid? CreditCardId,
     FinancialDocumentType DocumentType,
     CoverageConfirmationKind Kind,
-    string Reason);
+    string Reason,
+    Guid? ImportedDocumentId = null);
 
 public sealed record DataQualityDto(
     decimal CategorizedPercent,

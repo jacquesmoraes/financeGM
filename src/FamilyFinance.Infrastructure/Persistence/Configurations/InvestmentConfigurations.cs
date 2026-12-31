@@ -49,6 +49,8 @@ public sealed class InvestmentPositionSnapshotConfiguration : IEntityTypeConfigu
         builder.ToTable("investment_position_snapshots");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Completeness).HasConversion<string>().HasMaxLength(40);
+        builder.Property(x => x.CompletenessValidationReason).HasMaxLength(400);
+        builder.Property(x => x.CompletenessValidationEvidence).HasMaxLength(400);
         builder.Property(x => x.IsCurrent).HasDefaultValue(true);
         builder.Property(x => x.IsReversed).HasDefaultValue(false);
         builder.HasIndex(x => new { x.WorkspaceId, x.AccountId, x.ReferenceDate })

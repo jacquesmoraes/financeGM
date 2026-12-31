@@ -67,6 +67,8 @@ public sealed class FinancialAccountConfiguration : IEntityTypeConfiguration<Fin
         builder.Property(x => x.Currency).HasMaxLength(3).IsRequired();
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.Ownership).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.ValidFromMonth).HasMaxLength(7);
+        builder.Property(x => x.ValidToMonth).HasMaxLength(7);
         builder.HasOne(x => x.Workspace).WithMany(x => x.Accounts).HasForeignKey(x => x.WorkspaceId);
         builder.HasOne(x => x.Institution).WithMany(x => x.Accounts).HasForeignKey(x => x.InstitutionId);
         builder.HasIndex(x => new { x.WorkspaceId, x.InstitutionId, x.Name });
@@ -82,6 +84,8 @@ public sealed class CreditCardConfiguration : IEntityTypeConfiguration<CreditCar
         builder.Property(x => x.Name).HasMaxLength(120).IsRequired();
         builder.Property(x => x.LastFourDigits).HasMaxLength(4);
         builder.Property(x => x.CreditLimit).HasPrecision(18, 2);
+        builder.Property(x => x.ValidFromMonth).HasMaxLength(7);
+        builder.Property(x => x.ValidToMonth).HasMaxLength(7);
         builder.HasOne(x => x.Workspace).WithMany(x => x.CreditCards).HasForeignKey(x => x.WorkspaceId);
         builder.HasOne(x => x.Institution).WithMany(x => x.CreditCards).HasForeignKey(x => x.InstitutionId);
     }

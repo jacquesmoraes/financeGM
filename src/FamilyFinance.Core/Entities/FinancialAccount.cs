@@ -14,6 +14,8 @@ public class FinancialAccount
     public Guid? OwnerUserId { get; set; }
     public string Currency { get; set; } = "BRL";
     public bool IsActive { get; set; } = true;
+    public string? ValidFromMonth { get; set; }
+    public string? ValidToMonth { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -63,4 +65,13 @@ public class FinancialAccount
         IsActive = isActive;
         UpdatedAt = now;
     }
+
+    public void SetValidity(string? validFromMonth, string? validToMonth)
+    {
+        ValidFromMonth = NormalizeMonth(validFromMonth);
+        ValidToMonth = NormalizeMonth(validToMonth);
+    }
+
+    private static string? NormalizeMonth(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

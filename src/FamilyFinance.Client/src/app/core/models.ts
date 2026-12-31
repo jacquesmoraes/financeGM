@@ -77,6 +77,8 @@ export interface AccountDto {
   ownerDisplayName: string | null;
   currency: string;
   isActive: boolean;
+  validFromMonth: string | null;
+  validToMonth: string | null;
 }
 
 export interface CreditCardDto {
@@ -91,6 +93,8 @@ export interface CreditCardDto {
   closingDay: number | null;
   dueDay: number | null;
   isActive: boolean;
+  validFromMonth: string | null;
+  validToMonth: string | null;
 }
 
 export type DocumentFormat = 'Pdf' | 'Ofx' | 'Csv' | 'Xlsx';
@@ -228,6 +232,8 @@ export interface ImportRecordDto {
   status: ImportRecordStatus;
   inconsistency: string | null;
   includeOnConfirm: boolean;
+  omitReason: string | null;
+  duplicateReviewDecision: string;
   categoryId: string | null;
   categoryConfidence: number | null;
   categorizationSource: CategorizationSource;

@@ -15,4 +15,5 @@ public class MonthlyCoverageConfirmation
     public string Reason { get; set; } = string.Empty;
     public Guid ConfirmedByUserId { get; set; }
     public DateTimeOffset ConfirmedAt { get; set; }
+    public Guid? ImportedDocumentId { get; set; }
 }

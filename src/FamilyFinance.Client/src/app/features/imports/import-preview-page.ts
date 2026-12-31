@@ -266,9 +266,20 @@ export class ImportPreviewPage implements OnInit {
       return;
     }
 
+    let omitReason: string | null = null;
+    if (!includeOnConfirm) {
+      const reason = window.prompt('Informe o motivo para omitir este lançamento da confirmação.');
+      if (!reason?.trim()) {
+        await this.reloadPreview(preview.id);
+        return;
+      }
+
+      omitReason = reason.trim();
+    }
+
     this.busy.set(true);
     try {
-      this.applyPreview(await firstValueFrom(this.api.updateImportRecord(preview.id, recordId, includeOnConfirm)));
+      this.applyPreview(await firstValueFrom(this.api.updateImportRecord(preview.id, recordId, includeOnConfirm, false, omitReason)));
       this.error.set(null);
     } catch (err) {
       this.error.set(this.readError(err, 'Não foi possível atualizar o lançamento.'));
@@ -386,6 +397,10 @@ export class ImportPreviewPage implements OnInit {
     } catch {
       this.replacement.set(null);
     }
+  }
+
+  private async reloadPreview(id: string): Promise<void> {
+    this.applyPreview(await firstValueFrom(this.api.importPreview(id)));
   }
 
   private applyPreview(preview: ImportPreviewDto): void {

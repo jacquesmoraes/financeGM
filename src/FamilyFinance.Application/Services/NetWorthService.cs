@@ -294,7 +294,14 @@ public sealed class NetWorthService
             || investments is not null
             || valuedAssets.Any(x => x.Valuation is not null)
             || valuedLiabilities.Any(x => x.Valuation is not null);
-        var partial = bank.MissingAccounts > 0 || missingAssetValuations > 0 || missingLiabilityValuations > 0;
+        var partial = bank.MissingAccounts > 0
+            || missingAssetValuations > 0
+            || missingLiabilityValuations > 0
+            || portfolio.HasIncompletePositions;
+        if (portfolio.HasIncompletePositions)
+        {
+            notes.Add("Há posição de investimentos incompleta. Os valores identificados entram como patrimônio parcial até a validação.");
+        }
         if (!hasData)
         {
             notes.Add("Ainda não há bem, passivo, saldo bancário ou posição de investimentos neste workspace.");

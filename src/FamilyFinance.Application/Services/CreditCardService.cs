@@ -66,7 +66,9 @@ public sealed class CreditCardService
             card.CreditLimit,
             card.ClosingDay,
             card.DueDay,
-            card.IsActive)).ToList();
+            card.IsActive,
+            card.ValidFromMonth,
+            card.ValidToMonth)).ToList();
     }
 
     public async Task<CreditCardDto> CreateAsync(UpsertCreditCardRequest request, CancellationToken cancellationToken)
@@ -89,6 +91,8 @@ public sealed class CreditCardService
             ClosingDay = request.ClosingDay,
             DueDay = request.DueDay,
             IsActive = request.IsActive,
+            ValidFromMonth = NormalizeMonth(request.ValidFromMonth),
+            ValidToMonth = ResolveValidTo(request.ValidToMonth, request.IsActive),
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -118,6 +122,8 @@ public sealed class CreditCardService
         card.ClosingDay = request.ClosingDay;
         card.DueDay = request.DueDay;
         card.IsActive = request.IsActive;
+        card.ValidFromMonth = NormalizeMonth(request.ValidFromMonth);
+        card.ValidToMonth = ResolveValidTo(request.ValidToMonth, request.IsActive);
         card.UpdatedAt = DateTimeOffset.UtcNow;
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -149,6 +155,21 @@ public sealed class CreditCardService
 
     private static string? NormalizeLastFour(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string? NormalizeMonth(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string? ResolveValidTo(string? validToMonth, bool isActive)
+    {
+        var normalized = NormalizeMonth(validToMonth);
+        if (normalized is not null || isActive)
+        {
+            return normalized;
+        }
+
+        var now = DateTime.UtcNow;
+        return $"{now.Year:D4}-{now.Month:D2}";
+    }
 
     private void EnsureWorkspace()
     {

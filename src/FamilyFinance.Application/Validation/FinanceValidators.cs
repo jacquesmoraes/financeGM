@@ -1,4 +1,5 @@
 using FamilyFinance.Application.Contracts;
+using FamilyFinance.Core.Closing;
 using FamilyFinance.Core.Enums;
 using FluentValidation;
 
@@ -46,6 +47,15 @@ public sealed class UpsertAccountRequestValidator : AbstractValidator<UpsertAcco
         RuleFor(x => x.OwnerUserId)
             .Empty()
             .When(x => x.Ownership == AccountOwnership.Joint);
+        RuleFor(x => x.ValidFromMonth)
+            .Must(value => value is null || FinancialValidity.IsMonth(value))
+            .WithMessage("Informe o início da vigência no formato AAAA-MM.");
+        RuleFor(x => x.ValidToMonth)
+            .Must(value => value is null || FinancialValidity.IsMonth(value))
+            .WithMessage("Informe o fim da vigência no formato AAAA-MM.");
+        RuleFor(x => x)
+            .Must(x => x.ValidFromMonth is null || x.ValidToMonth is null || string.CompareOrdinal(x.ValidFromMonth, x.ValidToMonth) <= 0)
+            .WithMessage("O início da vigência não pode ser posterior ao fim.");
     }
 }
 
@@ -63,6 +73,15 @@ public sealed class UpsertCreditCardRequestValidator : AbstractValidator<UpsertC
         RuleFor(x => x.CreditLimit).GreaterThan(0).When(x => x.CreditLimit.HasValue);
         RuleFor(x => x.ClosingDay).InclusiveBetween(1, 28).When(x => x.ClosingDay.HasValue);
         RuleFor(x => x.DueDay).InclusiveBetween(1, 28).When(x => x.DueDay.HasValue);
+        RuleFor(x => x.ValidFromMonth)
+            .Must(value => value is null || FinancialValidity.IsMonth(value))
+            .WithMessage("Informe o início da vigência no formato AAAA-MM.");
+        RuleFor(x => x.ValidToMonth)
+            .Must(value => value is null || FinancialValidity.IsMonth(value))
+            .WithMessage("Informe o fim da vigência no formato AAAA-MM.");
+        RuleFor(x => x)
+            .Must(x => x.ValidFromMonth is null || x.ValidToMonth is null || string.CompareOrdinal(x.ValidFromMonth, x.ValidToMonth) <= 0)
+            .WithMessage("O início da vigência não pode ser posterior ao fim.");
     }
 }
 

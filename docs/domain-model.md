@@ -28,11 +28,11 @@ Catálogo de instituições do workspace. No bootstrap pessoal: Banco do Brasil,
 
 ### FinancialAccount
 
-Conta corrente, poupança ou conta de investimentos. Titularidade `Individual` ou `Joint`. Conta conjunta não possui titular único.
+Conta corrente, poupança ou conta de investimentos. Titularidade `Individual` ou `Joint`. Conta conjunta não possui titular único. A vigência financeira de início e fim pode ser informada; a data de cadastro não define o início.
 
 ### CreditCard
 
-Cartão de crédito. Pode existir sem conta corrente na mesma instituição (caso Bradesco Amex). Titular obrigatório. Limite, fechamento e vencimento são opcionais.
+Cartão de crédito. Pode existir sem conta corrente na mesma instituição (caso Bradesco Amex). Titular obrigatório. Limite, fechamento e vencimento são opcionais. A vigência financeira segue a mesma regra da conta.
 
 ### AuditLog
 

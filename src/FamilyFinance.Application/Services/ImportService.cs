@@ -229,7 +229,22 @@ public sealed class ImportService
         }
         else
         {
+            if (!request.IncludeOnConfirm && string.IsNullOrWhiteSpace(request.OmitReason))
+            {
+                throw new ValidationAppException(new Dictionary<string, string[]>
+                {
+                    ["omitReason"] = ["Informe o motivo para omitir o lançamento da confirmação."]
+                });
+            }
+
             record.IncludeOnConfirm = request.IncludeOnConfirm;
+            record.OmitReason = request.IncludeOnConfirm ? null : request.OmitReason!.Trim();
+            if (record.Status == ImportRecordStatus.DuplicateSuspect)
+            {
+                record.DuplicateReviewDecision = request.IncludeOnConfirm
+                    ? DuplicateReviewDecision.AcceptedLegitimate
+                    : DuplicateReviewDecision.RejectedAsDuplicate;
+            }
         }
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -264,6 +279,8 @@ public sealed class ImportService
         var batch = await LoadBatchAsync(batchId, cancellationToken);
         EnsurePreview(batch);
         await _investments.EnsureReplacementAllowedAsync(batch, replacePositions, cancellationToken);
+
+        await _monthlyCloses.EnsureBatchMonthsOpenAsync(batch.Id, includeReconciliationCounterparts: false, cancellationToken);
 
         foreach (var document in batch.Documents)
         {
@@ -300,11 +317,6 @@ public sealed class ImportService
                 throw new ConflictException($"{document.OriginalFileName} ainda não possui parser institucional. Use OFX/CSV ou um PDF com layout reconhecido.");
             }
 
-            if (document.BalanceValidationStatus == BalanceValidationStatus.Divergent)
-            {
-                throw new ConflictException($"{document.OriginalFileName}: o saldo informado no documento não fecha com os lançamentos extraídos.");
-            }
-
             if (document.Records.Any(x => x.Status == ImportRecordStatus.Invalid))
             {
                 throw new ConflictException($"{document.OriginalFileName}: há linhas não interpretadas. Revise ou ignore cada linha antes de confirmar.");
@@ -322,6 +334,11 @@ public sealed class ImportService
         {
             await _db.SaveChangesAsync(cancellationToken);
             return await GetAsync(batch.Id, cancellationToken);
+        }
+
+        foreach (var document in batch.Documents)
+        {
+            await EnsureDocumentIntegrityAsync(document, cancellationToken);
         }
 
         var includable = batch.Documents.SelectMany(x => x.Records)
@@ -420,7 +437,6 @@ public sealed class ImportService
         await _invoices.RebuildAsync(cancellationToken);
         await _contributions.RefreshAsync(cancellationToken);
         await _investments.PersistConfirmedBatchAsync(batch.Id, replacePositions, cancellationToken);
-        await _monthlyCloses.ReopenMonthsTouchedByBatchAsync(batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }
 
@@ -460,6 +476,8 @@ public sealed class ImportService
             throw new ConflictException("Somente importações confirmadas podem ser revertidas.");
         }
 
+        await _monthlyCloses.EnsureBatchMonthsOpenAsync(batch.Id, includeReconciliationCounterparts: true, cancellationToken);
+
         var now = DateTimeOffset.UtcNow;
         var transactions = await _db.Transactions.Where(x => x.ImportBatchId == batch.Id && !x.IsReversed).ToListAsync(cancellationToken);
         foreach (var transaction in transactions)
@@ -478,7 +496,8 @@ public sealed class ImportService
         await _invoices.RebuildAsync(cancellationToken);
         await _contributions.RefreshAsync(cancellationToken);
         await _investments.ReverseBatchAsync(batch.Id, cancellationToken);
-        await _monthlyCloses.ReopenMonthsTouchedByBatchAsync(batch.Id, cancellationToken);
+        var reversedDocumentIds = batch.Documents.Select(x => x.Id).ToList();
+        await _monthlyCloses.InvalidateCoverageForDocumentsAsync(reversedDocumentIds, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }
 
@@ -756,14 +775,93 @@ public sealed class ImportService
                 record.Status = ImportRecordStatus.DuplicateSuspect;
                 record.IncludeOnConfirm = keepIncluded;
                 record.Inconsistency = "Possível duplicidade. Marque incluir somente se o lançamento for legítimo.";
+                record.DuplicateReviewDecision = keepIncluded
+                    ? DuplicateReviewDecision.AcceptedLegitimate
+                    : DuplicateReviewDecision.None;
             }
             else
             {
                 record.Status = ImportRecordStatus.Ready;
                 record.Inconsistency = null;
+                record.DuplicateReviewDecision = DuplicateReviewDecision.None;
             }
         }
     }
+
+    private async Task EnsureDocumentIntegrityAsync(ImportedDocument document, CancellationToken cancellationToken)
+    {
+        var omitted = document.Records
+            .Where(x => !x.IncludeOnConfirm && x.Status is ImportRecordStatus.Ready or ImportRecordStatus.DuplicateSuspect)
+            .ToList();
+        if (omitted.Any(x => string.IsNullOrWhiteSpace(x.OmitReason)))
+        {
+            throw new ConflictException($"{document.OriginalFileName}: há lançamento omitido sem justificativa.");
+        }
+
+        foreach (var record in omitted)
+        {
+            if (!await AlreadyPersistedAsync(record, cancellationToken) && !HasIncludedSibling(document, record))
+            {
+                throw new ConflictException(
+                    $"{document.OriginalFileName}: a omissão de {record.OriginalDescription} impede a confirmação definitiva. Inclua o lançamento ou mantenha a prévia pendente.");
+            }
+        }
+
+        if (document.OpeningBalance is null || document.ClosingBalance is null)
+        {
+            return;
+        }
+
+        var signed = new List<decimal>();
+        foreach (var record in document.Records.Where(x => x.Amount is not null && x.Status is ImportRecordStatus.Ready or ImportRecordStatus.DuplicateSuspect or ImportRecordStatus.Confirmed))
+        {
+            if (record.IncludeOnConfirm
+                || await AlreadyPersistedAsync(record, cancellationToken)
+                || HasIncludedSibling(document, record))
+            {
+                signed.Add(SignedAmount(record));
+            }
+        }
+
+        var check = DocumentBalanceCheck.Evaluate(document.OpeningBalance, document.ClosingBalance, signed);
+        document.MovementNet = check.MovementNet;
+        document.ExpectedClosingBalance = check.ExpectedClosingBalance;
+        document.BalanceDivergence = check.Divergence;
+        document.BalanceValidationStatus = check.Status;
+        if (check.Status == BalanceValidationStatus.Divergent)
+        {
+            throw new ConflictException($"{document.OriginalFileName}: o saldo informado no documento não fecha com os lançamentos efetivados.");
+        }
+    }
+
+    private static bool HasIncludedSibling(ImportedDocument document, ImportRecord record) =>
+        document.Records.Any(other =>
+            other.Id != record.Id
+            && other.IncludeOnConfirm
+            && other.TransactionDate == record.TransactionDate
+            && other.Amount == record.Amount
+            && other.NormalizedDescription == record.NormalizedDescription);
+
+    private async Task<bool> AlreadyPersistedAsync(ImportRecord record, CancellationToken cancellationToken)
+    {
+        if (record.TransactionDate is null || record.Amount is null)
+        {
+            return false;
+        }
+
+        var fingerprints = CandidateFingerprints(record);
+        if (await _db.Transactions.AnyAsync(x => !x.IsReversed && fingerprints.Contains(x.Fingerprint), cancellationToken))
+        {
+            return true;
+        }
+
+        return await HasLooseDuplicateAsync(record, cancellationToken);
+    }
+
+    private static decimal SignedAmount(ImportRecord record) =>
+        record.Amount is null
+            ? 0m
+            : record.Direction == CashDirection.Outflow ? -record.Amount.Value : record.Amount.Value;
 
     private async Task<bool> HasLooseDuplicateAsync(ImportRecord record, CancellationToken cancellationToken)
     {
@@ -1263,6 +1361,8 @@ public sealed class ImportService
                 record.Status,
                 record.Inconsistency,
                 record.IncludeOnConfirm,
+                record.OmitReason,
+                record.DuplicateReviewDecision,
                 record.CategoryId,
                 record.CategoryConfidence,
                 record.CategorizationSource,

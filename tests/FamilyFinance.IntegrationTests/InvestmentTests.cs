@@ -111,7 +111,10 @@ public sealed class InvestmentTests : IClassFixture<ApiFactory>, IAsyncLifetime
         var history = await client.GetFromJsonAsync<List<PositionSnapshotHistoryDto>>("/api/investments/positions/history", JsonOptions);
         var current = Assert.Single(history!, x => x.IsCurrent);
         Assert.Equal("IncompleteUnrecognizedSection", current.Completeness);
-        (await client.PostAsync($"/api/investments/positions/{current.Id}/validate-completeness", null)).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync(
+            $"/api/investments/positions/{current.Id}/validate-completeness",
+            new ValidatePositionCompletenessRequest("Seção conferida no arquivo original.", "Planilha XP com a seção desconhecida revisada."),
+            JsonOptions)).EnsureSuccessStatusCode();
 
         var validated = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
         Assert.False(validated!.HasIncompletePositions);

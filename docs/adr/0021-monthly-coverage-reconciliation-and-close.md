@@ -15,6 +15,14 @@ O fechamento tratava qualquer lançamento ou data de saldo no mês como document
 - A fatura cobre a competência quando o total foi conferido, ou quando há exceção justificada. Total apenas declarado impede o fechamento sem essa confirmação.
 - A posição de investimentos cobre o mês com snapshot ou documento confirmado da competência, ou com confirmação manual.
 - Conta ou cartão desativado continua na lista histórica do mês em que ainda valia. O fechamento grava as fontes esperadas da competência.
+- Mês fechado usa somente as fontes congeladas naquele fechamento. Inclusão retroativa exige reabertura explícita.
+- Vigência financeira de início e fim pode ser informada na conta ou no cartão. A data de cadastro não define o início. Sem vigência informada, a fonte ativa continua esperada nos meses abertos; mês fechado anterior à lista congelada usa só as fontes que já tinham documento ou confirmação naquela competência.
+- A tela de fechamento age só sobre a competência já carregada.
+- Confirmar ou reverter importação que toque mês fechado, inclusive a contraparte conciliada, exige reabrir todos os meses afetados. A operação não reabre o mês sozinha.
+- Confirmação de cobertura ligada a um documento é invalidada quando esse documento é revertido.
+- A confirmação definitiva da importação recompõe o saldo com as linhas incluídas e com as duplicatas já persistidas. Omissão de lançamento único, omissão sem justificativa ou divergência residual bloqueiam a confirmação. A prévia pode permanecer pendente.
+- Duplicidade aceita como legítima fica registrada como decisão de revisão e não entra como divergência ativa no fechamento.
+- Posição de investimentos incompleta não cobre o mês e não autoriza fechamento definitivo, salvo validação auditada com usuário, data, documento, justificativa e evidência. Documento genérico não prevalece sobre posição reconhecida como incompleta.
 - Confirmação de cobertura exige motivo, fica auditada e não altera mês fechado.
 - Dashboard, comparação, metas, orçamento e relatórios usam a mesma regra de cobertura.
 - Desfazer parte da conciliação preserva os vínculos restantes e devolve o residual à revisão.

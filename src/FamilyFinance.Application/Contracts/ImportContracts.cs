@@ -82,6 +82,8 @@ public sealed record ImportRecordDto(
     ImportRecordStatus Status,
     string? Inconsistency,
     bool IncludeOnConfirm,
+    string? OmitReason,
+    DuplicateReviewDecision DuplicateReviewDecision,
     Guid? CategoryId,
     decimal? CategoryConfidence,
     CategorizationSource CategorizationSource,
@@ -103,7 +105,7 @@ public sealed record SelectImportTargetRequest(
     FinancialDocumentType DocumentType,
     bool ConfirmInstitutionMismatch = false);
 
-public sealed record UpdateImportRecordRequest(bool IncludeOnConfirm, bool AcknowledgeInvalid = false);
+public sealed record UpdateImportRecordRequest(bool IncludeOnConfirm, bool AcknowledgeInvalid = false, string? OmitReason = null);
 
 public sealed record TransactionDto(
     Guid Id,

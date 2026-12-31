@@ -76,7 +76,9 @@ public sealed class AccountService
             account.OwnerUserId,
             account.OwnerUserId is Guid id && owners.TryGetValue(id, out var owner) ? owner.DisplayName : null,
             account.Currency,
-            account.IsActive)).ToList();
+            account.IsActive,
+            account.ValidFromMonth,
+            account.ValidToMonth)).ToList();
     }
 
     public async Task<AccountDto> CreateAsync(UpsertAccountRequest request, CancellationToken cancellationToken)
@@ -98,6 +100,7 @@ public sealed class AccountService
                 DateTimeOffset.UtcNow);
 
             account.IsActive = request.IsActive;
+            ApplyValidity(account, request.ValidFromMonth, request.ValidToMonth, request.IsActive);
             _db.Accounts.Add(account);
             await _db.SaveChangesAsync(cancellationToken);
             await _coverage.EnsureExpectedSourcesAsync(cancellationToken);
@@ -124,6 +127,7 @@ public sealed class AccountService
         {
             account.InstitutionId = request.InstitutionId;
             account.Update(request.Name, request.Kind, request.Ownership, request.OwnerUserId, request.IsActive, DateTimeOffset.UtcNow);
+            ApplyValidity(account, request.ValidFromMonth, request.ValidToMonth, request.IsActive);
             await _db.SaveChangesAsync(cancellationToken);
             await _coverage.EnsureExpectedSourcesAsync(cancellationToken);
             await _audit.WriteAsync("account.updated", nameof(FinancialAccount), account.Id, cancellationToken);
@@ -159,6 +163,18 @@ public sealed class AccountService
                 ["ownerUserId"] = ["O titular precisa ser membro do workspace."]
             });
         }
+    }
+
+    private static void ApplyValidity(FinancialAccount account, string? validFromMonth, string? validToMonth, bool isActive)
+    {
+        var validTo = validToMonth;
+        if (!isActive && string.IsNullOrWhiteSpace(validTo))
+        {
+            var now = DateTime.UtcNow;
+            validTo = $"{now.Year:D4}-{now.Month:D2}";
+        }
+
+        account.SetValidity(validFromMonth, validTo);
     }
 
     private void EnsureWorkspace()

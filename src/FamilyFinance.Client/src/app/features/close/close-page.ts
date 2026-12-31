@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
 import { ExpectedDocumentDto, MonthlyCloseDto } from '../../core/models';
+import { canSaveLoadedCompetence } from '../../core/period-guards';
 
 @Component({
   selector: 'app-close-page',
@@ -17,6 +18,7 @@ import { ExpectedDocumentDto, MonthlyCloseDto } from '../../core/models';
 export class ClosePage implements OnInit {
   private readonly api = inject(FinanceApiService);
   private readonly fb = inject(FormBuilder);
+  private loadSeq = 0;
 
   readonly close = signal<MonthlyCloseDto | null>(null);
   readonly error = signal<string | null>(null);
@@ -31,34 +33,62 @@ export class ClosePage implements OnInit {
   }
 
   async reload(): Promise<void> {
+    const seq = ++this.loadSeq;
+    const competenceMonth = this.form.controls.competenceMonth.value;
     try {
-      this.close.set(await firstValueFrom(this.api.monthlyClose(this.form.controls.competenceMonth.value)));
+      const overview = await firstValueFrom(this.api.monthlyClose(competenceMonth));
+      if (seq !== this.loadSeq) {
+        return;
+      }
+
+      this.close.set(overview);
       this.error.set(null);
     } catch (err) {
+      if (seq !== this.loadSeq) {
+        return;
+      }
+
+      this.close.set(null);
       this.error.set(readApiError(err, 'Não foi possível carregar o fechamento mensal.'));
     }
   }
 
   async closeMonth(): Promise<void> {
-    await this.run(() => firstValueFrom(this.api.closeMonth(this.form.controls.competenceMonth.value)));
+    const loaded = this.loadedMonth();
+    if (!loaded) {
+      return;
+    }
+
+    await this.run(() => firstValueFrom(this.api.closeMonth(loaded)));
   }
 
   async reopenMonth(): Promise<void> {
-    await this.run(() => firstValueFrom(this.api.reopenMonth(this.form.controls.competenceMonth.value)));
+    const loaded = this.loadedMonth();
+    if (!loaded) {
+      return;
+    }
+
+    await this.run(() => firstValueFrom(this.api.reopenMonth(loaded)));
   }
 
   async confirmCoverage(item: ExpectedDocumentDto): Promise<void> {
+    const loaded = this.loadedMonth();
+    if (!loaded) {
+      return;
+    }
+
     const reason = window.prompt('Informe o motivo da confirmação de cobertura.');
     if (!reason?.trim()) {
       return;
     }
 
-    await this.run(() => firstValueFrom(this.api.confirmCoverage(this.form.controls.competenceMonth.value, {
+    await this.run(() => firstValueFrom(this.api.confirmCoverage(loaded, {
       accountId: item.accountId,
       creditCardId: item.creditCardId,
       documentType: item.documentType,
       kind: item.documentType === 'CreditCardInvoice' ? 'InvoiceTotalException' : 'PeriodConfirmed',
       reason: reason.trim(),
+      importedDocumentId: item.importedDocumentId,
     })));
   }
 
@@ -73,6 +103,16 @@ export class ClosePage implements OnInit {
       default:
         return 'Extrato';
     }
+  }
+
+  private loadedMonth(): string | null {
+    const loaded = this.close()?.competenceMonth;
+    if (!canSaveLoadedCompetence(loaded, this.form.controls.competenceMonth.value)) {
+      this.error.set('Carregue a competência selecionada antes de alterar o fechamento.');
+      return null;
+    }
+
+    return loaded!;
   }
 
   private async run(action: () => Promise<MonthlyCloseDto>): Promise<void> {

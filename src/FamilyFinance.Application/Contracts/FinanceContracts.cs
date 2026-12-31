@@ -16,7 +16,9 @@ public sealed record AccountDto(
     Guid? OwnerUserId,
     string? OwnerDisplayName,
     string Currency,
-    bool IsActive);
+    bool IsActive,
+    string? ValidFromMonth,
+    string? ValidToMonth);
 
 public sealed record UpsertAccountRequest(
     Guid InstitutionId,
@@ -24,7 +26,9 @@ public sealed record UpsertAccountRequest(
     AccountKind Kind,
     AccountOwnership Ownership,
     Guid? OwnerUserId,
-    bool IsActive = true);
+    bool IsActive = true,
+    string? ValidFromMonth = null,
+    string? ValidToMonth = null);
 
 public sealed record AccountFilter(
     Guid? OwnerUserId,
@@ -43,7 +47,9 @@ public sealed record CreditCardDto(
     decimal? CreditLimit,
     int? ClosingDay,
     int? DueDay,
-    bool IsActive);
+    bool IsActive,
+    string? ValidFromMonth,
+    string? ValidToMonth);
 
 public sealed record UpsertCreditCardRequest(
     Guid InstitutionId,
@@ -53,6 +59,8 @@ public sealed record UpsertCreditCardRequest(
     decimal? CreditLimit,
     int? ClosingDay,
     int? DueDay,
-    bool IsActive = true);
+    bool IsActive = true,
+    string? ValidFromMonth = null,
+    string? ValidToMonth = null);
 
 public sealed record CreditCardFilter(Guid? HolderUserId, Guid? InstitutionId);

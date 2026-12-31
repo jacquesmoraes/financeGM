@@ -22,6 +22,7 @@ A posição da XP em XLSX já era importada e não gerava lançamento de caixa. 
 - Cada posição vigente é uma versão completa da conta e da data. Uma segunda importação da mesma conta e data exige comparação e substituição explícita, auditada e reversível. O histórico das versões permanece.
 - Só existe uma versão vigente por workspace, conta e data. Lotes distintos do mesmo ativo não se confundem com reenvio da posição completa.
 - Seção da XP sem layout observado marca a posição como incompleta. A carteira não é tratada como integralmente conferida até validação auditada.
+- A validação manual registra usuário, data, documento, justificativa e evidência. Enquanto a posição vigente estiver incompleta, o fechamento não a trata como conferida e o patrimônio sinaliza parcialidade.
 - A rentabilidade usa o patrimônio financeiro: ativos mais caixa disponível. Os fluxos externos são os aportes líquidos entre as datas efetivas das duas posições.
 - Sem duas posições distintas e comparáveis, com fluxos suficientes e posição conferida, o percentual definitivo fica indisponível.
 - O percentual do período é o ganho dividido pelo patrimônio financeiro inicial mais os aportes líquidos positivos do intervalo. A fórmula não é ponderada pelo tempo e não anualiza o resultado.

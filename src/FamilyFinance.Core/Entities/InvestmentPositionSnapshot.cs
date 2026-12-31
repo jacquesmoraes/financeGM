@@ -16,6 +16,10 @@ public class InvestmentPositionSnapshot
     public bool IsReversed { get; set; }
     public PositionCompleteness Completeness { get; set; } = PositionCompleteness.Complete;
     public DateTimeOffset? CompletenessValidatedAt { get; set; }
+    public Guid? CompletenessValidatedByUserId { get; set; }
+    public string? CompletenessValidationReason { get; set; }
+    public string? CompletenessValidationEvidence { get; set; }
+    public Guid? CompletenessEvidenceDocumentId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

@@ -104,9 +104,9 @@
 
     <div class="actions">
       @if (data.status === 'Closed') {
-        <button class="btn btn-ghost" type="button" (click)="reopenMonth()" [disabled]="saving()">Reabrir mês</button>
+        <button class="btn btn-ghost" type="button" (click)="reopenMonth()" [disabled]="saving() || data.competenceMonth !== form.controls.competenceMonth.value">Reabrir mês</button>
       } @else {
-        <button class="btn btn-primary" type="button" (click)="closeMonth()" [disabled]="saving() || !data.canClose">Fechar mês</button>
+        <button class="btn btn-primary" type="button" (click)="closeMonth()" [disabled]="saving() || !data.canClose || data.competenceMonth !== form.controls.competenceMonth.value">Fechar mês</button>
       }
     </div>
   }

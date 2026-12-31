@@ -72,6 +72,11 @@ public sealed class ImportRecordConfiguration : IEntityTypeConfiguration<ImportR
         builder.Property(x => x.Direction).HasConversion<string>().HasMaxLength(16);
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.Inconsistency).HasMaxLength(400);
+        builder.Property(x => x.OmitReason).HasMaxLength(400);
+        builder.Property(x => x.DuplicateReviewDecision)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(DuplicateReviewDecision.None);
         builder.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
         builder.Property(x => x.CategoryConfidence).HasPrecision(5, 4);
         builder.Property(x => x.CategorizationSource).HasConversion<string>().HasMaxLength(32);

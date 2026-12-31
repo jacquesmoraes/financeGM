@@ -55,6 +55,8 @@ export class SettingsPage implements OnInit {
     kind: ['Checking' as AccountKind, Validators.required],
     ownership: ['Joint' as AccountOwnership, Validators.required],
     ownerUserId: [''],
+    validFromMonth: [''],
+    validToMonth: [''],
   });
 
   readonly cardForm = this.fb.nonNullable.group({
@@ -65,6 +67,8 @@ export class SettingsPage implements OnInit {
     creditLimit: [''],
     closingDay: [''],
     dueDay: [''],
+    validFromMonth: [''],
+    validToMonth: [''],
   });
 
   async ngOnInit(): Promise<void> {
@@ -160,9 +164,11 @@ export class SettingsPage implements OnInit {
           ownership: value.ownership,
           ownerUserId: value.ownership === 'Individual' ? value.ownerUserId : null,
           isActive: true,
+          validFromMonth: value.validFromMonth || null,
+          validToMonth: value.validToMonth || null,
         }),
       );
-      this.accountForm.patchValue({ name: '' });
+      this.accountForm.patchValue({ name: '', validFromMonth: '', validToMonth: '' });
     }, 'Não foi possível salvar a conta.');
   }
 
@@ -176,6 +182,8 @@ export class SettingsPage implements OnInit {
       creditLimit: card.creditLimit?.toString() ?? '',
       closingDay: card.closingDay?.toString() ?? '',
       dueDay: card.dueDay?.toString() ?? '',
+      validFromMonth: card.validFromMonth ?? '',
+      validToMonth: card.validToMonth ?? '',
     });
   }
 
@@ -205,6 +213,8 @@ export class SettingsPage implements OnInit {
             closingDay: value.closingDay ? Number(value.closingDay) : null,
             dueDay: value.dueDay ? Number(value.dueDay) : null,
             isActive: current?.isActive ?? true,
+            validFromMonth: value.validFromMonth || null,
+            validToMonth: value.validToMonth || null,
           },
           editingId ?? undefined,
         ),
@@ -221,6 +231,8 @@ export class SettingsPage implements OnInit {
       creditLimit: '',
       closingDay: '',
       dueDay: '',
+      validFromMonth: '',
+      validToMonth: '',
     });
   }
 

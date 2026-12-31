@@ -93,6 +93,8 @@ export class FinanceApiService {
       ownership: AccountOwnership;
       ownerUserId: string | null;
       isActive: boolean;
+      validFromMonth?: string | null;
+      validToMonth?: string | null;
     },
     id?: string,
   ) {
@@ -126,6 +128,8 @@ export class FinanceApiService {
       closingDay: number | null;
       dueDay: number | null;
       isActive: boolean;
+      validFromMonth?: string | null;
+      validToMonth?: string | null;
     },
     id?: string,
   ) {
@@ -172,8 +176,8 @@ export class FinanceApiService {
     return this.http.post<ImportPreviewDto>(`/api/imports/${batchId}/documents/${documentId}/csv-mapping`, mapping);
   }
 
-  updateImportRecord(batchId: string, recordId: string, includeOnConfirm: boolean, acknowledgeInvalid = false) {
-    return this.http.patch<ImportPreviewDto>(`/api/imports/${batchId}/records/${recordId}`, { includeOnConfirm, acknowledgeInvalid });
+  updateImportRecord(batchId: string, recordId: string, includeOnConfirm: boolean, acknowledgeInvalid = false, omitReason: string | null = null) {
+    return this.http.patch<ImportPreviewDto>(`/api/imports/${batchId}/records/${recordId}`, { includeOnConfirm, acknowledgeInvalid, omitReason });
   }
 
   assignImportRecordCategory(batchId: string, recordId: string, categoryId: string) {
@@ -378,6 +382,7 @@ export class FinanceApiService {
       documentType: string;
       kind: string;
       reason: string;
+      importedDocumentId?: string | null;
     },
   ) {
     return this.http.post<MonthlyCloseDto>(`/api/monthly-close/${competenceMonth}/confirm-coverage`, request);
@@ -402,8 +407,8 @@ export class FinanceApiService {
     return this.http.get<PositionSnapshotHistoryDto[]>('/api/investments/positions/history');
   }
 
-  validatePositionCompleteness(snapshotId: string) {
-    return this.http.post(`/api/investments/positions/${snapshotId}/validate-completeness`, {});
+  validatePositionCompleteness(snapshotId: string, payload: { reason: string; evidence: string; documentId?: string | null }) {
+    return this.http.post(`/api/investments/positions/${snapshotId}/validate-completeness`, payload);
   }
 
   netWorth(asOf?: string) {

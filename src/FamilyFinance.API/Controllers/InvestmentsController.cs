@@ -26,9 +26,12 @@ public sealed class InvestmentsController : ControllerBase
         => Ok(await _investments.GetHistoryAsync(cancellationToken));
 
     [HttpPost("positions/{snapshotId:guid}/validate-completeness")]
-    public async Task<IActionResult> ValidateCompleteness(Guid snapshotId, CancellationToken cancellationToken)
+    public async Task<IActionResult> ValidateCompleteness(
+        Guid snapshotId,
+        ValidatePositionCompletenessRequest request,
+        CancellationToken cancellationToken)
     {
-        await _investments.ValidateCompletenessAsync(snapshotId, cancellationToken);
+        await _investments.ValidateCompletenessAsync(snapshotId, request, cancellationToken);
         return NoContent();
     }
 }

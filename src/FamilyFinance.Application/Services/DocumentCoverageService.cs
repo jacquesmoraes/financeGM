@@ -28,7 +28,7 @@ public sealed class DocumentCoverageService
             .ToListAsync(cancellationToken);
         var invoices = await _db.CreditCardInvoices.Where(x => x.CompetenceMonth == month).ToListAsync(cancellationToken);
         var snapshots = await _db.InvestmentPositionSnapshots
-            .Where(x => x.IsCurrent && !x.IsReversed)
+            .Where(x => !x.IsReversed)
             .ToListAsync(cancellationToken);
 
         return sources.Select(source => EvaluateSource(source, month, documents, recordsByDocument, confirmations, invoices, snapshots)).ToList();
@@ -79,14 +79,36 @@ public sealed class DocumentCoverageService
     }
 
     public async Task PersistExpectedSourcesAsync(string month, CancellationToken cancellationToken)
+        => await PersistExpectedSourcesAsync(month, replaceExisting: false, cancellationToken);
+
+    public async Task FreezeExpectedSourcesAsync(string month, CancellationToken cancellationToken)
+        => await PersistExpectedSourcesAsync(month, replaceExisting: true, cancellationToken);
+
+    private async Task PersistExpectedSourcesAsync(string month, bool replaceExisting, CancellationToken cancellationToken)
     {
         var computed = await ComputeCurrentSourcesAsync(month, cancellationToken);
         var existing = await _db.MonthlyExpectedSources.Where(x => x.CompetenceMonth == month).ToListAsync(cancellationToken);
         var now = DateTimeOffset.UtcNow;
+        var computedKeys = computed.Select(source => SourceKey(source.AccountId, source.CreditCardId, source.DocumentType)).ToHashSet();
+        if (replaceExisting)
+        {
+            foreach (var stale in existing.Where(x => !computedKeys.Contains(x.SourceKey)))
+            {
+                _db.MonthlyExpectedSources.Remove(stale);
+            }
+        }
+
         foreach (var source in computed)
         {
-            if (existing.Any(x => x.SourceKey == SourceKey(source.AccountId, source.CreditCardId, source.DocumentType)))
+            var key = SourceKey(source.AccountId, source.CreditCardId, source.DocumentType);
+            var current = existing.FirstOrDefault(x => x.SourceKey == key);
+            if (current is not null)
             {
+                current.InstitutionId = source.InstitutionId;
+                current.AccountId = source.AccountId;
+                current.CreditCardId = source.CreditCardId;
+                current.TargetName = source.TargetName;
+                current.DocumentType = source.DocumentType;
                 continue;
             }
 
@@ -95,7 +117,7 @@ public sealed class DocumentCoverageService
                 Id = Guid.NewGuid(),
                 WorkspaceId = _currentUser.WorkspaceId!.Value,
                 CompetenceMonth = month,
-                SourceKey = SourceKey(source.AccountId, source.CreditCardId, source.DocumentType),
+                SourceKey = key,
                 InstitutionId = source.InstitutionId,
                 AccountId = source.AccountId,
                 CreditCardId = source.CreditCardId,
@@ -110,15 +132,29 @@ public sealed class DocumentCoverageService
 
     private async Task<IReadOnlyList<ExpectedSourceState>> LoadExpectedSourcesAsync(string month, CancellationToken cancellationToken)
     {
-        var computed = await ComputeCurrentSourcesAsync(month, cancellationToken);
+        var closed = await _db.MonthlyCloses.AnyAsync(
+            x => x.CompetenceMonth == month && x.Status == MonthlyCloseStatus.Closed,
+            cancellationToken);
         var stored = await _db.MonthlyExpectedSources.Where(x => x.CompetenceMonth == month).ToListAsync(cancellationToken);
-        if (stored.Count == 0)
+        if (closed)
         {
-            return computed;
+            if (stored.Count > 0)
+            {
+                return await MapStoredSourcesAsync(stored, cancellationToken);
+            }
+
+            return await ComputeClosedFallbackSourcesAsync(month, cancellationToken);
         }
 
+        return await ComputeCurrentSourcesAsync(month, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<ExpectedSourceState>> MapStoredSourcesAsync(
+        IReadOnlyList<MonthlyExpectedSource> stored,
+        CancellationToken cancellationToken)
+    {
         var institutions = await _db.Institutions.ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
-        var merged = stored.Select(x => new ExpectedSourceState(
+        return stored.Select(x => new ExpectedSourceState(
             x.InstitutionId,
             institutions.GetValueOrDefault(x.InstitutionId, "Instituição"),
             x.AccountId,
@@ -129,15 +165,23 @@ public sealed class DocumentCoverageService
             null,
             null,
             null)).ToList();
-        foreach (var source in computed)
-        {
-            if (merged.All(x => SourceKey(x.AccountId, x.CreditCardId, x.DocumentType) != SourceKey(source.AccountId, source.CreditCardId, source.DocumentType)))
-            {
-                merged.Add(source);
-            }
-        }
+    }
 
-        return merged;
+    private async Task<IReadOnlyList<ExpectedSourceState>> ComputeClosedFallbackSourcesAsync(string month, CancellationToken cancellationToken)
+    {
+        var computed = await ComputeCurrentSourcesAsync(month, cancellationToken);
+        var documents = await ConfirmedDocumentsAsync(cancellationToken);
+        var records = await _db.ImportRecords.ToListAsync(cancellationToken);
+        var recordsByDocument = records.GroupBy(x => x.ImportedDocumentId).ToDictionary(x => x.Key, x => x.ToList());
+        var confirmations = await _db.MonthlyCoverageConfirmations.Where(x => x.CompetenceMonth == month).ToListAsync(cancellationToken);
+        return computed.Where(source =>
+            confirmations.Any(x => x.SourceKey == SourceKey(source.AccountId, source.CreditCardId, source.DocumentType))
+            || documents.Any(document =>
+                document.AccountId == source.AccountId
+                && document.CreditCardId == source.CreditCardId
+                && (document.DocumentType == source.DocumentType || document.DocumentType == FinancialDocumentType.Unknown)
+                && DocumentTouchesMonth(document, recordsByDocument, month)))
+            .ToList();
     }
 
     private async Task<IReadOnlyList<ExpectedSourceState>> ComputeCurrentSourcesAsync(string month, CancellationToken cancellationToken)
@@ -146,7 +190,7 @@ public sealed class DocumentCoverageService
         var accounts = await _db.Accounts.ToListAsync(cancellationToken);
         var cards = await _db.CreditCards.ToListAsync(cancellationToken);
         var sources = new List<ExpectedSourceState>();
-        foreach (var account in accounts.Where(x => SourceApplies(x.CreatedAt, x.UpdatedAt, x.IsActive, month)))
+        foreach (var account in accounts.Where(x => SourceApplies(x.ValidFromMonth, x.ValidToMonth, x.UpdatedAt, x.IsActive, month)))
         {
             var type = account.Kind == AccountKind.Investment
                 ? FinancialDocumentType.InvestmentMovements
@@ -178,7 +222,7 @@ public sealed class DocumentCoverageService
             }
         }
 
-        foreach (var card in cards.Where(x => SourceApplies(x.CreatedAt, x.UpdatedAt, x.IsActive, month)))
+        foreach (var card in cards.Where(x => SourceApplies(x.ValidFromMonth, x.ValidToMonth, x.UpdatedAt, x.IsActive, month)))
         {
             sources.Add(new ExpectedSourceState(
                 card.InstitutionId,
@@ -241,17 +285,29 @@ public sealed class DocumentCoverageService
 
         if (source.DocumentType == FinancialDocumentType.InvestmentPosition)
         {
-            var snapshot = snapshots.FirstOrDefault(x =>
-                x.AccountId == source.AccountId
-                && MonthOf(x.ReferenceDate) == month);
-            var positionDocument = matching.FirstOrDefault(document => DocumentTouchesMonth(document, recordsByDocument, month));
-            var covered = confirmation is not null || snapshot is not null || positionDocument is not null;
+            var snapshot = snapshots
+                .Where(x => x.AccountId == source.AccountId && MonthOf(x.ReferenceDate) == month)
+                .OrderByDescending(x => x.IsCurrent)
+                .ThenByDescending(x => x.CreatedAt)
+                .FirstOrDefault();
+            var recognizedIncomplete = snapshot?.Completeness == PositionCompleteness.IncompleteUnrecognizedSection;
+            var recognizedComplete = snapshot is not null
+                && snapshot.Completeness is PositionCompleteness.Complete or PositionCompleteness.ManuallyValidated;
+            var positionDocument = matching.FirstOrDefault(document =>
+                DocumentTouchesMonth(document, recordsByDocument, month)
+                && (document.DocumentType == FinancialDocumentType.InvestmentPosition
+                    || (!recognizedIncomplete && document.DocumentType == FinancialDocumentType.Unknown)));
+            var covered = confirmation is not null || recognizedComplete;
             return source with
             {
                 Covered = covered,
-                ImportedDocumentId = positionDocument?.Id ?? snapshot?.ImportedDocumentId,
-                ImportBatchId = positionDocument?.ImportBatchId ?? snapshot?.ImportBatchId,
-                CoverageNote = covered ? confirmation?.Reason : "A posição do mês ainda não foi confirmada."
+                ImportedDocumentId = snapshot?.ImportedDocumentId ?? positionDocument?.Id,
+                ImportBatchId = snapshot?.ImportBatchId ?? positionDocument?.ImportBatchId,
+                CoverageNote = covered
+                    ? confirmation?.Reason
+                    : recognizedIncomplete
+                        ? "A posição deste mês está incompleta. Valide a seção não reconhecida ou confirme a cobertura com justificativa."
+                        : "A posição do mês ainda não foi confirmada."
             };
         }
 
@@ -319,16 +375,13 @@ public sealed class DocumentCoverageService
         return record.TransactionDate is DateOnly date && MonthOf(date) == month;
     }
 
-    private static bool SourceApplies(DateTimeOffset createdAt, DateTimeOffset updatedAt, bool isActive, string month)
-    {
-        _ = createdAt;
-        if (isActive)
-        {
-            return true;
-        }
-
-        return MonthOf(DateOnly.FromDateTime(updatedAt.UtcDateTime)).CompareTo(month) >= 0;
-    }
+    private static bool SourceApplies(
+        string? validFromMonth,
+        string? validToMonth,
+        DateTimeOffset updatedAt,
+        bool isActive,
+        string month) =>
+        FinancialValidity.AppliesToMonth(month, validFromMonth, validToMonth, isActive, updatedAt);
 
     private static bool MatchesFilter(
         ExpectedSourceState source,

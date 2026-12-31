@@ -264,9 +264,20 @@ public sealed class InvestmentPortfolioService
         }
     }
 
-    public async Task ValidateCompletenessAsync(Guid snapshotId, CancellationToken cancellationToken)
+    public async Task ValidateCompletenessAsync(
+        Guid snapshotId,
+        ValidatePositionCompletenessRequest request,
+        CancellationToken cancellationToken)
     {
         EnsureWorkspace();
+        if (string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(request.Evidence))
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["reason"] = ["Informe a justificativa e a evidência da validação."]
+            });
+        }
+
         var snapshot = await _db.InvestmentPositionSnapshots.FirstOrDefaultAsync(x => x.Id == snapshotId && x.IsCurrent && !x.IsReversed, cancellationToken)
             ?? throw new NotFoundException("Posição não encontrada.");
         if (snapshot.Completeness != PositionCompleteness.IncompleteUnrecognizedSection)
@@ -274,8 +285,22 @@ public sealed class InvestmentPortfolioService
             throw new ConflictException("Só é possível validar uma posição vigente marcada como incompleta.");
         }
 
+        var documentId = request.DocumentId ?? snapshot.ImportedDocumentId;
+        if (documentId is Guid evidenceDocument)
+        {
+            var exists = await _db.ImportedDocuments.AnyAsync(x => x.Id == evidenceDocument, cancellationToken);
+            if (!exists)
+            {
+                throw new NotFoundException("Documento de evidência não encontrado.");
+            }
+        }
+
         snapshot.Completeness = PositionCompleteness.ManuallyValidated;
         snapshot.CompletenessValidatedAt = DateTimeOffset.UtcNow;
+        snapshot.CompletenessValidatedByUserId = _currentUser.UserId;
+        snapshot.CompletenessValidationReason = request.Reason.Trim();
+        snapshot.CompletenessValidationEvidence = request.Evidence.Trim();
+        snapshot.CompletenessEvidenceDocumentId = documentId;
         snapshot.UpdatedAt = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("investment.position.completeness-validated", nameof(InvestmentPositionSnapshot), snapshot.Id, cancellationToken);
@@ -714,12 +739,15 @@ public sealed class InvestmentPortfolioService
             && notes.Contains("ainda não possui layout observado", StringComparison.OrdinalIgnoreCase);
 
     private async Task<bool> HasIncompleteCurrentPositionsAsync(DateOnly? asOf, CancellationToken cancellationToken)
-        => await _db.InvestmentPositionSnapshots.AnyAsync(
-            x => x.IsCurrent
-                && !x.IsReversed
-                && x.Completeness == PositionCompleteness.IncompleteUnrecognizedSection
-                && (asOf == null || x.ReferenceDate <= asOf),
-            cancellationToken);
+    {
+        var snapshots = await _db.InvestmentPositionSnapshots
+            .Where(x => !x.IsReversed && (asOf == null || x.ReferenceDate <= asOf))
+            .ToListAsync(cancellationToken);
+        return snapshots
+            .GroupBy(x => x.AccountId)
+            .Select(group => group.OrderByDescending(x => x.ReferenceDate).ThenByDescending(x => x.CreatedAt).First())
+            .Any(x => x.Completeness == PositionCompleteness.IncompleteUnrecognizedSection);
+    }
 
     private async Task<decimal> AvailableCashAsync(DateOnly asOf, CancellationToken cancellationToken)
     {

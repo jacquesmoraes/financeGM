@@ -105,3 +105,8 @@ public sealed record PositionSnapshotHistoryDto(
     string Completeness,
     DateTimeOffset CreatedAt,
     decimal MarketValue);
+
+public sealed record ValidatePositionCompletenessRequest(
+    string Reason,
+    string Evidence,
+    Guid? DocumentId = null);

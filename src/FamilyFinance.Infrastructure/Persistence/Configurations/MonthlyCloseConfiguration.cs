@@ -45,6 +45,7 @@ public sealed class MonthlyCoverageConfirmationConfiguration : IEntityTypeConfig
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(40);
         builder.Property(x => x.Reason).HasMaxLength(400).IsRequired();
         builder.HasIndex(x => new { x.WorkspaceId, x.CompetenceMonth, x.SourceKey }).IsUnique();
+        builder.HasIndex(x => x.ImportedDocumentId);
         builder.HasOne<FinancialWorkspace>().WithMany().HasForeignKey(x => x.WorkspaceId);
     }
 }
