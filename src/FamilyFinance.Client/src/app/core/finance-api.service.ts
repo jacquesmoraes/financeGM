@@ -370,6 +370,19 @@ export class FinanceApiService {
     return this.http.post<MonthlyCloseDto>(`/api/monthly-close/${competenceMonth}/reopen`, {});
   }
 
+  confirmCoverage(
+    competenceMonth: string,
+    request: {
+      accountId: string | null;
+      creditCardId: string | null;
+      documentType: string;
+      kind: string;
+      reason: string;
+    },
+  ) {
+    return this.http.post<MonthlyCloseDto>(`/api/monthly-close/${competenceMonth}/confirm-coverage`, request);
+  }
+
   budget(competenceMonth: string) {
     return this.http.get<BudgetOverviewDto>('/api/budget', {
       params: new HttpParams().set('competenceMonth', competenceMonth),

@@ -40,6 +40,8 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
     public DbSet<InstallmentPlan> InstallmentPlans => Set<InstallmentPlan>();
     public DbSet<Installment> Installments => Set<Installment>();
     public DbSet<MonthlyClose> MonthlyCloses => Set<MonthlyClose>();
+    public DbSet<MonthlyExpectedSource> MonthlyExpectedSources => Set<MonthlyExpectedSource>();
+    public DbSet<MonthlyCoverageConfirmation> MonthlyCoverageConfirmations => Set<MonthlyCoverageConfirmation>();
     public DbSet<MonthlyBudget> MonthlyBudgets => Set<MonthlyBudget>();
     public DbSet<BudgetCategoryLimit> BudgetCategoryLimits => Set<BudgetCategoryLimit>();
     public DbSet<AnnualBudget> AnnualBudgets => Set<AnnualBudget>();
@@ -117,6 +119,12 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<MonthlyClose>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<MonthlyExpectedSource>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<MonthlyCoverageConfirmation>().HasQueryFilter(x =>
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<MonthlyBudget>().HasQueryFilter(x =>

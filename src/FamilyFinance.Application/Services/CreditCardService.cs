@@ -14,19 +14,22 @@ public sealed class CreditCardService
     private readonly IUserDirectory _users;
     private readonly IAuditService _audit;
     private readonly IValidator<UpsertCreditCardRequest> _validator;
+    private readonly DocumentCoverageService _coverage;
 
     public CreditCardService(
         IAppDbContext db,
         ICurrentUser currentUser,
         IUserDirectory users,
         IAuditService audit,
-        IValidator<UpsertCreditCardRequest> validator)
+        IValidator<UpsertCreditCardRequest> validator,
+        DocumentCoverageService coverage)
     {
         _db = db;
         _currentUser = currentUser;
         _users = users;
         _audit = audit;
         _validator = validator;
+        _coverage = coverage;
     }
 
     public async Task<IReadOnlyList<CreditCardDto>> ListAsync(CreditCardFilter filter, CancellationToken cancellationToken)
@@ -92,6 +95,7 @@ public sealed class CreditCardService
 
         _db.CreditCards.Add(card);
         await _db.SaveChangesAsync(cancellationToken);
+        await _coverage.EnsureExpectedSourcesAsync(cancellationToken);
         await _audit.WriteAsync("creditcard.created", nameof(CreditCard), card.Id, cancellationToken);
         return (await ListAsync(new CreditCardFilter(null, null), cancellationToken)).First(x => x.Id == card.Id);
     }
@@ -117,6 +121,7 @@ public sealed class CreditCardService
         card.UpdatedAt = DateTimeOffset.UtcNow;
 
         await _db.SaveChangesAsync(cancellationToken);
+        await _coverage.EnsureExpectedSourcesAsync(cancellationToken);
         await _audit.WriteAsync("creditcard.updated", nameof(CreditCard), card.Id, cancellationToken);
         return (await ListAsync(new CreditCardFilter(null, null), cancellationToken)).First(x => x.Id == card.Id);
     }

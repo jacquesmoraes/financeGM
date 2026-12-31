@@ -80,8 +80,14 @@
               <div>
                 <strong>{{ item.institutionName }} · {{ item.targetName }}</strong>
                 <div class="muted">{{ documentLabel(item) }}</div>
+                @if (item.coverageNote) {
+                  <p class="muted">{{ item.coverageNote }}</p>
+                }
               </div>
               <span class="pill">{{ item.imported ? 'Conferido' : 'Pendente' }}</span>
+              @if (!item.imported && data.status !== 'Closed') {
+                <button class="btn btn-ghost" type="button" (click)="confirmCoverage(item)">Confirmar cobertura</button>
+              }
             </div>
           }
         </div>

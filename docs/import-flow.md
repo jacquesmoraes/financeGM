@@ -51,6 +51,7 @@ A consulta da prévia apenas lê o lote. A categorização ocorre no envio, na e
 - No extrato, o sinal sugere receita ou despesa, mas PIX, TED e transferência genérica ficam pendentes até revisão. Pagamento de fatura reconhecido no texto vira pagamento, não despesa nova. Na fatura, compra vira despesa; crédito pode ser pagamento, estorno ou outro ajuste.
 - Totais de receita e despesa consideram apenas lançamentos já classificados. Transferências, pagamentos de fatura e itens `Other` ficam separados.
 - Quando o OFX, o CSV ou o XLSX informa saldo inicial e saldo final, a prévia confere se o saldo inicial mais o movimento líquido fecha com o saldo final.
+- O intervalo de cobertura do extrato vem de `DTSTART`/`DTEND` no OFX ou das datas de saldo anterior e saldo final no CSV. A primeira e a última movimentação não definem esse intervalo.
 - Divergência de saldo aparece na prévia e impede a confirmação. Sem os dois saldos, o valor declarado é só exibido.
 - Total de fatura declarado permanece separado do total calculado dos lançamentos extraídos. A soma das compras atuais não é tratada como conferência do total da fatura.
 - A confirmação reavalia duplicidades e usa bloqueio transacional por workspace. Fingerprint novo é independente de cultura; lançamentos antigos continuam reconhecidos pelo formato anterior.

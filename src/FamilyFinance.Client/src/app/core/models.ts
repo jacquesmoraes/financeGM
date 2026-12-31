@@ -255,6 +255,8 @@ export interface ImportedDocumentDto {
   openingBalance: number | null;
   closingBalance: number | null;
   closingBalanceDate: string | null;
+  coverageStartDate: string | null;
+  coverageEndDate: string | null;
   availableBalance: number | null;
   movementNet: number | null;
   expectedClosingBalance: number | null;
@@ -391,15 +393,24 @@ export interface CreditCardInvoiceSummaryDto {
   openAmount: number;
 }
 
+export interface InvoicePaymentViewDto {
+  id: string;
+  transactionDate: string;
+  originalDescription: string;
+  originalAmount: number;
+  allocatedToInvoice: number;
+  unallocatedRemainder: number;
+}
+
 export interface CreditCardInvoiceDto extends CreditCardInvoiceSummaryDto {
   creditCardName: string;
   purchases: TransactionDto[];
   refunds: TransactionDto[];
-  payments: TransactionDto[];
+  payments: InvoicePaymentViewDto[];
   calculatedTotal: number;
   previousBalance: number | null;
   sourceDocumentId: string | null;
-  unallocatedPayments: TransactionDto[];
+  unallocatedPayments: InvoicePaymentViewDto[];
 }
 
 export interface InstallmentProjectionDto {
@@ -453,7 +464,10 @@ export interface ExpectedDocumentDto {
   imported: boolean;
   importedDocumentId: string | null;
   importBatchId: string | null;
+  coverageNote: string | null;
 }
+
+export type CoverageConfirmationKind = 'PeriodConfirmed' | 'NoMovement' | 'InvoiceTotalException';
 
 export interface DataQualityDto {
   categorizedPercent: number;

@@ -28,4 +28,11 @@ public sealed class MonthlyCloseController : ControllerBase
     [HttpPost("{competenceMonth}/reopen")]
     public async Task<ActionResult<MonthlyCloseDto>> Reopen(string competenceMonth, CancellationToken cancellationToken)
         => Ok(await _closes.ReopenAsync(competenceMonth, cancellationToken));
+
+    [HttpPost("{competenceMonth}/confirm-coverage")]
+    public async Task<ActionResult<MonthlyCloseDto>> ConfirmCoverage(
+        string competenceMonth,
+        ConfirmCoverageRequest request,
+        CancellationToken cancellationToken)
+        => Ok(await _closes.ConfirmCoverageAsync(competenceMonth, request, cancellationToken));
 }

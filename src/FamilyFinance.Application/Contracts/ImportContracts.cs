@@ -58,6 +58,8 @@ public sealed record ImportedDocumentDto(
     decimal? OpeningBalance,
     decimal? ClosingBalance,
     DateOnly? ClosingBalanceDate,
+    DateOnly? CoverageStartDate,
+    DateOnly? CoverageEndDate,
     decimal? AvailableBalance,
     decimal? MovementNet,
     decimal? ExpectedClosingBalance,

@@ -139,25 +139,34 @@ public sealed class InvoiceService
         var items = await _transactions.ListAsync(
             new TransactionFilter(null, null, null, invoice.CreditCardId, null, null, null, null, null, null, invoice.CompetenceMonth),
             cancellationToken);
-        var paymentIds = await _db.InvoicePaymentAllocations
-            .Where(x => x.InvoiceId == invoice.Id)
-            .Select(x => x.TransactionId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        var allocatedByPayment = await _db.InvoicePaymentAllocations
+        var allocations = await _db.InvoicePaymentAllocations.ToListAsync(cancellationToken);
+        var allocatedByPayment = allocations
             .GroupBy(x => x.TransactionId)
-            .Select(group => new { TransactionId = group.Key, Amount = group.Sum(x => x.Amount) })
-            .ToDictionaryAsync(x => x.TransactionId, x => x.Amount, cancellationToken);
+            .ToDictionary(group => group.Key, group => group.Sum(x => x.Amount));
+        var allocatedToInvoice = allocations
+            .Where(x => x.InvoiceId == invoice.Id)
+            .GroupBy(x => x.TransactionId)
+            .ToDictionary(group => group.Key, group => group.Sum(x => x.Amount));
         var cardPayments = await _db.Transactions
             .Where(x => !x.IsReversed && x.Kind == TransactionKind.InvoicePayment && x.CreditCardId == invoice.CreditCardId)
             .ToListAsync(cancellationToken);
-        var unallocatedIds = cardPayments
-            .Where(x => !allocatedByPayment.TryGetValue(x.Id, out var allocated) || allocated < x.Amount)
-            .Select(x => x.Id)
-            .ToList();
         var invoicePayments = await _transactions.ListAsync(new TransactionFilter(null, null, null, null, TransactionKind.InvoicePayment), cancellationToken);
-        var paymentDtos = invoicePayments.Where(x => paymentIds.Contains(x.Id)).ToList();
-        var unallocated = invoicePayments.Where(x => unallocatedIds.Contains(x.Id)).ToList();
+        var paymentDtos = invoicePayments
+            .Where(x => allocatedToInvoice.ContainsKey(x.Id))
+            .Select(x => ToPaymentView(x, allocatedToInvoice[x.Id], allocatedByPayment.GetValueOrDefault(x.Id)))
+            .ToList();
+        var unallocated = cardPayments
+            .Where(x => !allocatedByPayment.TryGetValue(x.Id, out var allocated) || allocated < x.Amount)
+            .Select(x =>
+            {
+                var dto = invoicePayments.FirstOrDefault(item => item.Id == x.Id);
+                return dto is null
+                    ? null
+                    : ToPaymentView(dto, allocatedToInvoice.GetValueOrDefault(x.Id), allocatedByPayment.GetValueOrDefault(x.Id));
+            })
+            .Where(x => x is not null)
+            .Cast<InvoicePaymentViewDto>()
+            .ToList();
         var today = BrazilToday();
         return new CreditCardInvoiceDto(
             invoice.Id,
@@ -421,6 +430,15 @@ public sealed class InvoiceService
             invoice.UpdatedAt = DateTimeOffset.UtcNow;
         }
     }
+
+    private static InvoicePaymentViewDto ToPaymentView(TransactionDto payment, decimal allocatedToInvoice, decimal allocatedTotal)
+        => new(
+            payment.Id,
+            payment.TransactionDate,
+            payment.OriginalDescription,
+            payment.Amount,
+            allocatedToInvoice,
+            Math.Max(0, payment.Amount - allocatedTotal));
 
     private async Task RebuildInstallmentsAsync(
         IReadOnlyList<CreditCard> cards,

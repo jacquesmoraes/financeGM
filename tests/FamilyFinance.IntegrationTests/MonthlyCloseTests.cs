@@ -68,6 +68,7 @@ public sealed class MonthlyCloseTests : IClassFixture<ApiFactory>, IAsyncLifetim
         var partial = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
         Assert.True(partial!.Quality.TransactionCount > 0);
         Assert.False(partial.CanClose);
+        Assert.Contains(partial.ExpectedDocuments, x => x.AccountId == account.Id && !x.Imported);
         Assert.Contains(partial.ExpectedDocuments, x => x.CreditCardId == card!.Id && !x.Imported);
 
         var blocked = await client.PostAsync("/api/monthly-close/2026-01/close", null);
@@ -82,6 +83,24 @@ public sealed class MonthlyCloseTests : IClassFixture<ApiFactory>, IAsyncLifetim
 
         await ConfirmCategoriesAsync(client);
 
+        var stillOpen = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
+        Assert.False(stillOpen!.CanClose);
+
+        var confirmStatement = await client.PostAsJsonAsync("/api/monthly-close/2026-01/confirm-coverage", new ConfirmCoverageRequest(
+            account.Id,
+            null,
+            FinancialDocumentType.BankStatement,
+            CoverageConfirmationKind.PeriodConfirmed,
+            "Extrato sintético conferido para janeiro."), JsonOptions);
+        confirmStatement.EnsureSuccessStatusCode();
+        var confirmInvoice = await client.PostAsJsonAsync("/api/monthly-close/2026-01/confirm-coverage", new ConfirmCoverageRequest(
+            null,
+            card.Id,
+            FinancialDocumentType.CreditCardInvoice,
+            CoverageConfirmationKind.InvoiceTotalException,
+            "Fatura sintética sem total declarado, conferida manualmente."), JsonOptions);
+        confirmInvoice.EnsureSuccessStatusCode();
+
         var ready = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
         Assert.True(ready!.CanClose);
         Assert.All(ready.ExpectedDocuments, x => Assert.True(x.Imported));
@@ -92,6 +111,103 @@ public sealed class MonthlyCloseTests : IClassFixture<ApiFactory>, IAsyncLifetim
         Assert.Equal(MonthlyCloseStatus.Closed, closedDto!.Status);
         Assert.NotNull(closedDto.ClosedAt);
         Assert.False(string.IsNullOrWhiteSpace(closedDto.ClosedByDisplayName));
+    }
+
+    [Fact]
+    public async Task Declared_period_and_complementary_documents_cover_the_month()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+
+        var first = await ImportAsync(client, "primeira.csv", """
+            data;descricao;valor
+            01/01/2026;Saldo Anterior;100,00
+            10/01/2026;Padaria;-10,50
+            15/01/2026;Saldo Final;89,50
+            """, accountId: account!.Id);
+        (await client.PostAsync($"/api/imports/{first}/confirm", null)).EnsureSuccessStatusCode();
+
+        var half = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
+        Assert.Contains(half!.ExpectedDocuments, x => x.AccountId == account.Id && !x.Imported);
+
+        var second = await ImportAsync(client, "segunda.csv", """
+            data;descricao;valor
+            16/01/2026;Saldo Anterior;89,50
+            20/01/2026;Salario;1000,00
+            31/01/2026;Saldo Final;1089,50
+            """, accountId: account.Id);
+        (await client.PostAsync($"/api/imports/{second}/confirm", null)).EnsureSuccessStatusCode();
+
+        var covered = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
+        Assert.Contains(covered!.ExpectedDocuments, x => x.AccountId == account.Id && x.Imported);
+    }
+
+    [Fact]
+    public async Task Deactivated_card_remains_an_expected_source_of_the_closed_month()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var members = await client.GetFromJsonAsync<List<MemberDto>>("/api/members", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var cardResponse = await client.PostAsJsonAsync("/api/credit-cards", new UpsertCreditCardRequest(
+            institutions!.First(x => x.Code == "BRADESCO").Id,
+            members![0].UserId,
+            "Cartao teste",
+            "1234",
+            1000m,
+            10,
+            17), JsonOptions);
+        var card = await cardResponse.Content.ReadFromJsonAsync<CreditCardDto>(JsonOptions);
+
+        var statement = await ImportAsync(client, "extrato.csv", """
+            data;descricao;valor
+            01/01/2026;Saldo Anterior;100,00
+            15/01/2026;Padaria;-10,50
+            31/01/2026;Saldo Final;89,50
+            """, accountId: account!.Id);
+        (await client.PostAsync($"/api/imports/{statement}/confirm", null)).EnsureSuccessStatusCode();
+        var invoice = await ImportAsync(client, "fatura.csv", """
+            data;descricao;valor
+            05/01/2026;Mercado;-30,00
+            """, creditCardId: card!.Id, documentType: FinancialDocumentType.CreditCardInvoice);
+        (await client.PostAsync($"/api/imports/{invoice}/confirm", null)).EnsureSuccessStatusCode();
+        await ConfirmCategoriesAsync(client);
+        (await client.PostAsJsonAsync("/api/monthly-close/2026-01/confirm-coverage", new ConfirmCoverageRequest(
+            null,
+            card.Id,
+            FinancialDocumentType.CreditCardInvoice,
+            CoverageConfirmationKind.InvoiceTotalException,
+            "Fatura sintética conferida."), JsonOptions)).EnsureSuccessStatusCode();
+        (await client.PostAsync("/api/monthly-close/2026-01/close", null)).EnsureSuccessStatusCode();
+
+        var deactivate = await client.PutAsJsonAsync($"/api/credit-cards/{card.Id}", new UpsertCreditCardRequest(
+            card.InstitutionId,
+            card.HolderUserId,
+            card.Name,
+            card.LastFourDigits,
+            card.CreditLimit,
+            card.ClosingDay,
+            card.DueDay,
+            false), JsonOptions);
+        deactivate.EnsureSuccessStatusCode();
+
+        var closed = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
+        Assert.Contains(closed!.ExpectedDocuments, x => x.CreditCardId == card.Id);
+        var later = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2027-01", JsonOptions);
+        Assert.DoesNotContain(later!.ExpectedDocuments, x => x.CreditCardId == card.Id);
     }
 
     private static async Task ConfirmCategoriesAsync(HttpClient client)

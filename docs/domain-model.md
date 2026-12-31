@@ -52,7 +52,7 @@ A Fase 4 não cria entidades novas. Dashboard e despesas agregam transações co
 
 A Fase 5 persiste CreditCardInvoice, InstallmentPlan e Installment. A competência do cartão usa o dia de fechamento quando informado. Parcelas projetadas não são despesas realizadas. A fatura guarda total declarado e calculado, documento de origem e pagamentos associados. InvoicePaymentAllocation registra quanto de cada pagamento foi para cada fatura, para o excedente não inflar o valor pago. O plano de parcelamento guarda a primeira competência e o sinal de revisão. O lançamento de pagamento aponta para a fatura quitada quando a associação é única.
 
-A Fase 6 persiste MonthlyClose. Os documentos esperados do mês saem das contas e cartões ativos. Um mês só fecha com esses documentos conferidos.
+A Fase 6 persiste MonthlyClose. MonthlyExpectedSource guarda as fontes esperadas da competência, inclusive depois da desativação da conta ou do cartão. MonthlyCoverageConfirmation registra a confirmação manual auditada. A cobertura usa o intervalo declarado, documentos complementares sem lacuna ou essa confirmação. Um mês só fecha com as fontes conferidas.
 
 A Fase 7 não cria entidades novas. Os relatórios mensais e anuais agregam lançamentos confirmados e apontam cada linha para categoria, registro importado e documento de origem.
 

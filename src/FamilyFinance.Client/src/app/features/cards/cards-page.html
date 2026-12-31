@@ -126,14 +126,14 @@
         <p class="muted">Nenhum pagamento associado a esta fatura.</p>
       } @else {
         @for (item of current.payments; track item.id) {
-          <p>{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.originalDescription }} · {{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          <p>{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.originalDescription }} · original {{ item.originalAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · aplicado nesta fatura {{ item.allocatedToInvoice | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · residual {{ item.unallocatedRemainder | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
         }
       }
       @if (current.unallocatedPayments.length > 0) {
         <h3>Pagamentos deste cartão ainda sem fatura</h3>
         <p class="muted">Esses créditos do cartão não foram associados automaticamente porque a fatura correspondente ficou ambígua. Pagamento no extrato sem conciliação com o cartão também permanece sem fatura.</p>
         @for (item of current.unallocatedPayments; track item.id) {
-          <p>{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.originalDescription }} · {{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          <p>{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.originalDescription }} · original {{ item.originalAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · aplicado nesta fatura {{ item.allocatedToInvoice | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · residual {{ item.unallocatedRemainder | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
         }
       }
     </article>

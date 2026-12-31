@@ -44,6 +44,8 @@ public sealed class ImportedDocumentConfiguration : IEntityTypeConfiguration<Imp
         builder.Property(x => x.MovementNet).HasPrecision(18, 2);
         builder.Property(x => x.ExpectedClosingBalance).HasPrecision(18, 2);
         builder.Property(x => x.BalanceDivergence).HasPrecision(18, 2);
+        builder.Property(x => x.CoverageStartDate);
+        builder.Property(x => x.CoverageEndDate);
         builder.Property(x => x.BalanceValidationStatus)
             .HasConversion<string>()
             .HasMaxLength(32)

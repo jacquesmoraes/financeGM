@@ -14,6 +14,7 @@ public sealed class AccountService
     private readonly ICurrentUser _currentUser;
     private readonly IUserDirectory _users;
     private readonly IAuditService _audit;
+    private readonly DocumentCoverageService _coverage;
     private readonly IValidator<UpsertAccountRequest> _validator;
 
     public AccountService(
@@ -21,12 +22,14 @@ public sealed class AccountService
         ICurrentUser currentUser,
         IUserDirectory users,
         IAuditService audit,
+        DocumentCoverageService coverage,
         IValidator<UpsertAccountRequest> validator)
     {
         _db = db;
         _currentUser = currentUser;
         _users = users;
         _audit = audit;
+        _coverage = coverage;
         _validator = validator;
     }
 
@@ -97,6 +100,7 @@ public sealed class AccountService
             account.IsActive = request.IsActive;
             _db.Accounts.Add(account);
             await _db.SaveChangesAsync(cancellationToken);
+            await _coverage.EnsureExpectedSourcesAsync(cancellationToken);
             await _audit.WriteAsync("account.created", nameof(FinancialAccount), account.Id, cancellationToken);
             return (await ListAsync(new AccountFilter(null, null, null, null), cancellationToken)).First(x => x.Id == account.Id);
         }
@@ -121,6 +125,7 @@ public sealed class AccountService
             account.InstitutionId = request.InstitutionId;
             account.Update(request.Name, request.Kind, request.Ownership, request.OwnerUserId, request.IsActive, DateTimeOffset.UtcNow);
             await _db.SaveChangesAsync(cancellationToken);
+            await _coverage.EnsureExpectedSourcesAsync(cancellationToken);
             await _audit.WriteAsync("account.updated", nameof(FinancialAccount), account.Id, cancellationToken);
             return (await ListAsync(new AccountFilter(null, null, null, null), cancellationToken)).First(x => x.Id == account.Id);
         }

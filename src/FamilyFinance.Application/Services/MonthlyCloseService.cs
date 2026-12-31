@@ -15,19 +15,22 @@ public sealed class MonthlyCloseService
     private readonly IUserDirectory _users;
     private readonly IAuditService _audit;
     private readonly ReconciliationService _reconciliation;
+    private readonly DocumentCoverageService _coverage;
 
     public MonthlyCloseService(
         IAppDbContext db,
         ICurrentUser currentUser,
         IUserDirectory users,
         IAuditService audit,
-        ReconciliationService reconciliation)
+        ReconciliationService reconciliation,
+        DocumentCoverageService coverage)
     {
         _db = db;
         _currentUser = currentUser;
         _users = users;
         _audit = audit;
         _reconciliation = reconciliation;
+        _coverage = coverage;
     }
 
     public async Task<MonthlyCloseDto> GetAsync(string? competenceMonth, CancellationToken cancellationToken)
@@ -50,6 +53,7 @@ public sealed class MonthlyCloseService
                 ?? "O mês ainda não pode ser fechado.");
         }
 
+        await _coverage.PersistExpectedSourcesAsync(month, cancellationToken);
         var close = await GetOrCreateAsync(month, cancellationToken);
         var now = DateTimeOffset.UtcNow;
         close.Status = MonthlyCloseStatus.Closed;
@@ -77,6 +81,82 @@ public sealed class MonthlyCloseService
         close.UpdatedAt = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("monthlyclose.reopened", nameof(MonthlyClose), close.Id, cancellationToken);
+        return await GetAsync(month, cancellationToken);
+    }
+
+    public async Task<MonthlyCloseDto> ConfirmCoverageAsync(
+        string competenceMonth,
+        ConfirmCoverageRequest request,
+        CancellationToken cancellationToken)
+    {
+        EnsureWorkspace();
+        var month = NormalizeMonth(competenceMonth);
+        var close = await _db.MonthlyCloses.FirstOrDefaultAsync(x => x.CompetenceMonth == month, cancellationToken);
+        if (close?.Status == MonthlyCloseStatus.Closed)
+        {
+            throw new ConflictException("Reabra o mês antes de confirmar a cobertura.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Reason))
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["reason"] = ["Informe o motivo da confirmação."]
+            });
+        }
+
+        if (request.AccountId is null == request.CreditCardId is null)
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["accountId"] = ["Informe a conta ou o cartão da fonte."]
+            });
+        }
+
+        if (request.DocumentType == FinancialDocumentType.CreditCardInvoice
+            && request.Kind is not CoverageConfirmationKind.InvoiceTotalException and not CoverageConfirmationKind.NoMovement)
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["kind"] = ["A fatura só pode ser confirmada por exceção de total ou ausência de movimento."]
+            });
+        }
+
+        if (request.DocumentType != FinancialDocumentType.CreditCardInvoice
+            && request.Kind == CoverageConfirmationKind.InvoiceTotalException)
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["kind"] = ["A exceção de total vale só para fatura."]
+            });
+        }
+
+        var sourceKey = DocumentCoverageService.SourceKey(request.AccountId, request.CreditCardId, request.DocumentType);
+        var existing = await _db.MonthlyCoverageConfirmations.FirstOrDefaultAsync(
+            x => x.CompetenceMonth == month && x.SourceKey == sourceKey,
+            cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        if (existing is null)
+        {
+            existing = new MonthlyCoverageConfirmation
+            {
+                Id = Guid.NewGuid(),
+                WorkspaceId = _currentUser.WorkspaceId!.Value,
+                CompetenceMonth = month,
+                SourceKey = sourceKey,
+                AccountId = request.AccountId,
+                CreditCardId = request.CreditCardId,
+                DocumentType = request.DocumentType
+            };
+            _db.MonthlyCoverageConfirmations.Add(existing);
+        }
+
+        existing.Kind = request.Kind;
+        existing.Reason = request.Reason.Trim();
+        existing.ConfirmedByUserId = _currentUser.UserId;
+        existing.ConfirmedAt = now;
+        await _db.SaveChangesAsync(cancellationToken);
+        await _audit.WriteAsync("monthlyclose.coverage-confirmed", nameof(MonthlyCoverageConfirmation), existing.Id, cancellationToken);
         return await GetAsync(month, cancellationToken);
     }
 
@@ -129,15 +209,13 @@ public sealed class MonthlyCloseService
 
     private async Task<CloseSnapshot> BuildSnapshotAsync(string month, CancellationToken cancellationToken)
     {
-        var institutions = await _db.Institutions.ToDictionaryAsync(x => x.Id, cancellationToken);
-        var accounts = await _db.Accounts.Where(x => x.IsActive).ToListAsync(cancellationToken);
-        var cards = await _db.CreditCards.Where(x => x.IsActive).ToListAsync(cancellationToken);
         var batches = await _db.ImportBatches.ToListAsync(cancellationToken);
         var documents = await _db.ImportedDocuments.ToListAsync(cancellationToken);
         var records = await _db.ImportRecords.ToListAsync(cancellationToken);
         var transactions = await _db.Transactions.Where(x => !x.IsReversed).ToListAsync(cancellationToken);
         var reconciliations = await _db.TransactionReconciliations.ToListAsync(cancellationToken);
         var close = await _db.MonthlyCloses.FirstOrDefaultAsync(x => x.CompetenceMonth == month, cancellationToken);
+        var sources = await _coverage.EvaluateMonthAsync(month, cancellationToken);
 
         var confirmedBatchIds = batches.Where(x => x.Status == ImportBatchStatus.Confirmed).Select(x => x.Id).ToHashSet();
         var previewBatchIds = batches.Where(x => x.Status == ImportBatchStatus.Preview).Select(x => x.Id).ToHashSet();
@@ -145,50 +223,17 @@ public sealed class MonthlyCloseService
         var previewDocuments = documents.Where(x => previewBatchIds.Contains(x.ImportBatchId)).ToList();
         var recordsByDocument = records.GroupBy(x => x.ImportedDocumentId).ToDictionary(x => x.Key, x => x.ToList());
 
-        var expected = new List<ExpectedDocumentDto>();
-        foreach (var account in accounts)
-        {
-            var type = account.Kind == AccountKind.Investment
-                ? FinancialDocumentType.InvestmentMovements
-                : FinancialDocumentType.BankStatement;
-            expected.Add(MatchExpected(
-                account.InstitutionId,
-                InstitutionName(institutions, account.InstitutionId),
-                account.Id,
-                null,
-                account.Name,
-                type,
-                confirmedDocuments,
-                recordsByDocument,
-                month));
-            if (account.Kind == AccountKind.Investment)
-            {
-                expected.Add(MatchExpected(
-                    account.InstitutionId,
-                    InstitutionName(institutions, account.InstitutionId),
-                    account.Id,
-                    null,
-                    account.Name,
-                    FinancialDocumentType.InvestmentPosition,
-                    confirmedDocuments,
-                    recordsByDocument,
-                    month));
-            }
-        }
-
-        foreach (var card in cards)
-        {
-            expected.Add(MatchExpected(
-                card.InstitutionId,
-                InstitutionName(institutions, card.InstitutionId),
-                null,
-                card.Id,
-                card.Name,
-                FinancialDocumentType.CreditCardInvoice,
-                confirmedDocuments,
-                recordsByDocument,
-                month));
-        }
+        var expected = sources.Select(source => new ExpectedDocumentDto(
+            source.InstitutionId,
+            source.InstitutionName,
+            source.AccountId,
+            source.CreditCardId,
+            source.TargetName,
+            source.DocumentType,
+            source.Covered,
+            source.ImportedDocumentId,
+            source.ImportBatchId,
+            source.CoverageNote)).ToList();
 
         var monthTransactions = transactions.Where(x => BelongsToMonth(x, month)).ToList();
         var pendingReviews = monthTransactions.Count(x => x.ReviewStatus == ReviewStatus.Pending);
@@ -211,13 +256,11 @@ public sealed class MonthlyCloseService
             previewDocuments.Any(document => document.Id == record.ImportedDocumentId)
             && record.Status == ImportRecordStatus.DuplicateSuspect
             && RecordInMonth(record, month));
-        var confirmedPairs = reconciliations
-            .Where(x => x.Status == ReconciliationStatus.Confirmed)
-            .SelectMany(x => new[] { x.LeftTransactionId, x.RightTransactionId })
-            .ToHashSet();
+        var confirmedLinks = reconciliations.Where(x => x.Status == ReconciliationStatus.Confirmed).ToList();
         var unreconciled = monthTransactions.Count(x =>
             x.Kind is TransactionKind.Transfer or TransactionKind.InvoicePayment
-            && !confirmedPairs.Contains(x.Id));
+            && confirmedLinks.Where(link => link.LeftTransactionId == x.Id || link.RightTransactionId == x.Id)
+                .Sum(link => link.Amount > 0 ? link.Amount : x.Amount) < x.Amount);
 
         var readiness = new MonthlyCloseReadiness(
             expected.Count,
@@ -239,8 +282,13 @@ public sealed class MonthlyCloseService
 
         var notes = new List<string>
         {
-            "A posição de investimentos entra na conferência do mês quando houver conta de investimento ativa."
+            "A posição de investimentos entra na conferência do mês quando houver conta de investimento ativa.",
+            "A presença de lançamentos não comprova o mês inteiro. A cobertura usa o intervalo declarado, documentos complementares sem lacuna ou confirmação manual auditada."
         };
+        foreach (var source in expected.Where(x => !x.Imported && !string.IsNullOrWhiteSpace(x.CoverageNote)))
+        {
+            notes.Add($"{source.TargetName}: {source.CoverageNote}");
+        }
         if (close?.Status == MonthlyCloseStatus.Closed && !MonthlyCloseRules.CanClose(readiness))
         {
             notes.Add("O mês permanece fechado, mas a conferência atual já não está completa. Reabra o mês para corrigir os dados.");
@@ -301,35 +349,6 @@ public sealed class MonthlyCloseService
         return close;
     }
 
-    private static ExpectedDocumentDto MatchExpected(
-        Guid institutionId,
-        string institutionName,
-        Guid? accountId,
-        Guid? cardId,
-        string targetName,
-        FinancialDocumentType documentType,
-        IReadOnlyList<ImportedDocument> confirmedDocuments,
-        IReadOnlyDictionary<Guid, List<ImportRecord>> recordsByDocument,
-        string month)
-    {
-        var match = confirmedDocuments.FirstOrDefault(document =>
-            document.AccountId == accountId
-            && document.CreditCardId == cardId
-            && DocumentCoversExpectedType(document.DocumentType, documentType)
-            && DocumentTouchesMonth(document, recordsByDocument, month));
-
-        return new ExpectedDocumentDto(
-            institutionId,
-            institutionName,
-            accountId,
-            cardId,
-            targetName,
-            documentType,
-            match is not null,
-            match?.Id,
-            match?.ImportBatchId);
-    }
-
     private static bool DocumentTouchesMonth(
         ImportedDocument document,
         IReadOnlyDictionary<Guid, List<ImportRecord>> recordsByDocument,
@@ -359,17 +378,11 @@ public sealed class MonthlyCloseService
             ? transaction.CompetenceMonth == month
             : MonthOf(transaction.TransactionDate) == month;
 
-    private static bool DocumentCoversExpectedType(FinancialDocumentType actual, FinancialDocumentType expected) =>
-        actual == expected || actual == FinancialDocumentType.Unknown;
-
     private static bool IsUninterpreted(ImportedDocument document) =>
         document.RequiresOcr
         || document.RequiresCsvMapping
         || document.RequiresManualSelection
         || string.IsNullOrWhiteSpace(document.ParserId);
-
-    private static string InstitutionName(IReadOnlyDictionary<Guid, FinancialInstitution> institutions, Guid id) =>
-        institutions.TryGetValue(id, out var institution) ? institution.Name : "Instituição";
 
     private static string MonthOf(DateOnly date) => $"{date.Year:D4}-{date.Month:D2}";
 

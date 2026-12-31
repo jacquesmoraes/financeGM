@@ -14,13 +14,21 @@ public sealed record CreditCardInvoiceDto(
     InvoiceStatus Status,
     IReadOnlyList<TransactionDto> Purchases,
     IReadOnlyList<TransactionDto> Refunds,
-    IReadOnlyList<TransactionDto> Payments,
+    IReadOnlyList<InvoicePaymentViewDto> Payments,
     decimal? DeclaredTotal,
     decimal CalculatedTotal,
     decimal OpenAmount,
     decimal? PreviousBalance,
     Guid? SourceDocumentId,
-    IReadOnlyList<TransactionDto> UnallocatedPayments);
+    IReadOnlyList<InvoicePaymentViewDto> UnallocatedPayments);
+
+public sealed record InvoicePaymentViewDto(
+    Guid Id,
+    DateOnly TransactionDate,
+    string OriginalDescription,
+    decimal OriginalAmount,
+    decimal AllocatedToInvoice,
+    decimal UnallocatedRemainder);
 
 public sealed record CreditCardInvoiceSummaryDto(
     Guid Id,

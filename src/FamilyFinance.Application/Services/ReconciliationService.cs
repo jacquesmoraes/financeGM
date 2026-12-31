@@ -13,12 +13,21 @@ public sealed class ReconciliationService
     private readonly IAppDbContext _db;
     private readonly ICurrentUser _currentUser;
     private readonly IAuditService _audit;
+    private readonly InvoiceService _invoices;
+    private readonly ContributionReviewService _contributions;
 
-    public ReconciliationService(IAppDbContext db, ICurrentUser currentUser, IAuditService audit)
+    public ReconciliationService(
+        IAppDbContext db,
+        ICurrentUser currentUser,
+        IAuditService audit,
+        InvoiceService invoices,
+        ContributionReviewService contributions)
     {
         _db = db;
         _currentUser = currentUser;
         _audit = audit;
+        _invoices = invoices;
+        _contributions = contributions;
     }
 
     public async Task<IReadOnlyList<ReconciliationDto>> ListAsync(CancellationToken cancellationToken)
@@ -103,13 +112,13 @@ public sealed class ReconciliationService
     }
 
     public async Task<ReconciliationDto> ConfirmAsync(Guid id, CancellationToken cancellationToken)
-        => await SetStatusAsync(id, ReconciliationStatus.Confirmed, cancellationToken);
+        => await MutateAsync(() => SetStatusAsync(id, ReconciliationStatus.Confirmed, cancellationToken), cancellationToken);
 
     public async Task<ReconciliationDto> RejectAsync(Guid id, CancellationToken cancellationToken)
         => await SetStatusAsync(id, ReconciliationStatus.Rejected, cancellationToken);
 
     public async Task<ReconciliationDto> UndoAsync(Guid id, CancellationToken cancellationToken)
-        => await SetStatusAsync(id, ReconciliationStatus.Undone, cancellationToken);
+        => await MutateAsync(() => SetStatusAsync(id, ReconciliationStatus.Undone, cancellationToken), cancellationToken);
 
     public async Task LinkManualAsync(Guid leftId, Guid rightId, ReconciliationKind kind, decimal? amount, CancellationToken cancellationToken)
     {
@@ -123,6 +132,7 @@ public sealed class ReconciliationService
             ?? throw new NotFoundException("Lançamento não encontrado.");
         var right = await _db.Transactions.FirstOrDefaultAsync(x => x.Id == rightId && !x.IsReversed, cancellationToken)
             ?? throw new NotFoundException("Lançamento não encontrado.");
+        await EnsureMonthsOpenAsync(left, right, cancellationToken);
         var linkedAmount = amount ?? Math.Min(left.Amount, right.Amount);
         var entity = await _db.TransactionReconciliations.FirstOrDefaultAsync(
             x => (x.LeftTransactionId == left.Id && x.RightTransactionId == right.Id)
@@ -151,7 +161,15 @@ public sealed class ReconciliationService
         await ApplyConfirmedKindsAsync(entity, left, right, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("reconciliation.manual", nameof(TransactionReconciliation), entity.Id, cancellationToken);
+        await RebuildAsync(cancellationToken);
     }
+
+    public Task LinkManualAndRebuildAsync(Guid leftId, Guid rightId, ReconciliationKind kind, decimal? amount, CancellationToken cancellationToken)
+        => MutateAsync(async () =>
+        {
+            await LinkManualAsync(leftId, rightId, kind, amount, cancellationToken);
+            return true;
+        }, cancellationToken);
 
     public async Task InvalidateForTransactionsAsync(IReadOnlyCollection<Guid> transactionIds, CancellationToken cancellationToken)
     {
@@ -188,6 +206,10 @@ public sealed class ReconciliationService
             ?? throw new NotFoundException("Conciliação não encontrada.");
         var left = await _db.Transactions.FirstAsync(x => x.Id == entity.LeftTransactionId, cancellationToken);
         var right = await _db.Transactions.FirstAsync(x => x.Id == entity.RightTransactionId, cancellationToken);
+        if (status is ReconciliationStatus.Confirmed or ReconciliationStatus.Undone)
+        {
+            await EnsureMonthsOpenAsync(left, right, cancellationToken);
+        }
 
         if (status == ReconciliationStatus.Confirmed)
         {
@@ -323,29 +345,76 @@ public sealed class ReconciliationService
         var confirmedKind = entity.Kind == ReconciliationKind.InternalTransfer
             ? TransactionKind.Transfer
             : TransactionKind.InvoicePayment;
-        if (!left.IsReversed && others.All(x => x.LeftTransactionId != left.Id && x.RightTransactionId != left.Id))
-        {
-            if (!left.ManualKind || left.Kind == confirmedKind || left.Kind == TransactionKind.Other)
-            {
-                left.Kind = entity.LeftPreviousKind ?? left.OriginalKind;
-            }
+        RestoreSide(left, others, confirmedKind, entity.LeftPreviousKind, entity.LeftPreviousReviewStatus);
+        RestoreSide(right, others, confirmedKind, entity.RightPreviousKind, entity.RightPreviousReviewStatus);
+    }
 
-            left.ReviewStatus = entity.LeftPreviousReviewStatus
-                ?? (left.Kind == TransactionKind.Other ? ReviewStatus.Pending : left.ReviewStatus);
-            left.UpdatedAt = DateTimeOffset.UtcNow;
+    private static void RestoreSide(
+        Transaction transaction,
+        IReadOnlyList<TransactionReconciliation> others,
+        TransactionKind confirmedKind,
+        TransactionKind? previousKind,
+        ReviewStatus? previousReview)
+    {
+        if (transaction.IsReversed)
+        {
+            return;
         }
 
-        if (!right.IsReversed && others.All(x => x.LeftTransactionId != right.Id && x.RightTransactionId != right.Id))
+        var remaining = UsedAmount(transaction, others);
+        var now = DateTimeOffset.UtcNow;
+        if (remaining <= 0)
         {
-            if (!right.ManualKind || right.Kind == confirmedKind || right.Kind == TransactionKind.Other)
+            if (!transaction.ManualKind || transaction.Kind == confirmedKind || transaction.Kind == TransactionKind.Other)
             {
-                right.Kind = entity.RightPreviousKind ?? right.OriginalKind;
+                transaction.Kind = previousKind ?? transaction.OriginalKind;
             }
 
-            right.ReviewStatus = entity.RightPreviousReviewStatus
-                ?? (right.Kind == TransactionKind.Other ? ReviewStatus.Pending : right.ReviewStatus);
-            right.UpdatedAt = DateTimeOffset.UtcNow;
+            transaction.ReviewStatus = previousReview
+                ?? (transaction.Kind == TransactionKind.Other ? ReviewStatus.Pending : transaction.ReviewStatus);
+            transaction.UpdatedAt = now;
+            return;
         }
+
+        if (remaining < transaction.Amount)
+        {
+            if (!transaction.ManualKind)
+            {
+                transaction.Kind = TransactionKind.Other;
+            }
+
+            transaction.ReviewStatus = ReviewStatus.Pending;
+            transaction.UpdatedAt = now;
+        }
+    }
+
+    private async Task EnsureMonthsOpenAsync(Transaction left, Transaction right, CancellationToken cancellationToken)
+    {
+        var months = new[] { left.CompetenceMonth, right.CompetenceMonth }
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct()
+            .ToList();
+        if (await _db.MonthlyCloses.AnyAsync(x => months.Contains(x.CompetenceMonth) && x.Status == MonthlyCloseStatus.Closed, cancellationToken))
+        {
+            throw new ConflictException("Não é possível alterar a conciliação de um mês fechado. Reabra o mês antes.");
+        }
+    }
+
+    private async Task<T> MutateAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken)
+    {
+        T? result = default;
+        await _db.ExecuteInTransactionAsync(async ct =>
+        {
+            result = await action();
+            await RebuildAsync(ct);
+        }, cancellationToken);
+        return result!;
+    }
+
+    private async Task RebuildAsync(CancellationToken cancellationToken)
+    {
+        await _invoices.RebuildAsync(cancellationToken);
+        await _contributions.RefreshAsync(cancellationToken);
     }
 
     private async Task<IReadOnlyList<ReconciliationDto>> ToDtosAsync(

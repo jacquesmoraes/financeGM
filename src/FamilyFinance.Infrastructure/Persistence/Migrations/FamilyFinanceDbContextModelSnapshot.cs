@@ -823,6 +823,12 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<DateOnly?>("CoverageEndDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("CoverageStartDate")
+                        .HasColumnType("date");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1523,6 +1529,109 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("monthly_closes", (string)null);
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyCoverageConfirmation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CompetenceMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<DateTimeOffset>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConfirmedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CreditCardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "CompetenceMonth", "SourceKey")
+                        .IsUnique();
+
+                    b.ToTable("monthly_coverage_confirmations", (string)null);
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyExpectedSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CompetenceMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreditCardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("InstitutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("TargetName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "CompetenceMonth", "SourceKey")
+                        .IsUnique();
+
+                    b.ToTable("monthly_expected_sources", (string)null);
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.PatrimonialAsset", b =>
@@ -2479,6 +2588,24 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyClose", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyCoverageConfirmation", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.MonthlyExpectedSource", b =>
                 {
                     b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
                         .WithMany()

@@ -256,12 +256,21 @@ public sealed partial class GenericOfxParser : IDocumentParser
             availableBalance = availableAmount;
         }
 
-        if (closing is null && availableBalance is null)
+        DateOnly? coverageStart = null;
+        DateOnly? coverageEnd = null;
+        if (BrazilianDateParser.TryParse(ReadTag(raw, "DTSTART"), out var start)
+            && BrazilianDateParser.TryParse(ReadTag(raw, "DTEND"), out var end))
+        {
+            coverageStart = start;
+            coverageEnd = end;
+        }
+
+        if (closing is null && availableBalance is null && coverageStart is null)
         {
             return null;
         }
 
-        return new DeclaredBalances(null, closing, closingDate, availableBalance);
+        return new DeclaredBalances(null, closing, closingDate, availableBalance, coverageStart, coverageEnd);
     }
 
     private static string? ReadAggregate(string source, string tag)

@@ -1241,6 +1241,8 @@ public sealed class ImportService
             document.OpeningBalance,
             document.ClosingBalance,
             document.ClosingBalanceDate,
+            document.CoverageStartDate,
+            document.CoverageEndDate,
             document.AvailableBalance,
             document.MovementNet,
             document.ExpectedClosingBalance,
@@ -1273,6 +1275,8 @@ public sealed class ImportService
         document.ClosingBalance = result.Balances?.ClosingBalance;
         document.ClosingBalanceDate = result.Balances?.ClosingBalanceDate;
         document.AvailableBalance = result.Balances?.AvailableBalance;
+        document.CoverageStartDate = result.Balances?.CoverageStartDate;
+        document.CoverageEndDate = result.Balances?.CoverageEndDate;
 
         var check = DocumentBalanceCheck.Evaluate(
             document.OpeningBalance,
@@ -1298,6 +1302,8 @@ public sealed class ImportService
         document.OpeningBalance = null;
         document.ClosingBalance = null;
         document.ClosingBalanceDate = null;
+        document.CoverageStartDate = null;
+        document.CoverageEndDate = null;
         document.AvailableBalance = null;
         document.MovementNet = null;
         document.ExpectedClosingBalance = null;

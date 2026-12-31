@@ -26,6 +26,8 @@ public interface IAppDbContext
     DbSet<InstallmentPlan> InstallmentPlans { get; }
     DbSet<Installment> Installments { get; }
     DbSet<MonthlyClose> MonthlyCloses { get; }
+    DbSet<MonthlyExpectedSource> MonthlyExpectedSources { get; }
+    DbSet<MonthlyCoverageConfirmation> MonthlyCoverageConfirmations { get; }
     DbSet<MonthlyBudget> MonthlyBudgets { get; }
     DbSet<BudgetCategoryLimit> BudgetCategoryLimits { get; }
     DbSet<AnnualBudget> AnnualBudgets { get; }

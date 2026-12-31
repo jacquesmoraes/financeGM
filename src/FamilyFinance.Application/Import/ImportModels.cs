@@ -30,7 +30,9 @@ public sealed record DeclaredBalances(
     decimal? OpeningBalance,
     decimal? ClosingBalance,
     DateOnly? ClosingBalanceDate,
-    decimal? AvailableBalance);
+    decimal? AvailableBalance,
+    DateOnly? CoverageStartDate = null,
+    DateOnly? CoverageEndDate = null);
 
 public sealed record ParseResult(
     FinancialDocumentType DocumentType,

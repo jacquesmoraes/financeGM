@@ -78,6 +78,8 @@ public sealed class ImportParserTests
         Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
         Assert.Equal("Padaria", result.Transactions[0].Description);
         Assert.Equal(TransactionKind.Other, result.Transactions[0].Kind);
+        Assert.Null(result.Balances?.CoverageStartDate);
+        Assert.Null(result.Balances?.CoverageEndDate);
     }
 
     [Fact]
@@ -206,6 +208,8 @@ public sealed class ImportParserTests
         Assert.Equal(-10.50m, result.Transactions[0].SignedAmount);
         Assert.Equal("ABC1", result.Transactions[0].ExternalId);
         Assert.Equal(TransactionKind.Expense, result.Transactions[0].Kind);
+        Assert.Equal(new DateOnly(2026, 1, 1), result.Balances?.CoverageStartDate);
+        Assert.Equal(new DateOnly(2026, 1, 31), result.Balances?.CoverageEndDate);
     }
 
     [Fact]
@@ -227,6 +231,8 @@ public sealed class ImportParserTests
         Assert.Single(result.Transactions);
         Assert.Equal(100.00m, result.Balances?.OpeningBalance);
         Assert.Equal(89.50m, result.Balances?.ClosingBalance);
+        Assert.Equal(new DateOnly(2026, 1, 1), result.Balances?.CoverageStartDate);
+        Assert.Equal(new DateOnly(2026, 1, 31), result.Balances?.CoverageEndDate);
         var check = DocumentBalanceCheck.Evaluate(
             result.Balances?.OpeningBalance,
             result.Balances?.ClosingBalance,

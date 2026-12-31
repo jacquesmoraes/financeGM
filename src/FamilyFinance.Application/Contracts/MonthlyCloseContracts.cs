@@ -11,7 +11,15 @@ public sealed record ExpectedDocumentDto(
     FinancialDocumentType DocumentType,
     bool Imported,
     Guid? ImportedDocumentId,
-    Guid? ImportBatchId);
+    Guid? ImportBatchId,
+    string? CoverageNote);
+
+public sealed record ConfirmCoverageRequest(
+    Guid? AccountId,
+    Guid? CreditCardId,
+    FinancialDocumentType DocumentType,
+    CoverageConfirmationKind Kind,
+    string Reason);
 
 public sealed record DataQualityDto(
     decimal CategorizedPercent,

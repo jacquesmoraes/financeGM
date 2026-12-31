@@ -16,6 +16,7 @@ public sealed class GoalService
     private readonly IAuditService _audit;
     private readonly DashboardService _dashboard;
     private readonly NetWorthService _netWorth;
+    private readonly DocumentCoverageService _coverage;
     private readonly IValidator<UpsertGoalRequest> _goalValidator;
     private readonly IValidator<UpsertGoalProgressRequest> _progressValidator;
 
@@ -25,6 +26,7 @@ public sealed class GoalService
         IAuditService audit,
         DashboardService dashboard,
         NetWorthService netWorth,
+        DocumentCoverageService coverage,
         IValidator<UpsertGoalRequest> goalValidator,
         IValidator<UpsertGoalProgressRequest> progressValidator)
     {
@@ -33,6 +35,7 @@ public sealed class GoalService
         _audit = audit;
         _dashboard = dashboard;
         _netWorth = netWorth;
+        _coverage = coverage;
         _goalValidator = goalValidator;
         _progressValidator = progressValidator;
     }
@@ -65,7 +68,11 @@ public sealed class GoalService
         }
 
         var netWorth = await _netWorth.GetAsync(asOf, cancellationToken);
-        var items = goals.Select(goal => ToDto(goal, selectedMonth, monthDashboard, annualDashboard, netWorth, assets, liabilities)).ToList();
+        var monthStart = new DateOnly(selectedYear, selectedMonth, 1);
+        var monthEnd = new DateOnly(selectedYear, selectedMonth, DateTime.DaysInMonth(selectedYear, selectedMonth));
+        var monthCovered = await _coverage.PeriodHasCoverageAsync(monthStart, monthEnd, cancellationToken);
+        var yearCovered = await _coverage.PeriodHasCoverageAsync(new DateOnly(selectedYear, 1, 1), new DateOnly(selectedYear, 12, 31), cancellationToken);
+        var items = goals.Select(goal => ToDto(goal, selectedMonth, monthDashboard, annualDashboard, netWorth, assets, liabilities, monthCovered, yearCovered)).ToList();
         var active = items.Where(x => x.IsActive && x.Status != GoalStatus.Cancelled).ToList();
         var notes = new List<string>
         {
@@ -202,13 +209,15 @@ public sealed class GoalService
         DashboardDto annualDashboard,
         NetWorthOverviewDto netWorth,
         IReadOnlyDictionary<Guid, string> assets,
-        IReadOnlyDictionary<Guid, string> liabilities)
+        IReadOnlyDictionary<Guid, string> liabilities,
+        bool monthCovered,
+        bool yearCovered)
     {
         var progress = goal.ProgressEntries
             .OrderByDescending(x => x.ReferenceDate)
             .Select(x => new GoalProgressDto(x.Id, x.ReferenceDate, x.Amount, x.Completed, x.Note))
             .ToList();
-        var evaluation = Evaluate(goal, month, monthDashboard, annualDashboard, netWorth);
+        var evaluation = Evaluate(goal, month, monthDashboard, annualDashboard, netWorth, monthCovered, yearCovered);
         return new GoalDto(
             goal.Id,
             goal.Name,
@@ -240,7 +249,9 @@ public sealed class GoalService
         int month,
         DashboardDto monthDashboard,
         DashboardDto annualDashboard,
-        NetWorthOverviewDto netWorth)
+        NetWorthOverviewDto netWorth,
+        bool monthCovered,
+        bool yearCovered)
     {
         if (goal.Status == GoalStatus.Cancelled)
         {
@@ -251,19 +262,19 @@ public sealed class GoalService
         {
             GoalMetric.MonthlyExpenses => EvaluateCeiling(
                 goal.TargetAmount,
-                monthDashboard.HasTransactions ? monthDashboard.Expenses : null,
+                monthCovered ? monthDashboard.Expenses : null,
                 "Despesas da competência",
-                "Ainda não há despesas confirmadas nesta competência."),
+                "A cobertura documental desta competência ainda não está completa."),
             GoalMetric.MonthlyContributions => EvaluateFloor(
                 goal.TargetAmount,
-                monthDashboard.HasTransactions || monthDashboard.GrossContributions > 0 || monthDashboard.ExternalRedemptions > 0 ? monthDashboard.Contributions : null,
+                monthCovered ? monthDashboard.Contributions : null,
                 "Aportes líquidos do mês",
-                "Ainda não há aporte confirmado nesta competência."),
+                "A cobertura documental desta competência ainda não está completa."),
             GoalMetric.AnnualContributions => EvaluateFloor(
                 goal.TargetAmount,
-                annualDashboard.HasTransactions || annualDashboard.GrossContributions > 0 || annualDashboard.ExternalRedemptions > 0 ? annualDashboard.Contributions : null,
+                yearCovered ? annualDashboard.Contributions : null,
                 "Aportes líquidos do ano",
-                "Ainda não há aporte confirmado neste ano."),
+                "A cobertura documental deste ano ainda não está completa."),
             GoalMetric.LiabilityPayoff => EvaluatePayoff(goal, netWorth),
             GoalMetric.NetWorth => EvaluateFloor(
                 goal.TargetAmount,

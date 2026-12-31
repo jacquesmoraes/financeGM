@@ -47,6 +47,21 @@ export class ClosePage implements OnInit {
     await this.run(() => firstValueFrom(this.api.reopenMonth(this.form.controls.competenceMonth.value)));
   }
 
+  async confirmCoverage(item: ExpectedDocumentDto): Promise<void> {
+    const reason = window.prompt('Informe o motivo da confirmação de cobertura.');
+    if (!reason?.trim()) {
+      return;
+    }
+
+    await this.run(() => firstValueFrom(this.api.confirmCoverage(this.form.controls.competenceMonth.value, {
+      accountId: item.accountId,
+      creditCardId: item.creditCardId,
+      documentType: item.documentType,
+      kind: item.documentType === 'CreditCardInvoice' ? 'InvoiceTotalException' : 'PeriodConfirmed',
+      reason: reason.trim(),
+    })));
+  }
+
   documentLabel(item: ExpectedDocumentDto): string {
     switch (item.documentType) {
       case 'CreditCardInvoice':

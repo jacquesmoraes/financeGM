@@ -150,8 +150,10 @@ public sealed class GoalTests : IClassFixture<ApiFactory>, IAsyncLifetime
         using var content = new MultipartFormDataContent();
         var csv = """
             data;descricao;valor
+            01/01/2026;Saldo Anterior;100,00
             15/01/2026;Padaria;-10,50
             16/01/2026;Salario;1000,00
+            31/01/2026;Saldo Final;1089,50
             """;
         var file = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
         file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");

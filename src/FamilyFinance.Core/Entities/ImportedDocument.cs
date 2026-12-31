@@ -30,6 +30,8 @@ public class ImportedDocument
     public decimal? OpeningBalance { get; set; }
     public decimal? ClosingBalance { get; set; }
     public DateOnly? ClosingBalanceDate { get; set; }
+    public DateOnly? CoverageStartDate { get; set; }
+    public DateOnly? CoverageEndDate { get; set; }
     public decimal? AvailableBalance { get; set; }
     public decimal? MovementNet { get; set; }
     public decimal? ExpectedClosingBalance { get; set; }

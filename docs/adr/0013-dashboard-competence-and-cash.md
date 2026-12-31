@@ -18,7 +18,7 @@ O dashboard filtrava cartões pela competência da fatura e agrupava o gráfico 
 - Totais definitivos usam lançamentos confirmados. Natureza desconhecida permanece pendência e não entra como receita ou despesa.
 - Filtros de titular, instituição, conta, cartão e categoria recortam os indicadores aos quais se aplicam. Comprometimento futuro é a posição atual dos cartões filtrados. Total de fatura segue a competência e não o filtro de conta nem um intervalo parcial de datas.
 - Saldo final declarado e saldo disponível informado pelo banco só aparecem com data de referência até o fim do período. Um saldo posterior não substitui o período escolhido. Sem data confiável, o saldo fica indisponível.
-- Comparações exigem cobertura nos dois períodos. Documento faltante, revisão pendente ou natureza desconhecida tornam o indicador parcial.
+- Comparações exigem cobertura nos dois períodos. A cobertura segue a mesma regra do fechamento mensal: intervalo declarado, documentos complementares ou confirmação manual. Um lançamento isolado não comprova o mês. Documento faltante, revisão pendente ou natureza desconhecida tornam o indicador parcial.
 
 ## Consequências
 

@@ -15,19 +15,22 @@ public sealed class DashboardService
     private readonly TransactionService _transactions;
     private readonly InvoiceService _invoices;
     private readonly MonthlyCloseService _monthlyClose;
+    private readonly DocumentCoverageService _coverage;
 
     public DashboardService(
         IAppDbContext db,
         ICurrentUser currentUser,
         TransactionService transactions,
         InvoiceService invoices,
-        MonthlyCloseService monthlyClose)
+        MonthlyCloseService monthlyClose,
+        DocumentCoverageService coverage)
     {
         _db = db;
         _currentUser = currentUser;
         _transactions = transactions;
         _invoices = invoices;
         _monthlyClose = monthlyClose;
+        _coverage = coverage;
     }
 
     public async Task<DashboardDto> GetAsync(DashboardFilter filter, CancellationToken cancellationToken)
@@ -67,8 +70,8 @@ public sealed class DashboardService
             ? await _invoices.InvoiceTotalAsync(invoiceMonths, filter, cancellationToken)
             : 0m;
         var futureCommitment = await _invoices.FutureCommitmentAsync(filter, cancellationToken);
-        var currentCoverage = await HasCoverageAsync(period, filter, useCompetence, currentItems, cancellationToken);
-        var previousCoverage = await HasCoverageAsync(previous, filter, useCompetence, previousItems, cancellationToken);
+        var currentCoverage = await HasCoverageAsync(period, filter, cancellationToken);
+        var previousCoverage = await HasCoverageAsync(previous, filter, cancellationToken);
         var missingDocuments = useCompetence && period.IsSingleFullMonth
             ? await CountMissingDocumentsAsync(period.FromCompetence, filter, cancellationToken)
             : 0;
@@ -372,53 +375,18 @@ public sealed class DashboardService
         return await query.CountAsync(cancellationToken);
     }
 
-    private async Task<bool> HasCoverageAsync(
+    private Task<bool> HasCoverageAsync(
         PeriodRange period,
         DashboardFilter filter,
-        bool useCompetence,
-        IReadOnlyList<MovementSlice> items,
         CancellationToken cancellationToken)
-    {
-        if (items.Count > 0)
-        {
-            return true;
-        }
-
-        var confirmedBatchIds = await _db.ImportBatches
-            .Where(x => x.Status == ImportBatchStatus.Confirmed)
-            .Select(x => x.Id)
-            .ToListAsync(cancellationToken);
-        var documents = await _db.ImportedDocuments
-            .Where(x => confirmedBatchIds.Contains(x.ImportBatchId))
-            .ToListAsync(cancellationToken);
-        if (filter.AccountId is Guid accountId)
-        {
-            documents = documents.Where(x => x.AccountId == accountId).ToList();
-        }
-
-        if (filter.CreditCardId is Guid cardId)
-        {
-            documents = documents.Where(x => x.CreditCardId == cardId).ToList();
-        }
-
-        if (filter.InstitutionId is Guid institutionId)
-        {
-            documents = documents.Where(x => x.InstitutionId == institutionId).ToList();
-        }
-
-        return documents.Any(document =>
-        {
-            var date = document.ClosingBalanceDate;
-            if (date is DateOnly closing)
-            {
-                return closing >= period.From && closing <= period.To
-                    || (useCompetence && closing.ToString("yyyy-MM").CompareTo(period.FromCompetence) >= 0
-                        && closing.ToString("yyyy-MM").CompareTo(period.ToCompetence) <= 0);
-            }
-
-            return false;
-        });
-    }
+        => _coverage.PeriodHasCoverageAsync(
+            period.From,
+            period.To,
+            filter.AccountId,
+            filter.CreditCardId,
+            filter.InstitutionId,
+            filter.HolderUserId,
+            cancellationToken);
 
     private async Task<int> CountMissingDocumentsAsync(
         string competenceMonth,

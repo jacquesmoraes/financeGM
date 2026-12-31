@@ -67,7 +67,14 @@ public sealed class AuditCorrectionTests : IClassFixture<ApiFactory>, IAsyncLife
         Assert.Equal(0.00m, invoice.OpenAmount);
 
         var detail = await client.GetFromJsonAsync<CreditCardInvoiceDto>($"/api/cards/invoices/{invoice.Id}", JsonOptions);
-        Assert.Contains(detail!.UnallocatedPayments, payment => payment.Amount == 150.00m);
+        var leftover = Assert.Single(detail!.UnallocatedPayments);
+        Assert.Equal(150.00m, leftover.OriginalAmount);
+        Assert.Equal(100.00m, leftover.AllocatedToInvoice);
+        Assert.Equal(50.00m, leftover.UnallocatedRemainder);
+        var applied = Assert.Single(detail.Payments);
+        Assert.Equal(150.00m, applied.OriginalAmount);
+        Assert.Equal(100.00m, applied.AllocatedToInvoice);
+        Assert.Equal(50.00m, applied.UnallocatedRemainder);
     }
 
     [Fact]
@@ -106,6 +113,115 @@ public sealed class AuditCorrectionTests : IClassFixture<ApiFactory>, IAsyncLife
 
         var dashboard = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=1", JsonOptions);
         Assert.Equal(150.00m, dashboard!.Expenses);
+    }
+
+    [Fact]
+    public async Task Undoing_one_partial_link_keeps_the_other_and_returns_the_residual_to_review()
+    {
+        var client = await AuthenticatedClientAsync();
+        var account = await CreateAccountAsync(client, "BB", "Conta BB", AccountKind.Checking);
+        var firstCard = await CreateCardAsync(client);
+        var secondCard = await CreateSecondCardAsync(client);
+        await ImportStatementAsync(client, account.Id, """
+            data;descricao;valor
+            12/01/2026;PAGAMENTO FATURA CARTAO;-200,00
+            """);
+        await ImportInvoiceAsync(client, firstCard.Id, """
+            data;descricao;valor
+            05/01/2026;LOJA CENTRO;-150,00
+            11/01/2026;Pagamento recebido;150,00
+            """);
+        await ImportInvoiceAsync(client, secondCard.Id, """
+            data;descricao;valor
+            06/01/2026;LOJA BAIRRO;-50,00
+            12/01/2026;Pagamento recebido;50,00
+            """);
+
+        var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        var bank = Assert.Single(transactions!, x => x.AccountId == account.Id);
+        var firstPayment = Assert.Single(transactions!, x => x.CreditCardId == firstCard.Id && x.Amount == 150.00m && x.Direction == CashDirection.Inflow);
+        var secondPayment = Assert.Single(transactions!, x => x.CreditCardId == secondCard.Id && x.Amount == 50.00m && x.Direction == CashDirection.Inflow);
+        (await client.PostAsJsonAsync("/api/reconciliations/manual", new
+        {
+            leftTransactionId = bank.Id,
+            rightTransactionId = firstPayment.Id,
+            kind = ReconciliationKind.InvoicePayment,
+            amount = 150.00m
+        }, JsonOptions)).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/reconciliations/manual", new
+        {
+            leftTransactionId = bank.Id,
+            rightTransactionId = secondPayment.Id,
+            kind = ReconciliationKind.InvoicePayment,
+            amount = 50.00m
+        }, JsonOptions)).EnsureSuccessStatusCode();
+
+        var links = await client.GetFromJsonAsync<List<ReconciliationDto>>("/api/reconciliations", JsonOptions);
+        var firstLink = Assert.Single(links!, x => x.Amount == 150.00m && x.Status == ReconciliationStatus.Confirmed);
+        (await client.PostAsync($"/api/reconciliations/{firstLink.Id}/undo", null)).EnsureSuccessStatusCode();
+
+        var after = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        var bankAfter = Assert.Single(after!, x => x.Id == bank.Id);
+        Assert.Equal(TransactionKind.Other, bankAfter.Kind);
+        Assert.Equal(ReviewStatus.Pending, bankAfter.ReviewStatus);
+        Assert.Equal(TransactionKind.InvoicePayment, Assert.Single(after!, x => x.Id == secondPayment.Id).Kind);
+        var remaining = await client.GetFromJsonAsync<List<ReconciliationDto>>("/api/reconciliations", JsonOptions);
+        Assert.Contains(remaining!, x => x.Amount == 50.00m && x.Status == ReconciliationStatus.Confirmed);
+    }
+
+    [Fact]
+    public async Task Closed_month_blocks_reconciliation_until_reopen()
+    {
+        var client = await AuthenticatedClientAsync();
+        var account = await CreateAccountAsync(client, "BB", "Conta BB", AccountKind.Checking);
+        var card = await CreateCardAsync(client);
+        await ImportStatementAsync(client, account.Id, """
+            data;descricao;valor
+            01/01/2026;Saldo Anterior;200,00
+            12/01/2026;PAGAMENTO FATURA CARTAO;-200,00
+            31/01/2026;Saldo Final;0,00
+            """);
+        await ImportInvoiceAsync(client, card.Id, """
+            data;descricao;valor
+            05/01/2026;LOJA CENTRO;-200,00
+            11/01/2026;Pagamento recebido;200,00
+            """);
+
+        var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        var bank = Assert.Single(transactions!, x => x.AccountId == account.Id);
+        var cardPayment = Assert.Single(transactions!, x => x.CreditCardId == card.Id && x.Amount == 200.00m && x.Direction == CashDirection.Inflow);
+        (await client.PostAsJsonAsync("/api/reconciliations/manual", new
+        {
+            leftTransactionId = bank.Id,
+            rightTransactionId = cardPayment.Id,
+            kind = ReconciliationKind.InvoicePayment,
+            amount = 200.00m
+        }, JsonOptions)).EnsureSuccessStatusCode();
+
+        var pending = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions?pendingOnly=true", JsonOptions);
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        var categoryId = categories!.First(x => x.ParentId is not null).Id;
+        foreach (var item in pending ?? [])
+        {
+            (await client.PostAsJsonAsync($"/api/transactions/{item.Id}/category", new AssignCategoryRequest(categoryId, false), JsonOptions))
+                .EnsureSuccessStatusCode();
+        }
+
+        (await client.PostAsJsonAsync("/api/monthly-close/2026-01/confirm-coverage", new ConfirmCoverageRequest(
+            null,
+            card.Id,
+            FinancialDocumentType.CreditCardInvoice,
+            CoverageConfirmationKind.InvoiceTotalException,
+            "Fatura sintética conferida."), JsonOptions)).EnsureSuccessStatusCode();
+        (await client.PostAsync("/api/monthly-close/2026-01/close", null)).EnsureSuccessStatusCode();
+
+        var links = await client.GetFromJsonAsync<List<ReconciliationDto>>("/api/reconciliations", JsonOptions);
+        var pair = Assert.Single(links!, x => x.Status == ReconciliationStatus.Confirmed);
+        var blocked = await client.PostAsync($"/api/reconciliations/{pair.Id}/undo", null);
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, blocked.StatusCode);
+
+        (await client.PostAsync("/api/monthly-close/2026-01/reopen", null)).EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/reconciliations/{pair.Id}/undo", null)).EnsureSuccessStatusCode();
     }
 
     [Fact]
@@ -321,6 +437,22 @@ public sealed class AuditCorrectionTests : IClassFixture<ApiFactory>, IAsyncLife
             members![0].UserId,
             "Cartao teste",
             "1234",
+            1000m,
+            10,
+            17), JsonOptions);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<CreditCardDto>(JsonOptions))!;
+    }
+
+    private static async Task<CreditCardDto> CreateSecondCardAsync(HttpClient client)
+    {
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var members = await client.GetFromJsonAsync<List<MemberDto>>("/api/members", JsonOptions);
+        var response = await client.PostAsJsonAsync("/api/credit-cards", new UpsertCreditCardRequest(
+            institutions!.First(x => x.Code == "BRADESCO").Id,
+            members![0].UserId,
+            "Cartao extra",
+            "5678",
             1000m,
             10,
             17), JsonOptions);

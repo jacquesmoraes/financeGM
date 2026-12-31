@@ -67,7 +67,9 @@ Concluído nesta etapa: backup e restauração do PostgreSQL e dos documentos or
 
 Etapa A da correção de auditoria: o backup continua global da instalação, com alcance declarado na tela. A restauração valida o pacote em banco temporário, distingue backup vazio de pacote incompleto e recupera o estado anterior se a troca falhar. Com mais de um workspace, a administração global fica bloqueada até existir administrador da instalação. O perfil Docker `full` persiste uploads e backups.
 
-As etapas C a F da correção de auditoria continuam pendentes de aprovação.
+Etapa C da correção de auditoria: a cobertura do mês usa intervalo declarado, documentos complementares ou confirmação manual auditada. Conciliação parcial devolve o residual à revisão, mês fechado bloqueia alteração até reabrir, e a fatura mostra original, aplicado e residual do pagamento.
+
+As etapas D a F da correção de auditoria continuam pendentes de aprovação.
 
 ## Estabilização técnica e financeira
 
@@ -83,7 +85,7 @@ Etapa 5 concluída nesta passagem: dashboard, despesas e movimentações usam co
 
 Correções de auditoria nesta passagem: aportes líquidos distinguem dinheiro novo, resgate externo e giro interno da carteira; faturas são reconstruídas após natureza e conciliação; parcelas usam competência e data; pagamento respeita o saldo em aberto; conciliação parcial não reclassifica o lançamento inteiro; desfazer conciliação restaura a pendência de revisão.
 
-O fechamento mensal e os relatórios já estão no produto. A comparação de cobertura com o fechamento mensal continua adiada.
+O fechamento mensal, o dashboard, as metas, o orçamento e os relatórios usam a mesma regra de cobertura documental.
 
 ## Próxima fase funcional, depois da estabilização
 

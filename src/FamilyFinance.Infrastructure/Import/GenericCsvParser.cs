@@ -63,6 +63,7 @@ public sealed class GenericCsvParser : IDocumentParser
         decimal? openingBalance = null;
         decimal? closingBalance = null;
         DateOnly? closingBalanceDate = null;
+        DateOnly? openingBalanceDate = null;
         var line = 1;
         while (await csv.ReadAsync())
         {
@@ -97,7 +98,7 @@ public sealed class GenericCsvParser : IDocumentParser
 
             if (IsBalanceLabel(description))
             {
-                CaptureBalance(description, date, signedAmount, ref openingBalance, ref closingBalance, ref closingBalanceDate);
+                CaptureBalance(description, date, signedAmount, ref openingBalance, ref closingBalance, ref closingBalanceDate, ref openingBalanceDate);
                 continue;
             }
 
@@ -135,7 +136,13 @@ public sealed class GenericCsvParser : IDocumentParser
             rejected,
             openingBalance is null && closingBalance is null
                 ? null
-                : new DeclaredBalances(openingBalance, closingBalance, closingBalanceDate, null));
+                : new DeclaredBalances(
+                    openingBalance,
+                    closingBalance,
+                    closingBalanceDate,
+                    null,
+                    openingBalanceDate is not null && closingBalanceDate is not null ? openingBalanceDate : null,
+                    openingBalanceDate is not null && closingBalanceDate is not null ? closingBalanceDate : null));
     }
 
     private static ParseResult Empty(IReadOnlyList<string> warnings, IReadOnlyList<string> headers, bool needsMapping)
@@ -153,12 +160,14 @@ public sealed class GenericCsvParser : IDocumentParser
         decimal signedAmount,
         ref decimal? openingBalance,
         ref decimal? closingBalance,
-        ref DateOnly? closingBalanceDate)
+        ref DateOnly? closingBalanceDate,
+        ref DateOnly? openingBalanceDate)
     {
         var compact = CompactBalanceLabel(description);
         if (compact is "SALDOANTERIOR")
         {
             openingBalance ??= signedAmount;
+            openingBalanceDate ??= date;
             return;
         }
 

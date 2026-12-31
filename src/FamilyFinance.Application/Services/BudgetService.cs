@@ -14,17 +14,20 @@ public sealed class BudgetService
     private readonly ICurrentUser _currentUser;
     private readonly IAuditService _audit;
     private readonly DashboardService _dashboard;
+    private readonly DocumentCoverageService _coverage;
 
     public BudgetService(
         IAppDbContext db,
         ICurrentUser currentUser,
         IAuditService audit,
-        DashboardService dashboard)
+        DashboardService dashboard,
+        DocumentCoverageService coverage)
     {
         _db = db;
         _currentUser = currentUser;
         _audit = audit;
         _dashboard = dashboard;
+        _coverage = coverage;
     }
 
     public async Task<BudgetOverviewDto> GetAsync(string? competenceMonth, CancellationToken cancellationToken)
@@ -62,6 +65,14 @@ public sealed class BudgetService
         }
 
         notes.Add("O cumprimento das metas de aporte usa os aportes líquidos externos. Bruto e resgates continuam disponíveis no painel.");
+
+        var monthStart = new DateOnly(year, monthNumber, 1);
+        var monthEnd = new DateOnly(year, monthNumber, DateTime.DaysInMonth(year, monthNumber));
+        var covered = await _coverage.PeriodHasCoverageAsync(monthStart, monthEnd, cancellationToken);
+        if (!covered)
+        {
+            notes.Add("A cobertura documental desta competência ainda não está completa. Um lançamento isolado não comprova o mês.");
+        }
 
         if (dashboard.IndicatorsPartial)
         {
