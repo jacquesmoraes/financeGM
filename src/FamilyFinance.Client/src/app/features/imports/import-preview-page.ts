@@ -13,6 +13,7 @@ import {
   ImportPreviewDto,
   InstitutionDto,
   CategoryDto,
+  PositionReplacementPreviewDto,
 } from '../../core/models';
 
 @Component({
@@ -38,6 +39,8 @@ export class ImportPreviewPage implements OnInit {
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
   readonly formTick = signal(0);
+  readonly replacement = signal<PositionReplacementPreviewDto | null>(null);
+  readonly replacePositions = signal(false);
   readonly documentTypes = signal<Record<string, FinancialDocumentType>>({});
 
   async ngOnInit(): Promise<void> {
@@ -59,6 +62,7 @@ export class ImportPreviewPage implements OnInit {
     this.institutions.set(institutions);
     this.categories.set(categories);
     this.applyPreview(preview);
+    await this.loadReplacement(preview.id);
   }
 
   targetForm(documentId: string): FormGroup {
@@ -325,7 +329,13 @@ export class ImportPreviewPage implements OnInit {
 
     this.busy.set(true);
     try {
-      this.applyPreview(await firstValueFrom(this.api.confirmImport(preview.id)));
+      if (this.replacement()?.requiresReplacement && !this.replacePositions()) {
+        this.error.set('Já existe posição vigente para esta conta e data. Revise a comparação e marque a substituição.');
+        this.busy.set(false);
+        return;
+      }
+
+      this.applyPreview(await firstValueFrom(this.api.confirmImport(preview.id, this.replacePositions())));
       this.error.set(null);
     } catch (err) {
       this.error.set(this.readError(err, 'A confirmação foi bloqueada. Resolva destino, mapeamento, OCR, linhas inválidas, duplicidades ou divergência de saldo.'));
@@ -370,7 +380,16 @@ export class ImportPreviewPage implements OnInit {
     }
   }
 
+  private async loadReplacement(batchId: string): Promise<void> {
+    try {
+      this.replacement.set(await firstValueFrom(this.api.positionReplacementPreview(batchId)));
+    } catch {
+      this.replacement.set(null);
+    }
+  }
+
   private applyPreview(preview: ImportPreviewDto): void {
+    void this.loadReplacement(preview.id);
     this.preview.set(preview);
     for (const document of preview.documents) {
       this.prepareTarget(document);

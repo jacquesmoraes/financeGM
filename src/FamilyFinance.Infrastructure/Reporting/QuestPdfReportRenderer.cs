@@ -175,7 +175,7 @@ public sealed class QuestPdfReportRenderer : IReportPdfRenderer
                   + $" · aportes {Money(report.Budget.RealizedContributions)} · {report.Budget.Note}"
                 : $"Orçamento: {report.Budget.Note}");
             column.Item().Text(report.Investments.Available
-                ? $"Investimentos: mercado {(report.Investments.MarketValue is decimal market ? Money(market) : "não informado")} · aportes líquidos {Money(report.Investments.NetContributions)}"
+                ? $"Investimentos: mercado {(report.Investments.MarketValue is decimal market ? Money(market) : "não informado")} · aportes líquidos do período {Money(report.Investments.NetContributions)} · aportes líquidos acumulados {Money(report.Investments.AccumulatedNetContributions)}"
                   + (report.Investments.PeriodReturnPercent is decimal ret ? $" · rentabilidade {ret.ToString("0.0", Brazil)}%" : string.Empty)
                   + $" · {report.Investments.Note}"
                 : $"Investimentos: {report.Investments.Note}");

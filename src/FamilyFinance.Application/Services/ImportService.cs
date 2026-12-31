@@ -236,13 +236,13 @@ public sealed class ImportService
         return await GetAsync(batchId, cancellationToken);
     }
 
-    public async Task<ImportPreviewDto> ConfirmAsync(Guid batchId, CancellationToken cancellationToken)
+    public async Task<ImportPreviewDto> ConfirmAsync(Guid batchId, bool replacePositions, CancellationToken cancellationToken)
     {
         ImportPreviewDto? preview = null;
         await _db.ExecuteInTransactionAsync(async ct =>
         {
             await _db.AcquireWorkspaceImportLockAsync(ct);
-            preview = await ConfirmCoreAsync(batchId, ct);
+            preview = await ConfirmCoreAsync(batchId, replacePositions, ct);
         }, cancellationToken);
 
         if (preview!.Status == ImportBatchStatus.Preview)
@@ -253,10 +253,17 @@ public sealed class ImportService
         return preview;
     }
 
-    private async Task<ImportPreviewDto> ConfirmCoreAsync(Guid batchId, CancellationToken cancellationToken)
+    public async Task<PositionReplacementPreviewDto> GetPositionReplacementPreviewAsync(Guid batchId, CancellationToken cancellationToken)
+    {
+        var batch = await LoadBatchAsync(batchId, cancellationToken);
+        return await _investments.GetReplacementPreviewAsync(batch, cancellationToken);
+    }
+
+    private async Task<ImportPreviewDto> ConfirmCoreAsync(Guid batchId, bool replacePositions, CancellationToken cancellationToken)
     {
         var batch = await LoadBatchAsync(batchId, cancellationToken);
         EnsurePreview(batch);
+        await _investments.EnsureReplacementAllowedAsync(batch, replacePositions, cancellationToken);
 
         foreach (var document in batch.Documents)
         {
@@ -412,7 +419,7 @@ public sealed class ImportService
         await _reconciliation.SuggestAsync(cancellationToken);
         await _invoices.RebuildAsync(cancellationToken);
         await _contributions.RefreshAsync(cancellationToken);
-        await _investments.PersistConfirmedBatchAsync(batch.Id, cancellationToken);
+        await _investments.PersistConfirmedBatchAsync(batch.Id, replacePositions, cancellationToken);
         await _monthlyCloses.ReopenMonthsTouchedByBatchAsync(batch.Id, cancellationToken);
         return await GetAsync(batch.Id, cancellationToken);
     }

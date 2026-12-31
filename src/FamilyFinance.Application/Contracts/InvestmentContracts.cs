@@ -44,6 +44,7 @@ public sealed record InvestmentOverviewDto(
     DateOnly? AsOf,
     bool HasPositions,
     bool IndicatorsPartial,
+    bool HasIncompletePositions,
     decimal MarketValue,
     decimal? AppliedAmount,
     decimal AvailableCash,
@@ -70,5 +71,37 @@ public sealed record InvestmentReportSectionDto(
     decimal? AppliedAmount,
     decimal? FinancialWealth,
     decimal NetContributions,
+    decimal AccumulatedNetContributions,
     decimal? PeriodGain,
     decimal? PeriodReturnPercent);
+
+public sealed record PositionReplacementHoldingDto(
+    string Name,
+    decimal MarketValue,
+    decimal? Quantity,
+    decimal? AppliedAmount);
+
+public sealed record PositionReplacementItemDto(
+    Guid AccountId,
+    string AccountName,
+    DateOnly ReferenceDate,
+    bool RequiresReplacement,
+    decimal CurrentMarketValue,
+    decimal IncomingMarketValue,
+    IReadOnlyList<PositionReplacementHoldingDto> CurrentHoldings,
+    IReadOnlyList<PositionReplacementHoldingDto> IncomingHoldings);
+
+public sealed record PositionReplacementPreviewDto(
+    bool RequiresReplacement,
+    IReadOnlyList<PositionReplacementItemDto> Items);
+
+public sealed record PositionSnapshotHistoryDto(
+    Guid Id,
+    Guid AccountId,
+    string AccountName,
+    DateOnly ReferenceDate,
+    bool IsCurrent,
+    bool IsReversed,
+    string Completeness,
+    DateTimeOffset CreatedAt,
+    decimal MarketValue);

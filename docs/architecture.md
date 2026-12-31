@@ -70,11 +70,11 @@ O dashboard escolhe competência ou caixa de forma explícita. A data da compra 
 
 Os relatórios mensais e anuais reutilizam esses totais. Cada linha aponta para o lançamento, a categoria e o documento de origem. PDF, CSV e JSON são gerados na leitura e não gravam dados financeiros.
 
-O orçamento compara limites gravados com o realizado da competência. Sem valor salvo, o sistema não inventa teto. Aportes usam o bruto externo. A consulta do orçamento não grava dados.
+O orçamento compara limites gravados com o realizado da competência. Sem valor salvo, o sistema não inventa teto. Aportes usam o líquido externo. A consulta do orçamento não grava dados.
 
-A carteira de investimentos usa posições confirmadas. A rentabilidade desconta aportes e resgates externos. A consulta da carteira não grava dados.
+A carteira de investimentos usa a posição vigente de cada conta e data. Uma nova posição completa da mesma conta e data só substitui a anterior com confirmação explícita. A rentabilidade usa o patrimônio financeiro e desconta aportes líquidos externos entre as datas das posições. A consulta da carteira não grava dados.
 
-O patrimônio líquido soma bens avaliados, saldos declarados de conta corrente e poupança, e a carteira por referência, e subtrai os passivos. A consulta do patrimônio não grava dados.
+O patrimônio líquido soma bens avaliados, saldos declarados de conta corrente e poupança, a carteira por referência e transferências em trânsito, e subtrai os passivos. A consulta do patrimônio não grava dados.
 
 As metas usam acompanhamento automático quando despesas, aportes, patrimônio ou passivos já confirmados bastam. Qualitativas e recorrentes ficam no acompanhamento manual. A consulta das metas não grava dados.
 

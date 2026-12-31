@@ -31,6 +31,7 @@ public interface IAppDbContext
     DbSet<AnnualBudget> AnnualBudgets { get; }
     DbSet<InvestmentAsset> InvestmentAssets { get; }
     DbSet<InvestmentPosition> InvestmentPositions { get; }
+    DbSet<InvestmentPositionSnapshot> InvestmentPositionSnapshots { get; }
     DbSet<InvestmentTransaction> InvestmentTransactions { get; }
     DbSet<PatrimonialAsset> PatrimonialAssets { get; }
     DbSet<AssetValuation> AssetValuations { get; }

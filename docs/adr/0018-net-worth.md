@@ -14,6 +14,7 @@ A especificação pede bens, passivos, avaliações ao longo do tempo e o cálcu
 - Cada bem e cada passivo recebe avaliações datadas. O valor corrente é a última avaliação até a data de referência.
 - Saldos de conta corrente e poupança entram pelo último extrato confirmado com saldo declarado. Conta de investimentos fica de fora, porque o caixa da posição já entra na carteira.
 - A carteira entra pelo patrimônio financeiro da posição confirmada: valor de mercado mais saldo disponível informado no relatório.
+- Atualização da Etapa B: transferência interna conciliada com datas diferentes nas duas contas entra no patrimônio como valor em trânsito entre a primeira e a segunda data, para evitar queda patrimonial artificial. Não há módulo próprio para isso.
 - Faturas de cartão não entram automaticamente, para não duplicar uma obrigação que o usuário cadastre à mão.
 - Sem bem, passivo, saldo declarado ou posição confirmada, o módulo não inventa valor.
 - A consulta GET é somente leitura. Cadastro e avaliação são operações de escrita.

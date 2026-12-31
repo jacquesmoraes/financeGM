@@ -61,6 +61,8 @@ public sealed class BudgetService
             notes.Add("Ainda não há orçamento gravado para esta competência. Informe os limites e salve.");
         }
 
+        notes.Add("O cumprimento das metas de aporte usa os aportes líquidos externos. Bruto e resgates continuam disponíveis no painel.");
+
         if (dashboard.IndicatorsPartial)
         {
             notes.Add("Os totais desta competência são parciais enquanto houver documentos faltantes, natureza desconhecida ou revisão pendente.");
@@ -86,13 +88,13 @@ public sealed class BudgetService
             projected,
             projectionNote,
             budget?.MonthlyContributionTarget,
-            dashboard.GrossContributions,
-            BudgetMath.Remaining(budget?.MonthlyContributionTarget, dashboard.GrossContributions),
-            BudgetMath.ConsumedPercent(budget?.MonthlyContributionTarget, dashboard.GrossContributions),
+            dashboard.Contributions,
+            BudgetMath.Remaining(budget?.MonthlyContributionTarget, dashboard.Contributions),
+            BudgetMath.ConsumedPercent(budget?.MonthlyContributionTarget, dashboard.Contributions),
             annual?.AnnualContributionTarget,
-            annualDashboard.GrossContributions,
-            BudgetMath.Remaining(annual?.AnnualContributionTarget, annualDashboard.GrossContributions),
-            BudgetMath.ConsumedPercent(annual?.AnnualContributionTarget, annualDashboard.GrossContributions),
+            annualDashboard.Contributions,
+            BudgetMath.Remaining(annual?.AnnualContributionTarget, annualDashboard.Contributions),
+            BudgetMath.ConsumedPercent(annual?.AnnualContributionTarget, annualDashboard.Contributions),
             categoryRows,
             overBudget,
             await EvolutionAsync(year, monthNumber, cancellationToken),
@@ -237,29 +239,29 @@ public sealed class BudgetService
                 null,
                 null,
                 null,
-                dashboard.GrossContributions,
+                dashboard.Contributions,
                 null,
-                dashboard.GrossContributions);
+                dashboard.Contributions);
         }
 
         return new BudgetReportSectionDto(
             true,
-            "O relatório anual soma os limites mensais gravados e os aportes brutos do ano.",
+            "O relatório anual soma os limites mensais gravados e os aportes líquidos externos do ano.",
             months.Any(x => x.FamilyExpenseLimit is not null) ? planned : null,
             dashboard.Expenses,
             months.Any(x => x.FamilyExpenseLimit is not null) ? planned - dashboard.Expenses : null,
             BudgetMath.ConsumedPercent(months.Any(x => x.FamilyExpenseLimit is not null) ? planned : null, dashboard.Expenses),
             null,
-            dashboard.GrossContributions,
+            dashboard.Contributions,
             annual?.AnnualContributionTarget,
-            dashboard.GrossContributions);
+            dashboard.Contributions);
     }
 
     private static BudgetReportSectionDto ToReportSection(BudgetOverviewDto overview) =>
         new(
             overview.HasBudget,
             overview.HasBudget
-                ? "Planejado versus realizado da competência, com aportes brutos externos."
+                ? "Planejado versus realizado da competência, com aportes líquidos externos."
                 : "Ainda não há orçamento gravado para este período.",
             overview.FamilyExpenseLimit,
             overview.RealizedExpenses,
@@ -285,7 +287,7 @@ public sealed class BudgetService
                 competence,
                 budget?.FamilyExpenseLimit,
                 dashboard.Expenses,
-                dashboard.GrossContributions));
+                dashboard.Contributions));
             cursor = cursor.AddMonths(1);
         }
 

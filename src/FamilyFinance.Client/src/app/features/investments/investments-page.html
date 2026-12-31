@@ -40,7 +40,7 @@
         <p class="muted">Inclui saldo disponível informado na posição</p>
       </article>
       <article class="card">
-        <p class="muted">Capital aportado líquido</p>
+        <p class="muted">Aportes líquidos acumulados</p>
         <h2>{{ data.netContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
         <p class="muted">Bruto {{ data.grossContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · resgates {{ data.externalRedemptions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
       </article>
@@ -103,6 +103,31 @@
         </div>
       </article>
     }
+
+    <article class="card">
+      <h2>Histórico das posições</h2>
+      @if (history().length === 0) {
+        <p class="muted">Ainda não há versão de posição registrada.</p>
+      } @else {
+        <div class="list">
+          @for (item of history(); track item.id) {
+            <div class="list-item">
+              <div>
+                <strong>{{ item.accountName }} · {{ item.referenceDate | date:'dd/MM/yyyy' }}</strong>
+                <div class="muted">
+                  {{ item.isCurrent ? 'Vigente' : 'Substituída ou revertida' }}
+                  · {{ item.marketValue | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+                  · {{ completenessLabel(item.completeness) }}
+                </div>
+              </div>
+              @if (item.isCurrent && item.completeness === 'IncompleteUnrecognizedSection') {
+                <button class="btn btn-ghost" type="button" (click)="validateCompleteness(item.id)">Validar posição</button>
+              }
+            </div>
+          }
+        </div>
+      }
+    </article>
 
     <article class="card">
       <h2>Histórico de aportes e movimentações</h2>

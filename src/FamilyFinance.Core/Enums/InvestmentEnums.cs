@@ -12,3 +12,10 @@ public enum InvestmentMovementKind
     Transfer = 8,
     Other = 9
 }
+
+public enum PositionCompleteness
+{
+    Complete = 1,
+    IncompleteUnrecognizedSection = 2,
+    ManuallyValidated = 3
+}

@@ -35,6 +35,27 @@ public sealed class InvestmentPositionConfiguration : IEntityTypeConfiguration<I
         builder.HasIndex(x => new { x.WorkspaceId, x.ReferenceDate });
         builder.HasIndex(x => x.ImportBatchId);
         builder.HasIndex(x => x.ImportRecordId);
+        builder.HasIndex(x => x.SnapshotId);
+        builder.HasOne<FinancialWorkspace>().WithMany().HasForeignKey(x => x.WorkspaceId);
+        builder.HasOne<FinancialAccount>().WithMany().HasForeignKey(x => x.AccountId);
+        builder.HasOne(x => x.Snapshot).WithMany(x => x.Positions).HasForeignKey(x => x.SnapshotId);
+    }
+}
+
+public sealed class InvestmentPositionSnapshotConfiguration : IEntityTypeConfiguration<InvestmentPositionSnapshot>
+{
+    public void Configure(EntityTypeBuilder<InvestmentPositionSnapshot> builder)
+    {
+        builder.ToTable("investment_position_snapshots");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Completeness).HasConversion<string>().HasMaxLength(40);
+        builder.Property(x => x.IsCurrent).HasDefaultValue(true);
+        builder.Property(x => x.IsReversed).HasDefaultValue(false);
+        builder.HasIndex(x => new { x.WorkspaceId, x.AccountId, x.ReferenceDate })
+            .IsUnique()
+            .HasFilter("\"IsCurrent\" = TRUE AND \"IsReversed\" = FALSE");
+        builder.HasIndex(x => new { x.WorkspaceId, x.AccountId, x.ReferenceDate, x.IsCurrent });
+        builder.HasIndex(x => x.ImportBatchId);
         builder.HasOne<FinancialWorkspace>().WithMany().HasForeignKey(x => x.WorkspaceId);
         builder.HasOne<FinancialAccount>().WithMany().HasForeignKey(x => x.AccountId);
     }

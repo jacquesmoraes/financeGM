@@ -256,13 +256,13 @@ public sealed class GoalService
                 "Ainda não há despesas confirmadas nesta competência."),
             GoalMetric.MonthlyContributions => EvaluateFloor(
                 goal.TargetAmount,
-                monthDashboard.HasTransactions || monthDashboard.GrossContributions > 0 ? monthDashboard.GrossContributions : null,
-                "Aportes brutos do mês",
+                monthDashboard.HasTransactions || monthDashboard.GrossContributions > 0 || monthDashboard.ExternalRedemptions > 0 ? monthDashboard.Contributions : null,
+                "Aportes líquidos do mês",
                 "Ainda não há aporte confirmado nesta competência."),
             GoalMetric.AnnualContributions => EvaluateFloor(
                 goal.TargetAmount,
-                annualDashboard.HasTransactions || annualDashboard.GrossContributions > 0 ? annualDashboard.GrossContributions : null,
-                "Aportes brutos do ano",
+                annualDashboard.HasTransactions || annualDashboard.GrossContributions > 0 || annualDashboard.ExternalRedemptions > 0 ? annualDashboard.Contributions : null,
+                "Aportes líquidos do ano",
                 "Ainda não há aporte confirmado neste ano."),
             GoalMetric.LiabilityPayoff => EvaluatePayoff(goal, netWorth),
             GoalMetric.NetWorth => EvaluateFloor(

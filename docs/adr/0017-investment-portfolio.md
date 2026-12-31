@@ -17,6 +17,16 @@ A posição da XP em XLSX já era importada e não gerava lançamento de caixa. 
 - A consulta GET da carteira é somente leitura. Persistência e reversão ocorrem na confirmação e na reversão da importação.
 - Posições confirmadas antes desta etapa continuam visíveis a partir dos registros importados, sem gravar na leitura.
 
+## Atualização da Etapa B
+
+- Cada posição vigente é uma versão completa da conta e da data. Uma segunda importação da mesma conta e data exige comparação e substituição explícita, auditada e reversível. O histórico das versões permanece.
+- Só existe uma versão vigente por workspace, conta e data. Lotes distintos do mesmo ativo não se confundem com reenvio da posição completa.
+- Seção da XP sem layout observado marca a posição como incompleta. A carteira não é tratada como integralmente conferida até validação auditada.
+- A rentabilidade usa o patrimônio financeiro: ativos mais caixa disponível. Os fluxos externos são os aportes líquidos entre as datas efetivas das duas posições.
+- Sem duas posições distintas e comparáveis, com fluxos suficientes e posição conferida, o percentual definitivo fica indisponível.
+- O percentual do período é o ganho dividido pelo patrimônio financeiro inicial mais os aportes líquidos positivos do intervalo. A fórmula não é ponderada pelo tempo e não anualiza o resultado.
+- O relatório distingue aportes líquidos do período e aportes líquidos acumulados.
+
 ## Consequências
 
 - Sem segunda posição, o valor de mercado aparece e a rentabilidade fica indisponível.

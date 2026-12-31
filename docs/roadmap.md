@@ -51,6 +51,8 @@ Concluído nesta etapa: limite mensal de despesas familiares, tetos por categori
 
 Concluído nesta etapa: posições confirmadas viram carteira, com valor de mercado, valor aplicado quando informado, distribuição por classe e instituição, evolução do patrimônio financeiro e do capital aportado, histórico de movimentações e rentabilidade apenas quando houver duas posições e os fluxos externos do intervalo.
 
+Etapa B da correção de auditoria: o indicador oficial passa a ser o aporte líquido externo; a data oficial é a entrada ou saída da conta de investimentos; uma posição completa da mesma conta e data só é substituída com confirmação explícita; a rentabilidade usa o patrimônio financeiro e só publica percentual com duas posições comparáveis e dados suficientes.
+
 ### Patrimônio
 
 Concluído nesta etapa: cadastro de bens e passivos com avaliações ao longo do tempo, composição do patrimônio líquido, referência a saldos bancários e à carteira sem duplicar valor, evolução patrimonial, indicador na visão geral e seção no relatório. Sem cadastro e sem documento confirmado, o sistema não inventa valor.
@@ -65,7 +67,7 @@ Concluído nesta etapa: backup e restauração do PostgreSQL e dos documentos or
 
 Etapa A da correção de auditoria: o backup continua global da instalação, com alcance declarado na tela. A restauração valida o pacote em banco temporário, distingue backup vazio de pacote incompleto e recupera o estado anterior se a troca falhar. Com mais de um workspace, a administração global fica bloqueada até existir administrador da instalação. O perfil Docker `full` persiste uploads e backups.
 
-As etapas B a F da correção de auditoria continuam pendentes de aprovação.
+As etapas C a F da correção de auditoria continuam pendentes de aprovação.
 
 ## Estabilização técnica e financeira
 

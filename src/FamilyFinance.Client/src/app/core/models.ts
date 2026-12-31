@@ -607,6 +607,7 @@ export interface InvestmentOverviewDto {
   asOf: string | null;
   hasPositions: boolean;
   indicatorsPartial: boolean;
+  hasIncompletePositions: boolean;
   marketValue: number;
   appliedAmount: number | null;
   availableCash: number;
@@ -634,8 +635,44 @@ export interface InvestmentReportSectionDto {
   appliedAmount: number | null;
   financialWealth: number | null;
   netContributions: number;
+  accumulatedNetContributions: number;
   periodGain: number | null;
   periodReturnPercent: number | null;
+}
+
+export interface PositionReplacementHoldingDto {
+  name: string;
+  marketValue: number;
+  quantity: number | null;
+  appliedAmount: number | null;
+}
+
+export interface PositionReplacementItemDto {
+  accountId: string;
+  accountName: string;
+  referenceDate: string;
+  requiresReplacement: boolean;
+  currentMarketValue: number;
+  incomingMarketValue: number;
+  currentHoldings: PositionReplacementHoldingDto[];
+  incomingHoldings: PositionReplacementHoldingDto[];
+}
+
+export interface PositionReplacementPreviewDto {
+  requiresReplacement: boolean;
+  items: PositionReplacementItemDto[];
+}
+
+export interface PositionSnapshotHistoryDto {
+  id: string;
+  accountId: string;
+  accountName: string;
+  referenceDate: string;
+  isCurrent: boolean;
+  isReversed: boolean;
+  completeness: string;
+  createdAt: string;
+  marketValue: number;
 }
 
 export interface ReportTraceLineDto {

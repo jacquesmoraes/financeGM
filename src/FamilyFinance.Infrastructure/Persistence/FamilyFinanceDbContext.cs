@@ -45,6 +45,7 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
     public DbSet<AnnualBudget> AnnualBudgets => Set<AnnualBudget>();
     public DbSet<InvestmentAsset> InvestmentAssets => Set<InvestmentAsset>();
     public DbSet<InvestmentPosition> InvestmentPositions => Set<InvestmentPosition>();
+    public DbSet<InvestmentPositionSnapshot> InvestmentPositionSnapshots => Set<InvestmentPositionSnapshot>();
     public DbSet<InvestmentTransaction> InvestmentTransactions => Set<InvestmentTransaction>();
     public DbSet<PatrimonialAsset> PatrimonialAssets => Set<PatrimonialAsset>();
     public DbSet<AssetValuation> AssetValuations => Set<AssetValuation>();
@@ -131,6 +132,9 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<InvestmentPosition>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<InvestmentPositionSnapshot>().HasQueryFilter(x =>
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<InvestmentTransaction>().HasQueryFilter(x =>

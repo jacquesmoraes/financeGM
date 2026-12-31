@@ -12,6 +12,8 @@ import {
   CsvColumnMappingDto,
   BudgetOverviewDto,
   InvestmentOverviewDto,
+  PositionReplacementPreviewDto,
+  PositionSnapshotHistoryDto,
   NetWorthOverviewDto,
   PatrimonialAssetDto,
   LiabilityDto,
@@ -178,8 +180,14 @@ export class FinanceApiService {
     return this.http.patch<ImportPreviewDto>(`/api/imports/${batchId}/records/${recordId}/category`, { categoryId, createRule: false });
   }
 
-  confirmImport(batchId: string) {
-    return this.http.post<ImportPreviewDto>(`/api/imports/${batchId}/confirm`, {});
+  confirmImport(batchId: string, replacePositions = false) {
+    return this.http.post<ImportPreviewDto>(`/api/imports/${batchId}/confirm`, {}, {
+      params: replacePositions ? { replacePositions: true } : {},
+    });
+  }
+
+  positionReplacementPreview(batchId: string) {
+    return this.http.get<PositionReplacementPreviewDto>(`/api/imports/${batchId}/position-replacement`);
   }
 
   cancelImport(batchId: string) {
@@ -375,6 +383,14 @@ export class FinanceApiService {
     }
 
     return this.http.get<InvestmentOverviewDto>('/api/investments', { params });
+  }
+
+  investmentPositionHistory() {
+    return this.http.get<PositionSnapshotHistoryDto[]>('/api/investments/positions/history');
+  }
+
+  validatePositionCompleteness(snapshotId: string) {
+    return this.http.post(`/api/investments/positions/${snapshotId}/validate-completeness`, {});
   }
 
   netWorth(asOf?: string) {

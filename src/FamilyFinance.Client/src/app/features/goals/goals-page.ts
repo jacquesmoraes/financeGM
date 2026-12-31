@@ -45,8 +45,8 @@ export class GoalsPage implements OnInit {
   readonly metrics: { value: GoalMetric; label: string }[] = [
     { value: 'Manual', label: 'Acompanhamento manual' },
     { value: 'MonthlyExpenses', label: 'Despesas do mês' },
-    { value: 'MonthlyContributions', label: 'Aportes do mês' },
-    { value: 'AnnualContributions', label: 'Aportes do ano' },
+    { value: 'MonthlyContributions', label: 'Aportes líquidos do mês' },
+    { value: 'AnnualContributions', label: 'Aportes líquidos do ano' },
     { value: 'LiabilityPayoff', label: 'Quitação de passivo' },
     { value: 'NetWorth', label: 'Patrimônio líquido' },
     { value: 'EmergencyReserve', label: 'Reserva de emergência' },

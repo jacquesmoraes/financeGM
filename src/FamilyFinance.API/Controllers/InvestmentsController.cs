@@ -20,4 +20,15 @@ public sealed class InvestmentsController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<InvestmentOverviewDto>> Get([FromQuery] DateOnly? asOf, CancellationToken cancellationToken)
         => Ok(await _investments.GetAsync(asOf, cancellationToken));
+
+    [HttpGet("positions/history")]
+    public async Task<ActionResult<IReadOnlyList<PositionSnapshotHistoryDto>>> History(CancellationToken cancellationToken)
+        => Ok(await _investments.GetHistoryAsync(cancellationToken));
+
+    [HttpPost("positions/{snapshotId:guid}/validate-completeness")]
+    public async Task<IActionResult> ValidateCompleteness(Guid snapshotId, CancellationToken cancellationToken)
+    {
+        await _investments.ValidateCompletenessAsync(snapshotId, cancellationToken);
+        return NoContent();
+    }
 }

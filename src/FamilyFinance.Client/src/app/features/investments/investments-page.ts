@@ -5,7 +5,7 @@ import { EChartsCoreOption } from 'echarts/core';
 import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
-import { InvestmentMovementKind, InvestmentOverviewDto } from '../../core/models';
+import { InvestmentMovementKind, InvestmentOverviewDto, PositionSnapshotHistoryDto } from '../../core/models';
 import { ThemeService } from '../../core/theme.service';
 import { ChartPanel } from '../shared/chart-panel';
 import { chartPalette } from '../shared/chart-theme';
@@ -23,6 +23,7 @@ export class InvestmentsPage implements OnInit {
   private readonly theme = inject(ThemeService);
 
   readonly overview = signal<InvestmentOverviewDto | null>(null);
+  readonly history = signal<PositionSnapshotHistoryDto[]>([]);
   readonly error = signal<string | null>(null);
 
   readonly form = this.fb.nonNullable.group({
@@ -66,9 +67,30 @@ export class InvestmentsPage implements OnInit {
     try {
       const asOf = this.form.controls.asOf.value || undefined;
       this.overview.set(await firstValueFrom(this.api.investments(asOf)));
+      this.history.set(await firstValueFrom(this.api.investmentPositionHistory()));
       this.error.set(null);
     } catch (err) {
       this.error.set(readApiError(err, 'Não foi possível carregar os investimentos.'));
+    }
+  }
+
+  async validateCompleteness(snapshotId: string): Promise<void> {
+    try {
+      await firstValueFrom(this.api.validatePositionCompleteness(snapshotId));
+      await this.reload();
+    } catch (err) {
+      this.error.set(readApiError(err, 'Não foi possível registrar a validação da posição.'));
+    }
+  }
+
+  completenessLabel(completeness: string): string {
+    switch (completeness) {
+      case 'IncompleteUnrecognizedSection':
+        return 'Incompleta: seção não reconhecida';
+      case 'ManuallyValidated':
+        return 'Validada manualmente';
+      default:
+        return 'Conferida';
     }
   }
 

@@ -23,3 +23,8 @@ A especificação pede metas financeiras, qualitativas e recorrentes, com acompa
 - Sem meta cadastrada, a tela, o dashboard e o relatório mostram estado vazio.
 - Sem dados suficientes, o progresso automático fica indisponível em vez de assumir zero.
 - Backup e restauração foram tratados na etapa de segurança seguinte.
+
+## Atualização da Etapa B
+
+- Metas de aportes do mês e do ano usam aportes líquidos externos, alinhadas ao dashboard, ao orçamento e aos relatórios.
+- Sem dado suficiente, o progresso continua indisponível em vez de assumir zero.

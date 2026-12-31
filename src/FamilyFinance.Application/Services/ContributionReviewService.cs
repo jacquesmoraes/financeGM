@@ -67,6 +67,7 @@ public sealed class ContributionReviewService
             kind,
             transaction.ReviewStatus,
             transaction.NormalizedDescription,
-            transaction.ManualKind);
+            transaction.ManualKind,
+            transaction.TransactionDate);
     }
 }

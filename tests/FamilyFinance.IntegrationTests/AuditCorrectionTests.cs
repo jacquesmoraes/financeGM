@@ -161,6 +161,112 @@ public sealed class AuditCorrectionTests : IClassFixture<ApiFactory>, IAsyncLife
     }
 
     [Fact]
+    public async Task Cross_month_contribution_is_counted_once_on_the_investment_entry_date()
+    {
+        var client = await AuthenticatedClientAsync();
+        var checking = await CreateAccountAsync(client, "BB", "Conta BB", AccountKind.Checking);
+        var investment = await CreateAccountAsync(client, "XP", "Investimentos XP", AccountKind.Investment);
+
+        await ImportStatementAsync(client, checking.Id, """
+            data;descricao;valor
+            31/01/2026;PIX ENVIADO;-300,00
+            """);
+        await ImportInvestmentAsync(client, investment.Id, """
+            Data;Hora;Descricao;Valor;Saldo
+            01/02/26;10:00:00;TED RECEBIDA;300,00;300,00
+            """);
+
+        var suggestions = await (await client.PostAsync("/api/reconciliations/suggest", null))
+            .Content.ReadFromJsonAsync<List<ReconciliationDto>>(JsonOptions);
+        var pair = Assert.Single(suggestions!, x => x.Kind == ReconciliationKind.InternalTransfer && x.Status == ReconciliationStatus.Suggested);
+        (await client.PostAsync($"/api/reconciliations/{pair.Id}/confirm", null)).EnsureSuccessStatusCode();
+
+        var january = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=1", JsonOptions);
+        var february = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=2", JsonOptions);
+        var annual = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026", JsonOptions);
+        Assert.Equal(0m, january!.GrossContributions);
+        Assert.Equal(300.00m, february!.GrossContributions);
+        Assert.Equal(300.00m, annual!.GrossContributions);
+        Assert.Equal(january.GrossContributions + february.GrossContributions, annual.GrossContributions);
+    }
+
+    [Fact]
+    public async Task Budget_and_goals_use_net_external_contributions()
+    {
+        var client = await AuthenticatedClientAsync();
+        var checking = await CreateAccountAsync(client, "BB", "Conta BB", AccountKind.Checking);
+        var investment = await CreateAccountAsync(client, "XP", "Investimentos XP", AccountKind.Investment);
+        await ImportStatementAsync(client, checking.Id, """
+            data;descricao;valor
+            10/01/2026;PIX ENVIADO;-300,00
+            20/01/2026;TED RECEBIDA;50,00
+            """);
+        await ImportInvestmentAsync(client, investment.Id, """
+            Data;Hora;Descricao;Valor;Saldo
+            10/01/26;10:00:00;TED RECEBIDA;300,00;300,00
+            20/01/26;11:00:00;TED ENVIADA;-50,00;250,00
+            """);
+        var suggestions = await (await client.PostAsync("/api/reconciliations/suggest", null))
+            .Content.ReadFromJsonAsync<List<ReconciliationDto>>(JsonOptions);
+        foreach (var pair in suggestions!.Where(x => x.Kind == ReconciliationKind.InternalTransfer && x.Status == ReconciliationStatus.Suggested))
+        {
+            (await client.PostAsync($"/api/reconciliations/{pair.Id}/confirm", null)).EnsureSuccessStatusCode();
+        }
+
+        var dashboard = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=1", JsonOptions);
+        Assert.Equal(300.00m, dashboard!.GrossContributions);
+        Assert.Equal(50.00m, dashboard.ExternalRedemptions);
+        Assert.Equal(250.00m, dashboard.Contributions);
+
+        (await client.PutAsJsonAsync("/api/budget", new UpsertBudgetRequest("2026-01", 1000m, 300m, 3600m, []), JsonOptions))
+            .EnsureSuccessStatusCode();
+        var budget = await client.GetFromJsonAsync<BudgetOverviewDto>("/api/budget?competenceMonth=2026-01", JsonOptions);
+        Assert.Equal(250.00m, budget!.RealizedContributions);
+        Assert.Equal(50.00m, budget.RemainingContributions);
+    }
+
+    [Fact]
+    public async Task In_transit_internal_transfer_avoids_an_artificial_net_worth_drop()
+    {
+        var client = await AuthenticatedClientAsync();
+        var checking = await CreateAccountAsync(client, "BB", "Conta BB", AccountKind.Checking);
+        var savings = await CreateAccountAsync(client, "BB", "Poupanca BB", AccountKind.Savings);
+        await ImportStatementAsync(client, checking.Id, """
+            data;descricao;valor
+            01/01/2026;Saldo Anterior;90,00
+            31/01/2026;TED ENVIADA POUPANCA;-50,00
+            31/01/2026;Saldo Final;40,00
+            """);
+        await ImportStatementAsync(client, savings.Id, """
+            data;descricao;valor
+            01/01/2026;Saldo Anterior;100,00
+            10/01/2026;CREDITO SINTETICO;1,00
+            20/01/2026;DEBITO SINTETICO;-1,00
+            31/01/2026;Saldo Final;100,00
+            """);
+        await ImportStatementAsync(client, savings.Id, """
+            data;descricao;valor
+            01/02/2026;Saldo Anterior;100,00
+            01/02/2026;TED RECEBIDA POUPANCA;50,00
+            01/02/2026;Saldo Final;150,00
+            """);
+
+        var suggestions = await (await client.PostAsync("/api/reconciliations/suggest", null))
+            .Content.ReadFromJsonAsync<List<ReconciliationDto>>(JsonOptions);
+        var pair = Assert.Single(suggestions!, x => x.Kind == ReconciliationKind.InternalTransfer && x.Status == ReconciliationStatus.Suggested);
+        (await client.PostAsync($"/api/reconciliations/{pair.Id}/confirm", null)).EnsureSuccessStatusCode();
+
+        var january = await client.GetFromJsonAsync<NetWorthOverviewDto>("/api/net-worth?asOf=2026-01-31", JsonOptions);
+        Assert.Equal(140.00m, january!.BankCash);
+        Assert.Contains(january.ReferencedAssets, x => x.Name == "Transferência em trânsito" && x.Amount == 50.00m);
+        Assert.Equal(190.00m, january.TotalAssets);
+
+        var february = await client.GetFromJsonAsync<NetWorthOverviewDto>("/api/net-worth?asOf=2026-02-01", JsonOptions);
+        Assert.DoesNotContain(february!.ReferencedAssets, x => x.Name == "Transferência em trânsito");
+        Assert.Equal(190.00m, february.BankCash);
+    }
+
+    [Fact]
     public async Task Later_installment_purchase_does_not_join_an_old_incomplete_plan()
     {
         var client = await AuthenticatedClientAsync();

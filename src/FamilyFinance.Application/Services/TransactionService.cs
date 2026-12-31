@@ -40,7 +40,7 @@ public sealed class TransactionService
             .OrderByDescending(x => x.TransactionDate)
             .ThenBy(x => x.OriginalDescription)
             .ToListAsync(cancellationToken);
-        transactions = await FilterContributionCashFlowAsync(transactions, filter.CashFlow, accountsForFilter, cancellationToken);
+        transactions = await FilterContributionCashFlowAsync(transactions, filter, accountsForFilter, cancellationToken);
 
         var accountIds = transactions.Where(x => x.AccountId.HasValue).Select(x => x.AccountId!.Value).Distinct().ToList();
         var cardIds = transactions.Where(x => x.CreditCardId.HasValue).Select(x => x.CreditCardId!.Value).Distinct().ToList();
@@ -153,10 +153,11 @@ public sealed class TransactionService
 
     private async Task<List<FamilyFinance.Core.Entities.Transaction>> FilterContributionCashFlowAsync(
         List<FamilyFinance.Core.Entities.Transaction> transactions,
-        string? cashFlow,
+        TransactionFilter filter,
         IReadOnlyList<FamilyFinance.Core.Entities.FinancialAccount> accounts,
         CancellationToken cancellationToken)
     {
+        var cashFlow = filter.CashFlow;
         if (!IsContributionCashFlow(cashFlow) || transactions.Count == 0)
         {
             return transactions;
@@ -184,7 +185,9 @@ public sealed class TransactionService
                 x.RightTransactionId,
                 x.Kind,
                 x.Status,
-                x.Amount)).ToList());
+                x.Amount)).ToList(),
+            filter.From,
+            filter.To);
 
         var selected = cashFlow switch
         {

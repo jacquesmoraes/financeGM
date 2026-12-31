@@ -91,9 +91,16 @@ public sealed class ImportsController : ControllerBase
         CancellationToken cancellationToken)
         => Ok(await _imports.AssignRecordCategoryAsync(id, recordId, request, cancellationToken));
 
+    [HttpGet("{id:guid}/position-replacement")]
+    public async Task<ActionResult<PositionReplacementPreviewDto>> PositionReplacement(Guid id, CancellationToken cancellationToken)
+        => Ok(await _imports.GetPositionReplacementPreviewAsync(id, cancellationToken));
+
     [HttpPost("{id:guid}/confirm")]
-    public async Task<ActionResult<ImportPreviewDto>> Confirm(Guid id, CancellationToken cancellationToken)
-        => Ok(await _imports.ConfirmAsync(id, cancellationToken));
+    public async Task<ActionResult<ImportPreviewDto>> Confirm(
+        Guid id,
+        [FromQuery] bool replacePositions,
+        CancellationToken cancellationToken)
+        => Ok(await _imports.ConfirmAsync(id, replacePositions, cancellationToken));
 
     [HttpPost("{id:guid}/cancel")]
     public async Task<ActionResult<ImportPreviewDto>> Cancel(Guid id, CancellationToken cancellationToken)

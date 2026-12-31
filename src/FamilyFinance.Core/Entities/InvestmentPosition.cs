@@ -6,6 +6,7 @@ public class InvestmentPosition
     public Guid WorkspaceId { get; set; }
     public Guid AssetId { get; set; }
     public Guid AccountId { get; set; }
+    public Guid? SnapshotId { get; set; }
     public DateOnly ReferenceDate { get; set; }
     public decimal? Quantity { get; set; }
     public decimal? AppliedAmount { get; set; }
@@ -20,4 +21,5 @@ public class InvestmentPosition
     public DateTimeOffset UpdatedAt { get; set; }
 
     public InvestmentAsset Asset { get; set; } = null!;
+    public InvestmentPositionSnapshot? Snapshot { get; set; }
 }

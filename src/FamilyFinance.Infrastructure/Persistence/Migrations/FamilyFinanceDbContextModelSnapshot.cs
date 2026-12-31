@@ -1121,6 +1121,9 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("ReferenceDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("SnapshotId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1137,9 +1140,78 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ImportRecordId");
 
+                    b.HasIndex("SnapshotId");
+
                     b.HasIndex("WorkspaceId", "ReferenceDate");
 
                     b.ToTable("investment_positions", (string)null);
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.InvestmentPositionSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Completeness")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset?>("CompletenessValidatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ImportBatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ImportedDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsCurrent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("IsReversed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateOnly>("ReferenceDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("ReplacedBySnapshotId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReplacedSnapshotId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("ImportBatchId");
+
+                    b.HasIndex("WorkspaceId", "AccountId", "ReferenceDate")
+                        .IsUnique()
+                        .HasFilter("\"IsCurrent\" = TRUE AND \"IsReversed\" = FALSE");
+
+                    b.HasIndex("WorkspaceId", "AccountId", "ReferenceDate", "IsCurrent")
+                        .HasDatabaseName("IX_investment_position_snapshots_WorkspaceId_AccountId_Refere~1");
+
+                    b.ToTable("investment_position_snapshots", (string)null);
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.InvestmentTransaction", b =>
@@ -2294,6 +2366,10 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("FamilyFinance.Core.Entities.InvestmentPositionSnapshot", "Snapshot")
+                        .WithMany("Positions")
+                        .HasForeignKey("SnapshotId");
+
                     b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -2301,6 +2377,23 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Asset");
+
+                    b.Navigation("Snapshot");
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.InvestmentPositionSnapshot", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.InvestmentTransaction", b =>
@@ -2531,6 +2624,11 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.InvestmentAsset", b =>
+                {
+                    b.Navigation("Positions");
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.InvestmentPositionSnapshot", b =>
                 {
                     b.Navigation("Positions");
                 });

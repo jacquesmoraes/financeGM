@@ -78,12 +78,24 @@ public sealed class ExternalContributionCalculatorTests
     [Fact]
     public void Manual_investment_on_checking_counts_without_double_counting_a_pair()
     {
-        var checking = Movement(Guid.NewGuid(), AccountKind.Checking, TransactionKind.Investment, CashDirection.Outflow, 200m, "TRANSFERENCIA CORRETORA");
+        var checking = Movement(Guid.NewGuid(), AccountKind.Checking, TransactionKind.Investment, CashDirection.Outflow, 200m, "TRANSFERENCIA CORRETORA", manualKind: true);
         var result = ExternalContributionCalculator.Calculate([checking], []);
 
         Assert.Equal(200m, result.Gross);
         Assert.Equal(200m, result.Net);
         Assert.False(result.IsPartial);
+    }
+
+    [Fact]
+    public void Unreconciled_checking_investment_without_manual_date_marks_the_indicator_partial()
+    {
+        var checking = Movement(Guid.NewGuid(), AccountKind.Checking, TransactionKind.Investment, CashDirection.Outflow, 200m, "TRANSFERENCIA CORRETORA");
+        var result = ExternalContributionCalculator.Calculate([checking], []);
+
+        Assert.Equal(200m, result.Gross);
+        Assert.True(result.IsPartial);
+        Assert.Equal(1, result.MissingInvestmentDateCount);
+        Assert.Contains(checking.Id, result.MissingInvestmentDateIds!);
     }
 
     [Fact]
@@ -96,6 +108,25 @@ public sealed class ExternalContributionCalculatorTests
         Assert.True(result.IsPartial);
         Assert.Equal(1, result.PendingCount);
         Assert.Contains(inflow.Id, result.PendingIds);
+    }
+
+    [Fact]
+    public void Cross_month_transfer_counts_on_the_investment_account_date()
+    {
+        var checkingId = Guid.NewGuid();
+        var investmentId = Guid.NewGuid();
+        var outflow = Movement(checkingId, AccountKind.Checking, TransactionKind.Transfer, CashDirection.Outflow, 300m, "PIX ENVIADO", date: new DateOnly(2026, 1, 31));
+        var inflow = Movement(investmentId, AccountKind.Investment, TransactionKind.Transfer, CashDirection.Inflow, 300m, "TED RECEBIDA", date: new DateOnly(2026, 2, 1));
+        var links = new[] { Link(outflow.Id, inflow.Id, 300m) };
+
+        var january = ExternalContributionCalculator.Calculate([outflow, inflow], links, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31));
+        var february = ExternalContributionCalculator.Calculate([outflow, inflow], links, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28));
+        var both = ExternalContributionCalculator.Calculate([outflow, inflow], links, new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 28));
+
+        Assert.Equal(0m, january.Gross);
+        Assert.Equal(300m, february.Gross);
+        Assert.Equal(300m, both.Gross);
+        Assert.Equal(january.Gross + february.Gross, both.Gross);
     }
 
     [Fact]
@@ -121,8 +152,10 @@ public sealed class ExternalContributionCalculatorTests
         CashDirection direction,
         decimal amount,
         string description,
-        ReviewStatus review = ReviewStatus.Confirmed)
-        => new(Guid.NewGuid(), amount, kind, direction, accountId, accountKind, review, description, false);
+        ReviewStatus review = ReviewStatus.Confirmed,
+        DateOnly? date = null,
+        bool manualKind = false)
+        => new(Guid.NewGuid(), amount, kind, direction, accountId, accountKind, review, description, manualKind, date ?? new DateOnly(2026, 1, 10));
 
     private static ContributionLink Link(Guid leftId, Guid rightId, decimal amount)
         => new(leftId, rightId, ReconciliationKind.InternalTransfer, ReconciliationStatus.Confirmed, amount);

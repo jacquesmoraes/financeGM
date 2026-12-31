@@ -24,3 +24,11 @@ O indicador de aportes somava saídas de investimento e descontava entradas, mis
 
 - Gestão completa de ativos, rentabilidade, posição patrimonial e alocação permanece para a fase de investimentos.
 - Comparação mensal por cobertura de fechamento continua na etapa de fechamento.
+
+## Atualização da Etapa B
+
+- O indicador oficial de aportes mensais e anuais, do orçamento e das metas passa a ser o aporte líquido externo: bruto externo menos resgates externos. Bruto, resgates e líquido continuam disponíveis.
+- A data oficial do aporte é a entrada efetiva na conta de investimentos. A data oficial do resgate externo é a saída efetiva dessa conta. As datas originais dos dois lançamentos conciliados são preservadas.
+- Transferência que atravessa competências conta uma vez. A soma mensal precisa coincidir com o total anual.
+- Sem a data da conta de investimentos, o indicador fica parcial, salvo confirmação manual auditada da natureza, que aceita a data da conta operacional.
+- Aplicação, reaplicação, rendimento e resgate interno para o caixa da carteira não são novos aportes externos.

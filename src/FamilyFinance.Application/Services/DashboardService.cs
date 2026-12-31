@@ -215,8 +215,9 @@ public sealed class DashboardService
             return new ExternalContributionResult(0, 0, 0, false, 0, new HashSet<Guid>(), new HashSet<Guid>(), new HashSet<Guid>());
         }
 
-        var queryFilter = useCompetence
-            ? new TransactionFilter(
+        var query = TransactionQuery.Apply(
+            _db.Transactions,
+            new TransactionFilter(
                 null,
                 null,
                 filter.AccountId,
@@ -225,43 +226,34 @@ public sealed class DashboardService
                 null,
                 filter.CategoryId,
                 filter.InstitutionId,
-                filter.HolderUserId,
-                null,
-                null,
-                null,
-                period.FromCompetence,
-                period.ToCompetence)
-            : new TransactionFilter(
-                period.From,
-                period.To,
-                filter.AccountId,
-                null,
-                null,
-                null,
-                filter.CategoryId,
-                filter.InstitutionId,
-                filter.HolderUserId);
-        var periodTransactions = await TransactionQuery.Apply(_db.Transactions, queryFilter, accounts, cards)
-            .Where(x => x.AccountId != null)
-            .ToListAsync(cancellationToken);
-        var periodIds = periodTransactions.Select(x => x.Id).ToHashSet();
+                filter.HolderUserId),
+            accounts,
+            cards);
+        var transactions = await query.Where(x => x.AccountId != null && !x.IsReversed).ToListAsync(cancellationToken);
         var links = await _db.TransactionReconciliations
             .Where(x => x.Status == ReconciliationStatus.Confirmed && x.Kind == ReconciliationKind.InternalTransfer)
-            .Where(x => periodIds.Contains(x.LeftTransactionId) || periodIds.Contains(x.RightTransactionId))
             .ToListAsync(cancellationToken);
-        var relatedIds = links
+        var loadedIds = transactions.Select(x => x.Id).ToHashSet();
+        var counterpartIds = links
             .SelectMany(x => new[] { x.LeftTransactionId, x.RightTransactionId })
-            .Where(id => !periodIds.Contains(id))
+            .Where(id => !loadedIds.Contains(id))
             .Distinct()
             .ToList();
-        var related = relatedIds.Count == 0
-            ? []
-            : await _db.Transactions.Where(x => relatedIds.Contains(x.Id) && !x.IsReversed).ToListAsync(cancellationToken);
+        if (counterpartIds.Count > 0)
+        {
+            var counterparts = await _db.Transactions
+                .Where(x => counterpartIds.Contains(x.Id) && x.AccountId != null && !x.IsReversed)
+                .ToListAsync(cancellationToken);
+            transactions.AddRange(counterparts);
+        }
+
         var accountMap = accounts.ToDictionary(x => x.Id);
-        var movements = periodTransactions.Concat(related).Select(x => ContributionReviewService.ToMovement(x, accountMap)).ToList();
+        var movements = transactions.Select(x => ContributionReviewService.ToMovement(x, accountMap)).ToList();
         return ExternalContributionCalculator.Calculate(
             movements,
-            links.Select(x => new ContributionLink(x.LeftTransactionId, x.RightTransactionId, x.Kind, x.Status, x.Amount)).ToList());
+            links.Select(x => new ContributionLink(x.LeftTransactionId, x.RightTransactionId, x.Kind, x.Status, x.Amount)).ToList(),
+            period.From,
+            period.To);
     }
 
     private async Task<List<MovementSlice>> LoadPeriodSlicesAsync(
@@ -644,12 +636,7 @@ public sealed class DashboardService
 
         if (contributions.IsPartial)
         {
-            notes.Add("O indicador de aportes está parcial: há lançamentos sem informação suficiente para distinguir aporte externo, resgate ou movimento interno. Essas pendências ficam disponíveis para revisão.");
-        }
-
-        if (accounts.Any(x => x.Kind == AccountKind.Investment && x.IsActive))
-        {
-            notes.Add("Compra de ativo com saldo já na corretora e rentabilidade da posição ficam para a fase de investimentos.");
+            notes.Add("O indicador de aportes está parcial: há lançamentos sem informação suficiente para distinguir aporte externo, resgate ou movimento interno, ou falta a data de entrada na conta de investimentos. Essas pendências ficam disponíveis para revisão ou confirmação manual.");
         }
 
         await Task.CompletedTask;

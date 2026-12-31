@@ -67,7 +67,7 @@ public sealed class QuestPdfReportRendererTests
                     Guid.NewGuid())
             ],
             new BudgetReportSectionDto(false, "Ainda não há orçamento gravado para este período.", null, 10.50m, null, null, null, 0m, null, 0m),
-            new InvestmentReportSectionDto(false, "Ainda não há posição de investimentos confirmada.", null, null, null, 0m, null, null),
+            new InvestmentReportSectionDto(false, "Ainda não há posição de investimentos confirmada.", null, null, null, 0m, 0m, null, null),
             new NetWorthReportSectionDto(false, "Ainda não há patrimônio líquido para este período.", null, null, null, null, null),
             new GoalsReportSectionDto(false, "Ainda não há meta cadastrada para este período.", 0, 0, []));
 

@@ -12,7 +12,8 @@ public sealed record ContributionMovement(
     AccountKind? AccountKind,
     ReviewStatus ReviewStatus,
     string NormalizedDescription,
-    bool ManualKind);
+    bool ManualKind,
+    DateOnly TransactionDate);
 
 public sealed record ContributionLink(
     Guid LeftId,
@@ -29,19 +30,24 @@ public sealed record ExternalContributionResult(
     int PendingCount,
     IReadOnlySet<Guid> GrossIds,
     IReadOnlySet<Guid> RedemptionIds,
-    IReadOnlySet<Guid> PendingIds);
+    IReadOnlySet<Guid> PendingIds,
+    int MissingInvestmentDateCount = 0,
+    IReadOnlySet<Guid>? MissingInvestmentDateIds = null);
 
 public static class ExternalContributionCalculator
 {
     public static ExternalContributionResult Calculate(
         IReadOnlyList<ContributionMovement> movements,
-        IReadOnlyList<ContributionLink> links)
+        IReadOnlyList<ContributionLink> links,
+        DateOnly? from = null,
+        DateOnly? to = null)
     {
         var byId = movements.ToDictionary(x => x.Id);
         var consumed = new HashSet<Guid>();
         var grossIds = new HashSet<Guid>();
         var redemptionIds = new HashSet<Guid>();
         var pendingIds = new HashSet<Guid>();
+        var missingDateIds = new HashSet<Guid>();
         decimal gross = 0;
         decimal redemptions = 0;
 
@@ -62,18 +68,24 @@ public static class ExternalContributionCalculator
                 continue;
             }
 
+            var investment = leftInvestment ? left : right;
+            if (!InPeriod(investment.TransactionDate, from, to))
+            {
+                continue;
+            }
+
             var operating = leftInvestment ? right : left;
             if (operating.Direction == CashDirection.Outflow)
             {
                 gross += amount;
                 grossIds.Add(operating.Id);
-                grossIds.Add(leftInvestment ? left.Id : right.Id);
+                grossIds.Add(investment.Id);
             }
             else
             {
                 redemptions += amount;
                 redemptionIds.Add(operating.Id);
-                redemptionIds.Add(leftInvestment ? left.Id : right.Id);
+                redemptionIds.Add(investment.Id);
             }
         }
 
@@ -93,6 +105,11 @@ public static class ExternalContributionCalculator
 
             if (IsOperatingAccount(movement.AccountKind) && movement.Kind == TransactionKind.Investment)
             {
+                if (!InPeriod(movement.TransactionDate, from, to))
+                {
+                    continue;
+                }
+
                 if (movement.Direction == CashDirection.Outflow)
                 {
                     gross += movement.Amount;
@@ -104,24 +121,47 @@ public static class ExternalContributionCalculator
                     redemptionIds.Add(movement.Id);
                 }
 
+                if (!movement.ManualKind)
+                {
+                    missingDateIds.Add(movement.Id);
+                }
+
                 continue;
             }
 
-            if (NeedsContributionReview(movement))
+            if (NeedsContributionReview(movement) && InPeriod(movement.TransactionDate, from, to))
             {
                 pendingIds.Add(movement.Id);
             }
         }
 
+        var pendingCount = pendingIds.Count + missingDateIds.Count;
         return new ExternalContributionResult(
             gross,
             redemptions,
             gross - redemptions,
-            pendingIds.Count > 0,
-            pendingIds.Count,
+            pendingCount > 0,
+            pendingCount,
             grossIds,
             redemptionIds,
-            pendingIds);
+            pendingIds,
+            missingDateIds.Count,
+            missingDateIds);
+    }
+
+    public static DateOnly RecognitionDate(ContributionMovement movement, ContributionMovement? counterpart)
+    {
+        if (movement.AccountKind == AccountKind.Investment)
+        {
+            return movement.TransactionDate;
+        }
+
+        if (counterpart?.AccountKind == AccountKind.Investment)
+        {
+            return counterpart.TransactionDate;
+        }
+
+        return movement.TransactionDate;
     }
 
     public static bool IsOperatingAccount(AccountKind? kind) =>
@@ -152,4 +192,7 @@ public static class ExternalContributionCalculator
             && movement.Kind is TransactionKind.Investment or TransactionKind.Transfer or TransactionKind.Other
             && !movement.ManualKind;
     }
+
+    private static bool InPeriod(DateOnly date, DateOnly? from, DateOnly? to)
+        => (from is null || date >= from) && (to is null || date <= to);
 }

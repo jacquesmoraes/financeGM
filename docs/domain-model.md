@@ -56,11 +56,11 @@ A Fase 6 persiste MonthlyClose. Os documentos esperados do mês saem das contas 
 
 A Fase 7 não cria entidades novas. Os relatórios mensais e anuais agregam lançamentos confirmados e apontam cada linha para categoria, registro importado e documento de origem.
 
-O orçamento persiste MonthlyBudget, BudgetCategoryLimit e AnnualBudget. Os limites só entram depois de gravados. O realizado usa despesas da competência e aportes brutos externos.
+O orçamento persiste MonthlyBudget, BudgetCategoryLimit e AnnualBudget. Os limites só entram depois de gravados. O realizado usa despesas da competência e aportes líquidos externos.
 
-A carteira persiste InvestmentAsset, InvestmentPosition e InvestmentTransaction. A posição confirmada não vira lançamento de caixa. Quantidade, valor aplicado e classe só entram quando o arquivo os informa.
+A carteira persiste InvestmentAsset, InvestmentPosition, InvestmentPositionSnapshot e InvestmentTransaction. A posição confirmada não vira lançamento de caixa. Quantidade, valor aplicado e classe só entram quando o arquivo os informa. Cada conta e data tem uma versão vigente; substituições preservam o histórico. Aportes oficiais usam a data da conta de investimentos quando a transferência está conciliada.
 
-O patrimônio persiste PatrimonialAsset, AssetValuation, Liability e LiabilityValuation. Investimentos e saldos de conta corrente ou poupança entram por referência. A conta de investimentos não soma de novo o caixa já incluído na carteira.
+O patrimônio persiste PatrimonialAsset, AssetValuation, Liability e LiabilityValuation. Investimentos e saldos de conta corrente ou poupança entram por referência. A conta de investimentos não soma de novo o caixa já incluído na carteira. Transferência conciliada em trânsito entra como valor referenciado até a data da segunda ponta.
 
 As metas persistem FinancialGoal e GoalProgress. O progresso automático usa despesas, aportes, patrimônio e passivos já confirmados. Metas qualitativas e recorrentes usam acompanhamento manual. A reserva de emergência só recebe valor depois da confirmação do usuário.
 

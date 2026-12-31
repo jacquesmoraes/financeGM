@@ -246,6 +246,30 @@
       </article>
     }
 
+    @if (replacement(); as comparison) {
+      @if (comparison.items.length > 0) {
+        <article class="card stack">
+          <h2>Comparação da posição</h2>
+          @for (item of comparison.items; track item.accountId + item.referenceDate) {
+            <p>
+              {{ item.accountName }} · {{ item.referenceDate | date:'dd/MM/yyyy' }}
+              · vigente {{ item.currentMarketValue | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+              · nova {{ item.incomingMarketValue | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+            </p>
+            @if (item.requiresReplacement) {
+              <p class="muted">Já existe posição vigente nesta conta e data. A confirmação substitui a versão anterior e preserva o histórico.</p>
+            }
+          }
+          @if (comparison.requiresReplacement) {
+            <label>
+              <input type="checkbox" [checked]="replacePositions()" (change)="replacePositions.set($any($event.target).checked)">
+              Confirmo a substituição explícita da posição vigente.
+            </label>
+          }
+        </article>
+      }
+    }
+
     <div class="actions">
       @if (batch.status === 'Preview') {
         <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="confirm()">Confirmar importação</button>

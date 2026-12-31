@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -68,26 +69,124 @@ public sealed class InvestmentTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Empty(overview.Holdings);
     }
 
-    private async Task<ImportPreviewDto> ImportPositionAsync(HttpClient client)
+    [Fact]
+    public async Task Second_position_for_the_same_account_and_date_requires_explicit_replacement()
     {
-        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
-        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
-            institutions!.First(x => x.Code == "XP").Id,
-            "Investimentos XP",
-            AccountKind.Investment,
-            AccountOwnership.Joint,
-            null), JsonOptions);
-        accountResponse.EnsureSuccessStatusCode();
-        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var client = await AuthenticatedClientAsync();
+        await ImportPositionAsync(client, 150.00m, "posicao-a.xlsx");
+
+        var second = await UploadPositionAsync(client, 150.00m, "posicao-b.xlsx");
+        var blocked = await client.PostAsync($"/api/imports/{second.Id}/confirm", null);
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, blocked.StatusCode);
+
+        var overview = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.Equal(150.00m, overview!.MarketValue);
+
+        var preview = await client.GetFromJsonAsync<PositionReplacementPreviewDto>($"/api/imports/{second.Id}/position-replacement", JsonOptions);
+        Assert.True(preview!.RequiresReplacement);
+
+        (await client.PostAsync($"/api/imports/{second.Id}/confirm?replacePositions=true", null)).EnsureSuccessStatusCode();
+        var replaced = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.Equal(150.00m, replaced!.MarketValue);
+
+        (await client.PostAsync($"/api/imports/{second.Id}/reverse", null)).EnsureSuccessStatusCode();
+        var restored = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.Equal(150.00m, restored!.MarketValue);
+        Assert.True(restored.HasPositions);
+    }
+
+    [Fact]
+    public async Task Unrecognized_xp_section_keeps_the_position_from_being_treated_as_fully_checked()
+    {
+        var client = await AuthenticatedClientAsync();
+        await ImportPositionAsync(client, 150.00m, "posicao-incompleta.xlsx", includeUnknownSection: true);
+        var overview = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.True(overview!.HasIncompletePositions);
+        Assert.Null(overview.PeriodReturnPercent);
+
+        var history = await client.GetFromJsonAsync<List<PositionSnapshotHistoryDto>>("/api/investments/positions/history", JsonOptions);
+        var current = Assert.Single(history!, x => x.IsCurrent);
+        Assert.Equal("IncompleteUnrecognizedSection", current.Completeness);
+        (await client.PostAsync($"/api/investments/positions/{current.Id}/validate-completeness", null)).EnsureSuccessStatusCode();
+
+        var validated = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.False(validated!.HasIncompletePositions);
+    }
+
+    [Fact]
+    public async Task Return_uses_financial_wealth_and_requires_two_distinct_positions()
+    {
+        var client = await AuthenticatedClientAsync();
+        await ImportPositionAsync(client, 150.00m, "posicao-janeiro.xlsx", referenceDate: "15/01/2026");
+        var first = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments", JsonOptions);
+        Assert.Null(first!.PeriodReturnPercent);
+
+        await ImportPositionAsync(
+            client,
+            140.00m,
+            "posicao-fevereiro.xlsx",
+            availableCash: 30.00m,
+            applied: 80.00m,
+            stockValue: 50.00m,
+            referenceDate: "15/02/2026");
+
+        var overview = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments?asOf=2026-02-28", JsonOptions);
+        Assert.Equal(140.00m, overview!.MarketValue);
+        Assert.Equal(30.00m, overview.AvailableCash);
+        Assert.Equal(170.00m, overview.FinancialWealth);
+        Assert.Equal(0m, overview.PeriodGain);
+        Assert.Equal(0m, overview.PeriodReturnPercent);
+    }
+
+    private async Task<ImportPreviewDto> ImportPositionAsync(
+        HttpClient client,
+        decimal invested = 150.00m,
+        string fileName = "posicao.xlsx",
+        bool includeUnknownSection = false,
+        decimal availableCash = 20.00m,
+        decimal applied = 90.00m,
+        decimal stockValue = 50.00m,
+        string referenceDate = "15/01/2026")
+    {
+        var preview = await UploadPositionAsync(client, invested, fileName, includeUnknownSection, availableCash, applied, stockValue, referenceDate);
+        (await client.PostAsync($"/api/imports/{preview.Id}/confirm", null)).EnsureSuccessStatusCode();
+        return preview;
+    }
+
+    private async Task<ImportPreviewDto> UploadPositionAsync(
+        HttpClient client,
+        decimal invested,
+        string fileName,
+        bool includeUnknownSection = false,
+        decimal availableCash = 20.00m,
+        decimal applied = 90.00m,
+        decimal stockValue = 50.00m,
+        string referenceDate = "15/01/2026")
+    {
+        var accounts = await client.GetFromJsonAsync<List<AccountDto>>("/api/accounts", JsonOptions);
+        var account = accounts!.FirstOrDefault(x => x.Kind == AccountKind.Investment);
+        if (account is null)
+        {
+            var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+            var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+                institutions!.First(x => x.Code == "XP").Id,
+                "Investimentos XP",
+                AccountKind.Investment,
+                AccountOwnership.Joint,
+                null), JsonOptions);
+            accountResponse.EnsureSuccessStatusCode();
+            account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        }
 
         using var workbook = new ClosedXML.Excel.XLWorkbook();
         var sheet = workbook.AddWorksheet("Sua carteira");
         sheet.Range("F1:G1").Merge();
-        sheet.Cell(1, 6).Value = "Conta: 000 | 15/01/2026, 10:00";
+        sheet.Cell(1, 6).Value = $"Conta: 000 | {referenceDate}, 10:00";
+        sheet.Cell(3, 1).Value = fileName;
         sheet.Cell(3, 2).Value = "Total investido";
         sheet.Cell(3, 3).Value = "Saldo Disponível";
-        sheet.Cell(4, 2).Value = "150,00";
-        sheet.Cell(4, 3).Value = "20,00";
+        sheet.Cell(4, 2).Value = invested.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+        sheet.Cell(4, 3).Value = availableCash.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
         sheet.Range("A6:F6").Merge();
         sheet.Cell(6, 1).Value = "Fundos de Investimentos";
         sheet.Cell(8, 1).Value = "10% | Renda Fixa";
@@ -96,8 +195,8 @@ public sealed class InvestmentTests : IClassFixture<ApiFactory>, IAsyncLifetime
         sheet.Cell(8, 6).Value = "Valor aplicado";
         sheet.Cell(8, 7).Value = "Saldo líquido";
         sheet.Cell(9, 1).Value = "Fundo Sintetico RF";
-        sheet.Cell(9, 4).Value = "100,00";
-        sheet.Cell(9, 6).Value = "90,00";
+        sheet.Cell(9, 4).Value = (invested - stockValue).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+        sheet.Cell(9, 6).Value = applied.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
         sheet.Cell(9, 7).Value = "95,00";
         sheet.Range("A12:F12").Merge();
         sheet.Cell(12, 1).Value = "Ações";
@@ -106,22 +205,26 @@ public sealed class InvestmentTests : IClassFixture<ApiFactory>, IAsyncLifetime
         sheet.Cell(14, 3).Value = "% Alocação";
         sheet.Cell(14, 7).Value = "Qtd. total";
         sheet.Cell(15, 1).Value = "ABCD3";
-        sheet.Cell(15, 2).Value = "50,00";
+        sheet.Cell(15, 2).Value = stockValue.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
         sheet.Cell(15, 7).Value = "5";
+        if (includeUnknownSection)
+        {
+            sheet.Range("A18:F18").Merge();
+            sheet.Cell(18, 1).Value = "Tesouro Direto";
+        }
+
         await using var xlsx = new MemoryStream();
         workbook.SaveAs(xlsx);
 
         using var content = new MultipartFormDataContent();
         var file = new ByteArrayContent(xlsx.ToArray());
         file.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        content.Add(file, "files", "posicao.xlsx");
+        content.Add(file, "files", fileName);
         content.Add(new StringContent(account!.Id.ToString()), "accountId");
         content.Add(new StringContent(nameof(FinancialDocumentType.InvestmentPosition)), "documentType");
         var upload = await client.PostAsync("/api/imports", content);
         upload.EnsureSuccessStatusCode();
-        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
-        (await client.PostAsync($"/api/imports/{preview!.Id}/confirm", null)).EnsureSuccessStatusCode();
-        return preview;
+        return (await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions))!;
     }
 
     private async Task<HttpClient> AuthenticatedClientAsync()

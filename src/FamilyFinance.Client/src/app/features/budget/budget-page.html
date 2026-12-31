@@ -47,7 +47,7 @@
         }
       </article>
       <article class="card">
-        <p class="muted">Aportes do mês</p>
+        <p class="muted">Aportes líquidos do mês</p>
         <h2>{{ data.realizedContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
         @if (data.monthlyContributionTarget !== null) {
           <p class="muted">Meta {{ data.monthlyContributionTarget | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
@@ -69,7 +69,7 @@
         }
       </article>
       <article class="card">
-        <p class="muted">Aportes do ano</p>
+        <p class="muted">Aportes líquidos do ano</p>
         <h2>{{ data.realizedAnnualContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
         @if (data.annualContributionTarget !== null) {
           <p class="muted">Meta {{ data.annualContributionTarget | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>

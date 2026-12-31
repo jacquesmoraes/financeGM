@@ -272,10 +272,23 @@ public sealed class NetWorthService
             notes.Add($"{missingLiabilityValuations} passivo(s) ativo(s) ainda não têm saldo até esta data.");
         }
 
+        var inTransit = await ResolveInTransitAsync(asOf, cancellationToken);
+        if (inTransit != 0m)
+        {
+            referenced.Add(new ReferencedItemDto(
+                "InTransit",
+                null,
+                "Transferência em trânsito",
+                inTransit,
+                asOf,
+                "Valor já saiu de uma conta e ainda não entrou na outra. Evita queda patrimonial artificial entre as duas datas."));
+            notes.Add("Há transferência conciliada com datas diferentes nas duas contas. O valor em trânsito entra no patrimônio até a segunda ponta.");
+        }
+
         var manualAssets = valuedAssets.Where(x => x.Valuation is not null).Sum(x => x.Valuation!.Amount);
         var manualLiabilities = valuedLiabilities.Where(x => x.Valuation is not null).Sum(x => x.Valuation!.Amount);
         var bankCash = bank.Items.Count == 0 ? (decimal?)null : bank.Items.Sum(x => x.Amount);
-        var totalAssets = (bankCash ?? 0m) + (investments ?? 0m) + manualAssets;
+        var totalAssets = (bankCash ?? 0m) + (investments ?? 0m) + manualAssets + inTransit;
         var totalLiabilities = manualLiabilities;
         var hasData = bankCash is not null
             || investments is not null
@@ -533,6 +546,51 @@ public sealed class NetWorthService
                 ["amount"] = ["Informe o valor e a data da avaliação."]
             });
         }
+    }
+
+    private async Task<decimal> ResolveInTransitAsync(DateOnly asOf, CancellationToken cancellationToken)
+    {
+        var accounts = await _db.Accounts.ToDictionaryAsync(x => x.Id, cancellationToken);
+        var links = await _db.TransactionReconciliations
+            .Where(x => x.Status == ReconciliationStatus.Confirmed && x.Kind == ReconciliationKind.InternalTransfer)
+            .ToListAsync(cancellationToken);
+        if (links.Count == 0)
+        {
+            return 0m;
+        }
+
+        var ids = links.SelectMany(x => new[] { x.LeftTransactionId, x.RightTransactionId }).Distinct().ToList();
+        var transactions = await _db.Transactions
+            .Where(x => ids.Contains(x.Id) && !x.IsReversed)
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+        decimal total = 0m;
+        foreach (var link in links)
+        {
+            if (!transactions.TryGetValue(link.LeftTransactionId, out var left)
+                || !transactions.TryGetValue(link.RightTransactionId, out var right)
+                || left.AccountId is not Guid leftAccountId
+                || right.AccountId is not Guid rightAccountId
+                || !accounts.ContainsKey(leftAccountId)
+                || !accounts.ContainsKey(rightAccountId))
+            {
+                continue;
+            }
+
+            if (left.TransactionDate == right.TransactionDate
+                || leftAccountId == rightAccountId)
+            {
+                continue;
+            }
+
+            var earlier = left.TransactionDate < right.TransactionDate ? left.TransactionDate : right.TransactionDate;
+            var later = left.TransactionDate < right.TransactionDate ? right.TransactionDate : left.TransactionDate;
+            if (asOf >= earlier && asOf < later)
+            {
+                total += link.Amount > 0 ? link.Amount : Math.Min(left.Amount, right.Amount);
+            }
+        }
+
+        return total;
     }
 
     private static AssetValuation? LatestAssetValuation(PatrimonialAsset asset, DateOnly asOf)
