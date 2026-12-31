@@ -12,6 +12,7 @@ A reserva manual e as metas sem recorrência mensal usavam o acompanhamento mais
 
 - O acompanhamento manual e a reserva sem bem vinculado usam o último registro até a data de referência do relatório.
 - Um relatório histórico não trata como concluída uma meta marcada só depois daquela data.
+- Contador, status, progresso e PDF usam só o que já valia na data de referência. Meta automática não aceita conclusão manual no lugar de cobertura e fechamento.
 - Bem, passivo ou conta com valor declarado até a data de referência continua no patrimônio daquela data, mesmo que hoje esteja inativo.
 - Item criado depois da data de referência só entra se já houver avaliação ou saldo até essa data.
 - CSV e JSON exportam valor absoluto, direção (`Inflow`/`Outflow`) e moeda. A ida e a volta de uma transferência ficam distinguíveis.

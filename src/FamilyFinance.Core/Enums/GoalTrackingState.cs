@@ -6,5 +6,6 @@ public enum GoalTrackingState
     WithinTargetSoFar = 2,
     Achieved = 3,
     Exceeded = 4,
-    Manual = 5
+    Manual = 5,
+    BelowTarget = 6
 }

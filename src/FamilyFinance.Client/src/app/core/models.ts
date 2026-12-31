@@ -13,7 +13,7 @@ export type GoalMetric =
   | 'NetWorth'
   | 'EmergencyReserve';
 export type GoalStatus = 'Open' | 'InProgress' | 'Completed' | 'Cancelled';
-export type GoalTrackingState = 'InsufficientData' | 'WithinTargetSoFar' | 'Achieved' | 'Exceeded' | 'Manual';
+export type GoalTrackingState = 'InsufficientData' | 'WithinTargetSoFar' | 'Achieved' | 'Exceeded' | 'Manual' | 'BelowTarget';
 export type GoalRecurrence = 'None' | 'Monthly';
 export type AccountOwnership = 'Individual' | 'Joint';
 export type InvitationStatus = 'Pending' | 'Accepted' | 'Revoked' | 'Expired';
@@ -564,6 +564,8 @@ export interface BudgetOverviewDto {
   overBudgetCategories: BudgetCategoryStatusDto[];
   evolution: BudgetMonthPointDto[];
   notes: string[];
+  monthClosed: boolean;
+  yearClosed: boolean;
 }
 
 export interface BudgetReportSectionDto {

@@ -31,6 +31,10 @@ public sealed class QuestPdfReportRenderer : IReportPdfRenderer
                     column.Item().Text(report.Kind == "Annual" ? "Relatório anual" : "Relatório mensal").FontSize(20).SemiBold();
                     column.Item().Text($"{report.PeriodLabel} · visão {(report.View == "Cash" ? "caixa" : "competência")}")
                         .FontColor(Colors.Grey.Darken1);
+                    if (report.IndicatorsPartial)
+                    {
+                        column.Item().Text("Indicadores parciais neste período.").FontColor(Colors.Orange.Darken2);
+                    }
                 });
                 page.Content().PaddingTop(16).Column(column =>
                 {

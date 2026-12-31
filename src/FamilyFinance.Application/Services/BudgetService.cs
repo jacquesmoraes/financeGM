@@ -3,6 +3,7 @@ using FamilyFinance.Application.Common;
 using FamilyFinance.Application.Contracts;
 using FamilyFinance.Core.Budget;
 using FamilyFinance.Core.Entities;
+using FamilyFinance.Core.Enums;
 using FamilyFinance.Core.Reporting;
 using Microsoft.EntityFrameworkCore;
 
@@ -85,6 +86,13 @@ public sealed class BudgetService
                 ? "Projeção linear pelo ritmo atual do mês. Não substitui o realizado."
                 : "Mês encerrado: a projeção coincide com o realizado.";
 
+        var closedMonths = await _db.MonthlyCloses
+            .Where(x => x.Status == MonthlyCloseStatus.Closed && x.CompetenceMonth.StartsWith($"{year:D4}-"))
+            .Select(x => x.CompetenceMonth)
+            .ToListAsync(cancellationToken);
+        var monthClosed = closedMonths.Contains(month);
+        var yearClosed = Enumerable.Range(1, 12).All(current => closedMonths.Contains($"{year:D4}-{current:D2}"));
+
         return new BudgetOverviewDto(
             month,
             year,
@@ -109,7 +117,9 @@ public sealed class BudgetService
             categoryRows,
             overBudget,
             await EvolutionAsync(year, monthNumber, cancellationToken),
-            notes);
+            notes,
+            monthClosed,
+            yearClosed);
     }
 
     public async Task<BudgetOverviewDto> UpsertAsync(UpsertBudgetRequest request, CancellationToken cancellationToken)

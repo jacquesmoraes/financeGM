@@ -58,9 +58,6 @@ public sealed class GoalService
         var monthDashboard = await _dashboard.GetAsync(
             new DashboardFilter(selectedYear, selectedMonth, null, null, null, null, null, null, null, "Competence"),
             cancellationToken);
-        var annualDashboard = await _dashboard.GetAsync(
-            new DashboardFilter(selectedYear, null, null, null, null, null, null, null, null, "Competence"),
-            cancellationToken);
         var asOf = new DateOnly(selectedYear, selectedMonth, DateTime.DaysInMonth(selectedYear, selectedMonth));
         if (asOf > today)
         {
@@ -72,13 +69,16 @@ public sealed class GoalService
         var monthEnd = new DateOnly(selectedYear, selectedMonth, DateTime.DaysInMonth(selectedYear, selectedMonth));
         var monthCovered = await _coverage.PeriodHasCoverageAsync(monthStart, monthEnd, cancellationToken);
         var yearCovered = await _coverage.PeriodHasCoverageAsync(new DateOnly(selectedYear, 1, 1), new DateOnly(selectedYear, 12, 31), cancellationToken);
+        var yearToDateEnd = asOf < monthStart ? monthStart : asOf;
+        var yearToDateCovered = await _coverage.PeriodHasCoverageAsync(new DateOnly(selectedYear, 1, 1), yearToDateEnd, cancellationToken);
+        var yearToDateContributions = await SumContributionsAsync(selectedYear, selectedMonth, cancellationToken);
         var closedMonths = await _db.MonthlyCloses
             .Where(x => x.Status == MonthlyCloseStatus.Closed && x.CompetenceMonth.StartsWith($"{selectedYear:D4}-"))
             .Select(x => x.CompetenceMonth)
             .ToListAsync(cancellationToken);
         var monthClosed = closedMonths.Contains($"{selectedYear:D4}-{selectedMonth:D2}");
         var yearClosed = Enumerable.Range(1, 12).All(month => closedMonths.Contains($"{selectedYear:D4}-{month:D2}"));
-        var items = goals.Select(goal => ToDto(goal, selectedMonth, asOf, today, monthDashboard, annualDashboard, netWorth, assets, liabilities, monthCovered, yearCovered, monthClosed, yearClosed)).ToList();
+        var items = goals.Select(goal => ToDto(goal, selectedMonth, asOf, today, monthDashboard, yearToDateContributions, netWorth, assets, liabilities, monthCovered, yearToDateCovered, yearCovered, monthClosed, yearClosed)).ToList();
         var active = items.Where(x => x.IsActive && x.Status != GoalStatus.Cancelled).ToList();
         var notes = new List<string>
         {
@@ -102,7 +102,7 @@ public sealed class GoalService
             selectedMonth,
             items.Count > 0,
             active.Count,
-            active.Count(x => x.Met || x.Status == GoalStatus.Completed),
+            active.Count(x => x.Met),
             active.Count(x => x.Automatic),
             items,
             notes);
@@ -135,6 +135,7 @@ public sealed class GoalService
         await ValidationHelper.ValidateAsync(_goalValidator, request, cancellationToken);
         await EnsureLinksAsync(request, cancellationToken);
         EnsureTargetRules(request);
+        EnsureManualStatusRules(request);
         var now = DateTimeOffset.UtcNow;
         var entity = new FinancialGoal
         {
@@ -155,6 +156,7 @@ public sealed class GoalService
         await ValidationHelper.ValidateAsync(_goalValidator, request, cancellationToken);
         await EnsureLinksAsync(request, cancellationToken);
         EnsureTargetRules(request);
+        EnsureManualStatusRules(request);
         var entity = await _db.FinancialGoals.FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new NotFoundException("Meta não encontrada.");
         Apply(entity, request, DateTimeOffset.UtcNow);
@@ -169,6 +171,14 @@ public sealed class GoalService
         await ValidationHelper.ValidateAsync(_progressValidator, request, cancellationToken);
         var entity = await _db.FinancialGoals.Include(x => x.ProgressEntries).FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new NotFoundException("Meta não encontrada.");
+        if (request.Completed && IsAutomatic(entity.Metric))
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["completed"] = ["Meta automática só fica concluída com cobertura e fechamento do período."]
+            });
+        }
+
         var now = DateTimeOffset.UtcNow;
         var existing = entity.ProgressEntries.FirstOrDefault(x => x.ReferenceDate == request.ReferenceDate);
         if (existing is null)
@@ -215,11 +225,12 @@ public sealed class GoalService
         DateOnly asOf,
         DateOnly today,
         DashboardDto monthDashboard,
-        DashboardDto annualDashboard,
+        decimal yearToDateContributions,
         NetWorthOverviewDto netWorth,
         IReadOnlyDictionary<Guid, string> assets,
         IReadOnlyDictionary<Guid, string> liabilities,
         bool monthCovered,
+        bool yearToDateCovered,
         bool yearCovered,
         bool monthClosed,
         bool yearClosed)
@@ -229,13 +240,14 @@ public sealed class GoalService
             .OrderByDescending(x => x.ReferenceDate)
             .Select(x => new GoalProgressDto(x.Id, x.ReferenceDate, x.Amount, x.Completed, x.Note))
             .ToList();
-        var evaluation = Evaluate(goal, month, asOf, today, monthDashboard, annualDashboard, netWorth, monthCovered, yearCovered, monthClosed, yearClosed);
+        var evaluation = Evaluate(goal, month, asOf, today, monthDashboard, yearToDateContributions, netWorth, monthCovered, yearToDateCovered, yearCovered, monthClosed, yearClosed);
+        var status = StatusAsOf(goal, evaluation);
         return new GoalDto(
             goal.Id,
             goal.Name,
             goal.Kind,
             goal.Metric,
-            goal.Status,
+            status,
             goal.Recurrence,
             goal.Year,
             goal.TargetAmount,
@@ -251,7 +263,7 @@ public sealed class GoalService
             evaluation.HasSufficientData,
             evaluation.CurrentAmount,
             evaluation.ProgressPercent,
-            evaluation.Met || (goal.Status == GoalStatus.Completed && asOf >= today),
+            evaluation.Met,
             evaluation.TrackingState,
             evaluation.Note,
             progress);
@@ -263,9 +275,10 @@ public sealed class GoalService
         DateOnly asOf,
         DateOnly today,
         DashboardDto monthDashboard,
-        DashboardDto annualDashboard,
+        decimal yearToDateContributions,
         NetWorthOverviewDto netWorth,
         bool monthCovered,
+        bool yearToDateCovered,
         bool yearCovered,
         bool monthClosed,
         bool yearClosed)
@@ -291,10 +304,10 @@ public sealed class GoalService
                 "Sem dados suficientes: a cobertura documental desta competência ainda não está completa."),
             GoalMetric.AnnualContributions => EvaluateFloor(
                 goal.TargetAmount,
-                yearCovered ? annualDashboard.Contributions : null,
-                yearClosed,
+                yearToDateCovered ? yearToDateContributions : null,
+                yearClosed && yearCovered,
                 "Aportes líquidos do ano",
-                "Sem dados suficientes: a cobertura documental deste ano ainda não está completa."),
+                "Sem dados suficientes: a cobertura documental do ano até esta competência ainda não está completa."),
             GoalMetric.LiabilityPayoff => EvaluatePayoff(goal, netWorth),
             GoalMetric.NetWorth => EvaluateFloor(
                 goal.TargetAmount,
@@ -356,7 +369,7 @@ public sealed class GoalService
                 current,
                 progress,
                 false,
-                GoalTrackingState.WithinTargetSoFar,
+                periodClosed ? GoalTrackingState.BelowTarget : GoalTrackingState.WithinTargetSoFar,
                 periodClosed ? $"{label} ainda abaixo da meta." : $"{label} ainda abaixo da meta até o momento.");
         }
 
@@ -436,11 +449,10 @@ public sealed class GoalService
             : goal.ProgressEntries.Where(x => x.ReferenceDate <= asOf).OrderByDescending(x => x.ReferenceDate).FirstOrDefault();
         if (latest is null)
         {
-            var completedNow = goal.Status == GoalStatus.Completed && asOf >= today;
-            return new Evaluation(false, false, null, null, completedNow, GoalTrackingState.Manual, "Acompanhamento manual. Registre o andamento quando houver novidade.");
+            return new Evaluation(false, false, null, null, false, GoalTrackingState.Manual, "Acompanhamento manual. Registre o andamento quando houver novidade.");
         }
 
-        var completed = latest.Completed || (goal.Status == GoalStatus.Completed && asOf >= today);
+        var completed = latest.Completed;
         decimal? percent = completed
             ? 100m
             : latest.Amount is decimal amount && goal.TargetAmount is decimal target
@@ -468,6 +480,49 @@ public sealed class GoalService
             throw new NotFoundException("Passivo vinculado não encontrado.");
         }
     }
+
+    private async Task<decimal> SumContributionsAsync(int year, int throughMonth, CancellationToken cancellationToken)
+    {
+        decimal total = 0;
+        for (var month = 1; month <= throughMonth; month++)
+        {
+            var dashboard = await _dashboard.GetAsync(
+                new DashboardFilter(year, month, null, null, null, null, null, null, null, "Competence"),
+                cancellationToken);
+            total += dashboard.Contributions;
+        }
+
+        return total;
+    }
+
+    private static GoalStatus StatusAsOf(FinancialGoal goal, Evaluation evaluation)
+    {
+        if (goal.Status == GoalStatus.Cancelled)
+        {
+            return GoalStatus.Cancelled;
+        }
+
+        if (evaluation.Met)
+        {
+            return GoalStatus.Completed;
+        }
+
+        return goal.Status == GoalStatus.Completed ? GoalStatus.InProgress : goal.Status;
+    }
+
+    private static void EnsureManualStatusRules(UpsertGoalRequest request)
+    {
+        var metric = request.Kind == GoalKind.Financial ? request.Metric : GoalMetric.Manual;
+        if (request.Status == GoalStatus.Completed && IsAutomatic(metric))
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["status"] = ["Meta automática só fica concluída com cobertura e fechamento do período."]
+            });
+        }
+    }
+
+    private static bool IsAutomatic(GoalMetric metric) => metric != GoalMetric.Manual;
 
     private static void EnsureTargetRules(UpsertGoalRequest request)
     {

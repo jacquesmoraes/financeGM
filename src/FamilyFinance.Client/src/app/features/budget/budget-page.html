@@ -60,8 +60,10 @@
               <p class="muted">Falta {{ data.remainingContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
             } @else if (data.remainingContributions < 0) {
               <p class="muted">Acima da meta {{ -data.remainingContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-            } @else {
+            } @else if (data.monthClosed) {
               <p class="muted">Meta atingida</p>
+            } @else {
+              <p class="muted">Meta alcançada até o momento</p>
             }
           }
         } @else {
@@ -82,8 +84,10 @@
               <p class="muted">Falta {{ data.remainingAnnualContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
             } @else if (data.remainingAnnualContributions < 0) {
               <p class="muted">Acima da meta {{ -data.remainingAnnualContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-            } @else {
+            } @else if (data.yearClosed) {
               <p class="muted">Meta atingida</p>
+            } @else {
+              <p class="muted">Meta alcançada até o momento</p>
             }
           }
         } @else {

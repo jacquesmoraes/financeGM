@@ -161,7 +161,8 @@ public sealed class DashboardService
         var previous = await LoadCompetenceSlicesAsync(previousKey, filter, accounts, cards, cancellationToken);
         var total = FinancialTotals.Expenses(current);
         var previousTotal = FinancialTotals.Expenses(previous);
-        var previousCoverage = previous.Count > 0;
+        var previousPeriod = new PeriodRange(previousMonth, previousMonth.AddMonths(1).AddDays(-1));
+        var previousCoverage = await HasCoverageAsync(previousPeriod, filter, cancellationToken);
         var pending = await CountCompetencePendingAsync(month, filter, accounts, cards, cancellationToken);
         var missingDocuments = await CountMissingDocumentsAsync(month, filter, cancellationToken);
         var unknownNature = await CountCompetenceUnknownAsync(month, filter, accounts, cards, cancellationToken);

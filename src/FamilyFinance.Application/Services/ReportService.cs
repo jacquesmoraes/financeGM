@@ -166,6 +166,10 @@ public sealed class ReportService
             }
         }
 
+        var indicatorsPartial = dashboard.IndicatorsPartial
+            || (quality?.PendingReviewCount ?? 0) > 0
+            || (month is null && months.Any(x => x.Status != MonthlyCloseStatus.Closed.ToString() || x.DocumentCoveragePercent < 100m));
+
         var budget = await _budget.GetReportSectionAsync(year, month, cancellationToken);
         notes.Add(budget.Available
             ? "O orçamento do relatório usa os limites gravados e as despesas confirmadas da competência."
@@ -191,7 +195,7 @@ public sealed class ReportService
             dashboard.View,
             dashboard.DateBasis,
             dashboard.HasTransactions,
-            dashboard.IndicatorsPartial || (quality?.PendingReviewCount ?? 0) > 0,
+            indicatorsPartial,
             notes.Distinct().ToList(),
             dashboard.Income,
             dashboard.Expenses,

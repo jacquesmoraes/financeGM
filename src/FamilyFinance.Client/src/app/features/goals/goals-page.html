@@ -119,7 +119,7 @@
     }
     <label>Status
       <select formControlName="status">
-        @for (status of statuses; track status.value) {
+        @for (status of availableStatuses(); track status.value) {
           <option [value]="status.value">{{ status.label }}</option>
         }
       </select>

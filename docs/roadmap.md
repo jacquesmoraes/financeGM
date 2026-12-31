@@ -87,6 +87,8 @@ Etapa 2 concluída nesta passagem: o fechamento age só sobre a competência car
 
 Etapa 3 concluída nesta passagem: aportes do dashboard respeitam o filtro; tela, relatório e PDF compartilham a regra de retorno; ausência de extrato de movimentações deixa o retorno indeterminado; conciliação parcial usa só o valor conciliado; reversão de posição intermediária não reativa a versão errada.
 
+Etapa 4 concluída nesta passagem: status, contador e PDF de metas respeitam a data do relatório; meta automática não aceita conclusão manual; Despesas e o relatório anual usam a mesma cobertura da visão geral; a meta anual mostra progresso durante o ano e só conclui com 12 meses fechados e cobertos.
+
 Etapa 2 concluída nesta passagem: cada documento do lote tem destino e mapeamento próprios; linhas não interpretadas aparecem na prévia; a data da fatura Amex não cai no dia corrente; totais declarados ficam separados dos conferidos; duplicidades são reavaliadas na confirmação com proteção transacional.
 
 Etapa 3 concluída nesta passagem: natureza financeira separada da categoria e do sinal; PIX genérico permanece pendente; pagamento de fatura e transferência interna não entram como nova despesa; conciliação pode ser desfeita, parcial, rejeitada ou invalidada na reversão; regras respeitam escopo, desativação e mês fechado.

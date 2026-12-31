@@ -50,7 +50,9 @@ public sealed record BudgetOverviewDto(
     IReadOnlyList<BudgetCategoryStatusDto> Categories,
     IReadOnlyList<BudgetCategoryStatusDto> OverBudgetCategories,
     IReadOnlyList<BudgetMonthPointDto> Evolution,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    bool MonthClosed,
+    bool YearClosed);
 
 public sealed record BudgetReportSectionDto(
     bool Available,

@@ -251,6 +251,12 @@ export class GoalsPage implements OnInit {
     return this.metrics.find((item) => item.value === metric)?.label ?? metric;
   }
 
+  availableStatuses(): { value: GoalStatus; label: string }[] {
+    const automatic = this.goalForm.controls.kind.value === 'Financial'
+      && this.goalForm.controls.metric.value !== 'Manual';
+    return automatic ? this.statuses.filter((status) => status.value !== 'Completed') : this.statuses;
+  }
+
   statusLabel(status: GoalStatus): string {
     return this.statuses.find((item) => item.value === status)?.label ?? status;
   }
@@ -265,6 +271,8 @@ export class GoalsPage implements OnInit {
         return 'Meta atingida';
       case 'Exceeded':
         return 'Meta ultrapassada';
+      case 'BelowTarget':
+        return 'Ainda abaixo da meta';
       default:
         return 'Acompanhamento manual';
     }
