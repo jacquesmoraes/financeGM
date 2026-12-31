@@ -32,6 +32,11 @@ public static class DependencyInjection
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IAuditService, AuditService>();
+        services.AddSingleton<FileStorageLayout>();
+        services.AddSingleton<IRestoreGate, RestoreGate>();
+        services.AddSingleton<IBackupRuntime, BackupRuntime>();
+        services.AddSingleton<IEmergencyRecoveryStore, EmergencyRecoveryStore>();
+        services.AddSingleton<IBackupFailureSimulator, DevelopmentBackupFailureSimulator>();
         services.AddScoped<LocalFileStorage>();
         services.AddScoped<IFileStorage>(sp => sp.GetRequiredService<LocalFileStorage>());
         services.AddScoped<IDocumentArchive>(sp => sp.GetRequiredService<LocalFileStorage>());

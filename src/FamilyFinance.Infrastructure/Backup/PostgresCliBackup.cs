@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using FamilyFinance.Application.Abstractions;
 using FamilyFinance.Application.Common;
+using FamilyFinance.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -195,6 +197,43 @@ public sealed class PostgresCliBackup : IDatabaseBackup
 
         NpgsqlConnection.ClearAllPools();
         await EnsureDatabaseIntegrityAsync(databaseName, cancellationToken);
+    }
+
+    public async Task ApplyCurrentSchemaAsync(string databaseName, CancellationToken cancellationToken)
+    {
+        EnsureScratchName(databaseName);
+        var builder = new NpgsqlConnectionStringBuilder(_connectionString) { Database = databaseName };
+        var options = new DbContextOptionsBuilder<FamilyFinanceDbContext>()
+            .UseNpgsql(builder.ConnectionString)
+            .Options;
+        await using var db = new FamilyFinanceDbContext(options, new WorkspaceContext());
+        try
+        {
+            await db.Database.MigrateAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw IncompleteDump();
+        }
+
+        await EnsureDatabaseIntegrityAsync(databaseName, cancellationToken);
+        await using var connection = new NpgsqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var history = new NpgsqlCommand(
+            """SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = '__EFMigrationsHistory'""",
+            connection);
+        if (Convert.ToInt32(await history.ExecuteScalarAsync(cancellationToken)) != 1)
+        {
+            throw IncompleteDump();
+        }
+
+        await using var pending = new NpgsqlCommand(
+            """SELECT COUNT(*) FROM "__EFMigrationsHistory" """,
+            connection);
+        if (Convert.ToInt32(await pending.ExecuteScalarAsync(cancellationToken)) == 0)
+        {
+            throw IncompleteDump();
+        }
     }
 
     public async Task<IReadOnlyList<RestoredDocumentRef>> ReadImportedDocumentsAsync(

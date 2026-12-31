@@ -22,7 +22,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/publish .
-RUN mkdir -p /data/uploads /data/backups \
+RUN mkdir -p /data/files/current /data/backups/emergency \
     && chown -R ${APP_UID:-0}:${APP_UID:-0} /data
 USER ${APP_UID:-0}
 ENV ASPNETCORE_URLS=http://+:8080

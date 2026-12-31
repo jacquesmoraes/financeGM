@@ -13,6 +13,7 @@ using FamilyFinance.Infrastructure.Identity;
 using FamilyFinance.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using FamilyFinance.Application.Abstractions;
 
 namespace FamilyFinance.IntegrationTests;
 
@@ -31,7 +32,11 @@ public sealed class BackupTests : IClassFixture<ApiFactory>, IAsyncLifetime
 
     public Task InitializeAsync() => _factory.ResetDatabaseAsync();
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync()
+    {
+        _factory.FailureSimulator.Reset();
+        return Task.CompletedTask;
+    }
 
     [Fact]
     public async Task Backups_require_authentication()
@@ -108,6 +113,149 @@ public sealed class BackupTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.DoesNotContain(accounts!, x => x.Name == "Conta depois do backup");
         var after = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
         Assert.Equal(before!.Count, after!.Count);
+        Assert.NotEmpty(Directory.GetFiles(_factory.CurrentDocumentsRoot, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task Tampered_document_hash_does_not_replace_current_state()
+    {
+        var client = await AuthenticatedClientAsync("ana@example.com");
+        await ImportJanuaryAsync(client);
+        var created = await client.PostAsync("/api/backups", null);
+        var createdBody = await created.Content.ReadAsStringAsync();
+        Assert.True(created.IsSuccessStatusCode, createdBody);
+        var backup = JsonSerializer.Deserialize<BackupDto>(createdBody, JsonOptions);
+        var zipBytes = await (await client.GetAsync($"/api/backups/{backup!.FileName}")).Content.ReadAsByteArrayAsync();
+        var tampered = TamperFirstDocument(zipBytes);
+
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var extra = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "INTER").Id,
+            "Conta depois do backup adulterado",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        extra.EnsureSuccessStatusCode();
+
+        using var restore = new MultipartFormDataContent();
+        var file = new ByteArrayContent(tampered);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        restore.Add(file, "file", backup.FileName);
+        restore.Add(new StringContent("true"), "confirm");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/backups/restore", restore)).StatusCode);
+
+        var accounts = await client.GetFromJsonAsync<List<AccountDto>>("/api/accounts", JsonOptions);
+        Assert.Contains(accounts!, x => x.Name == "Conta depois do backup adulterado");
+    }
+
+    [Fact]
+    public async Task Failed_swap_keeps_previous_database_and_documents()
+    {
+        var client = await AuthenticatedClientAsync("ana@example.com");
+        await ImportJanuaryAsync(client);
+        var originalHashes = CurrentDocumentHashes();
+        var created = await client.PostAsync("/api/backups", null);
+        created.EnsureSuccessStatusCode();
+        var backup = await created.Content.ReadFromJsonAsync<BackupDto>(JsonOptions);
+        var zipBytes = await (await client.GetAsync($"/api/backups/{backup!.FileName}")).Content.ReadAsByteArrayAsync();
+
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var extra = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "INTER").Id,
+            "Conta depois do backup",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        extra.EnsureSuccessStatusCode();
+
+        _factory.FailureSimulator.Mode = "after-database-restore";
+        using var restore = new MultipartFormDataContent();
+        var file = new ByteArrayContent(zipBytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        restore.Add(file, "file", backup.FileName);
+        restore.Add(new StringContent("true"), "confirm");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/backups/restore", restore)).StatusCode);
+
+        var accounts = await client.GetFromJsonAsync<List<AccountDto>>("/api/accounts", JsonOptions);
+        Assert.Contains(accounts!, x => x.Name == "Conta depois do backup");
+        Assert.Equal(originalHashes, CurrentDocumentHashes());
+        Assert.Empty(Directory.Exists(Path.Combine(_factory.BackupRoot, "emergency"))
+            ? Directory.GetDirectories(Path.Combine(_factory.BackupRoot, "emergency"))
+            : []);
+    }
+
+    [Fact]
+    public async Task Double_failure_preserves_emergency_copy_for_independent_recovery()
+    {
+        var client = await AuthenticatedClientAsync("ana@example.com");
+        await ImportJanuaryAsync(client);
+        var originalHashes = CurrentDocumentHashes();
+        var created = await client.PostAsync("/api/backups", null);
+        created.EnsureSuccessStatusCode();
+        var backup = await created.Content.ReadFromJsonAsync<BackupDto>(JsonOptions);
+        var zipBytes = await (await client.GetAsync($"/api/backups/{backup!.FileName}")).Content.ReadAsByteArrayAsync();
+
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var extra = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "INTER").Id,
+            "Conta depois do backup",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        extra.EnsureSuccessStatusCode();
+
+        _factory.FailureSimulator.Mode = "after-database-restore,during-rollback";
+        using var restore = new MultipartFormDataContent();
+        var file = new ByteArrayContent(zipBytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        restore.Add(file, "file", backup.FileName);
+        restore.Add(new StringContent("true"), "confirm");
+        var response = await client.PostAsync("/api/backups/restore", restore);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("emergency/", body, StringComparison.Ordinal);
+
+        var emergencyRoot = Path.Combine(_factory.BackupRoot, "emergency");
+        var slots = Directory.GetDirectories(emergencyRoot);
+        Assert.Single(slots);
+        Assert.True(File.Exists(Path.Combine(slots[0], "rollback.dump")));
+        Assert.Equal(originalHashes, BackupInventoryHashes(Path.Combine(slots[0], "documents")));
+        Assert.Contains("preserved", await File.ReadAllTextAsync(Path.Combine(slots[0], "status.json")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Restore_blocks_concurrent_writes()
+    {
+        var client = await AuthenticatedClientAsync("ana@example.com");
+        var gate = _factory.Services.GetRequiredService<FamilyFinance.Application.Abstractions.IRestoreGate>();
+        using (gate.Enter())
+        {
+            var blocked = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+                Guid.NewGuid(),
+                "Conta durante restauração",
+                AccountKind.Checking,
+                AccountOwnership.Joint,
+                null), JsonOptions);
+            Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/accounts")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Retention_keeps_the_ten_newest_backups()
+    {
+        var client = await AuthenticatedClientAsync("ana@example.com");
+        for (var i = 0; i < 11; i++)
+        {
+            var created = await client.PostAsync("/api/backups", null);
+            var body = await created.Content.ReadAsStringAsync();
+            Assert.True(created.IsSuccessStatusCode, body);
+            await Task.Delay(1100);
+        }
+
+        var listed = await client.GetFromJsonAsync<List<BackupDto>>("/api/backups", JsonOptions);
+        Assert.Equal(10, listed!.Count);
     }
 
     [Fact]
@@ -286,6 +434,52 @@ public sealed class BackupTests : IClassFixture<ApiFactory>, IAsyncLifetime
         upload.EnsureSuccessStatusCode();
         var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
         (await client.PostAsync($"/api/imports/{preview!.Id}/confirm", null)).EnsureSuccessStatusCode();
+    }
+
+    private Dictionary<string, string> CurrentDocumentHashes()
+        => BackupInventoryHashes(_factory.CurrentDocumentsRoot);
+
+    private static Dictionary<string, string> BackupInventoryHashes(string root)
+    {
+        if (!Directory.Exists(root))
+        {
+            return [];
+        }
+
+        return Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+            .ToDictionary(
+                path => Path.GetRelativePath(root, path).Replace('\\', '/'),
+                BackupInventory.HashFile,
+                StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static byte[] TamperFirstDocument(byte[] zipBytes)
+    {
+        using var input = new MemoryStream(zipBytes);
+        using var output = new MemoryStream();
+        using (var source = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true))
+        using (var destination = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var tampered = false;
+            foreach (var entry in source.Entries)
+            {
+                var copy = destination.CreateEntry(entry.FullName);
+                using var to = copy.Open();
+                if (!tampered && entry.FullName.StartsWith(BackupZipRules.DocumentsPrefix, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(entry.Name))
+                {
+                    tampered = true;
+                    using var writer = new StreamWriter(to, leaveOpen: true);
+                    writer.Write("tampered");
+                }
+                else
+                {
+                    using var from = entry.Open();
+                    from.CopyTo(to);
+                }
+            }
+        }
+
+        return output.ToArray();
     }
 
     private static byte[] StripDocuments(byte[] zipBytes)

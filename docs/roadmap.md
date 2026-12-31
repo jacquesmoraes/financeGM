@@ -67,6 +67,8 @@ Concluído nesta etapa: backup e restauração do PostgreSQL e dos documentos or
 
 Etapa A da correção de auditoria: o backup continua global da instalação, com alcance declarado na tela. A restauração valida o pacote em banco temporário, distingue backup vazio de pacote incompleto e recupera o estado anterior se a troca falhar. Com mais de um workspace, a administração global fica bloqueada até existir administrador da instalação. O perfil Docker `full` persiste uploads e backups.
 
+Etapa 1 da estabilização `b4b4369`: o volume persistente fica no diretório pai, a troca usa subpastas, a cópia de emergência sobrevive à falha dupla, os limites de criação e restauração consideram o envelope multipart e a conferência isolada aplica as migrations atuais. A restauração Docker só se considera liberada depois dessa validação isolada.
+
 Etapa C da correção de auditoria: a cobertura do mês usa intervalo declarado, documentos complementares ou confirmação manual auditada. Conciliação parcial devolve o residual à revisão, mês fechado bloqueia alteração até reabrir, e a fatura mostra original, aplicado e residual do pagamento.
 
 Etapa D da correção de auditoria: metas de despesa e aporte distinguem sem dados, dentro da meta até o momento, atingida e ultrapassada. A conclusão definitiva exige cobertura e fechamento. O relatório anual lista os meses que impedem conclusão. Orçamento, exportação e patrimônio da visão geral respeitam a competência e o período já carregados.

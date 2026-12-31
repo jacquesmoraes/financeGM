@@ -1,3 +1,4 @@
+using FamilyFinance.Application.Abstractions;
 using FamilyFinance.Application.Contracts;
 using FamilyFinance.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -11,10 +12,12 @@ namespace FamilyFinance.API.Controllers;
 public sealed class BackupsController : ControllerBase
 {
     private readonly BackupService _backups;
+    private readonly IBackupRuntime _runtime;
 
-    public BackupsController(BackupService backups)
+    public BackupsController(BackupService backups, IBackupRuntime runtime)
     {
         _backups = backups;
+        _runtime = runtime;
     }
 
     [HttpGet]
@@ -40,7 +43,7 @@ public sealed class BackupsController : ControllerBase
     }
 
     [HttpPost("restore")]
-    [RequestSizeLimit(200_000_000)]
+    [RequestSizeLimit(FamilyFinance.Application.Backup.BackupLimits.MaxRestoreRequestBytes)]
     public async Task<IActionResult> Restore(
         [FromForm] IFormFile file,
         [FromForm] bool confirm,
@@ -49,6 +52,11 @@ public sealed class BackupsController : ControllerBase
         if (file is null || file.Length == 0)
         {
             return BadRequest(new { message = "Envie o arquivo de backup." });
+        }
+
+        if (file.Length > _runtime.MaxBackupZipBytes)
+        {
+            return BadRequest(new { message = "Envie um arquivo de backup de até 200 MB." });
         }
 
         await using var stream = file.OpenReadStream();

@@ -12,6 +12,8 @@ public interface IDatabaseBackup
 
     Task RestoreToDatabaseAsync(string dumpPath, string databaseName, CancellationToken cancellationToken);
 
+    Task ApplyCurrentSchemaAsync(string databaseName, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<RestoredDocumentRef>> ReadImportedDocumentsAsync(string databaseName, CancellationToken cancellationToken);
 
     Task DropDatabaseAsync(string databaseName, CancellationToken cancellationToken);
@@ -48,3 +50,41 @@ public interface IBackupStorage
 }
 
 public sealed record StoredBackupFile(string FileName, long SizeBytes, DateTimeOffset CreatedAt);
+
+public interface IEmergencyRecoveryStore
+{
+    string CreateSlot();
+
+    string GetDumpPath(string slot);
+
+    string GetDocumentsPath(string slot);
+
+    void Preserve(string slot, string reason);
+
+    void Discard(string slot);
+
+    IReadOnlyList<string> ListPreserved();
+}
+
+public interface IRestoreGate
+{
+    bool IsActive { get; }
+
+    IDisposable Enter();
+}
+
+public interface IBackupRuntime
+{
+    long MaxBackupZipBytes { get; }
+
+    long MaxRestoreRequestBytes { get; }
+
+    int RetainCount { get; }
+}
+
+public interface IBackupFailureSimulator
+{
+    void AfterDatabaseRestore();
+
+    void DuringRollback();
+}

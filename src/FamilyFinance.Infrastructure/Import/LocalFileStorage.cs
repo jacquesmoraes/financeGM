@@ -1,8 +1,7 @@
 using FamilyFinance.Application.Abstractions;
 using FamilyFinance.Application.Backup;
+using FamilyFinance.Application.Common;
 using FamilyFinance.Application.Import;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Options;
 
 namespace FamilyFinance.Infrastructure.Import;
 
@@ -14,16 +13,17 @@ public sealed class FileStorageOptions
 
 public sealed class LocalFileStorage : IFileStorage, IDocumentArchive
 {
-    private readonly string _root;
+    private readonly FileStorageLayout _layout;
+    private readonly IRestoreGate _restoreGate;
 
-    public LocalFileStorage(IOptions<FileStorageOptions> options, IWebHostEnvironment environment)
+    public LocalFileStorage(FileStorageLayout layout, IRestoreGate restoreGate)
     {
-        var configured = options.Value.Root;
-        _root = Path.IsPathRooted(configured)
-            ? configured
-            : Path.Combine(environment.ContentRootPath, configured);
-        Directory.CreateDirectory(_root);
+        _layout = layout;
+        _restoreGate = restoreGate;
+        _layout.EnsureInitialized();
     }
+
+    private string CurrentRoot => _layout.CurrentRoot;
 
     public async Task<string> SaveAsync(
         Guid workspaceId,
@@ -33,8 +33,9 @@ public sealed class LocalFileStorage : IFileStorage, IDocumentArchive
         Stream content,
         CancellationToken cancellationToken)
     {
+        EnsureWritable();
         var relative = Path.Combine(workspaceId.ToString("N"), batchId.ToString("N"), documentId.ToString("N") + extension);
-        var fullPath = Path.Combine(_root, relative);
+        var fullPath = Path.Combine(CurrentRoot, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 
         if (content.CanSeek)
@@ -49,7 +50,7 @@ public sealed class LocalFileStorage : IFileStorage, IDocumentArchive
 
     public Task<Stream> OpenReadAsync(string storagePath, CancellationToken cancellationToken)
     {
-        var fullPath = Path.Combine(_root, storagePath.Replace('/', Path.DirectorySeparatorChar));
+        var fullPath = Path.Combine(CurrentRoot, storagePath.Replace('/', Path.DirectorySeparatorChar));
         Stream stream = File.OpenRead(fullPath);
         return Task.FromResult(stream);
     }
@@ -60,15 +61,15 @@ public sealed class LocalFileStorage : IFileStorage, IDocumentArchive
     public Task SnapshotToDirectoryAsync(string destinationDirectory, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(destinationDirectory);
-        if (!Directory.Exists(_root))
+        if (!Directory.Exists(CurrentRoot))
         {
             return Task.CompletedTask;
         }
 
-        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+        foreach (var file in Directory.EnumerateFiles(CurrentRoot, "*", SearchOption.AllDirectories))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var relative = Path.GetRelativePath(_root, file);
+            var relative = Path.GetRelativePath(CurrentRoot, file);
             var destination = Path.Combine(destinationDirectory, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(file, destination, overwrite: true);
@@ -79,37 +80,29 @@ public sealed class LocalFileStorage : IFileStorage, IDocumentArchive
 
     public Task ReplaceFromDirectoryAsync(string sourceDirectory, CancellationToken cancellationToken)
     {
-        var incoming = _root + ".incoming-" + Guid.NewGuid().ToString("N");
-        var previous = _root + ".previous-" + Guid.NewGuid().ToString("N");
+        _layout.EnsureInitialized();
+        var incoming = _layout.CreateIncomingDirectory();
+        var previous = _layout.CreatePreviousDirectory();
         try
         {
-            Directory.CreateDirectory(incoming);
-            if (Directory.Exists(sourceDirectory))
+            CopyDirectory(sourceDirectory, incoming, cancellationToken);
+            EnsureCopiedHashes(sourceDirectory, incoming);
+
+            if (Directory.Exists(CurrentRoot))
             {
-                foreach (var file in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var relative = Path.GetRelativePath(sourceDirectory, file);
-                    var destination = Path.Combine(incoming, relative);
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                    File.Copy(file, destination, overwrite: true);
-                }
+                Directory.Move(CurrentRoot, previous);
             }
 
-            if (Directory.Exists(_root))
-            {
-                Directory.Move(_root, previous);
-            }
-
-            Directory.Move(incoming, _root);
+            Directory.Move(incoming, CurrentRoot);
+            EnsureCopiedHashes(sourceDirectory, CurrentRoot);
             DeleteDirectory(previous);
             return Task.CompletedTask;
         }
         catch
         {
-            if (!Directory.Exists(_root) && Directory.Exists(previous))
+            if (!Directory.Exists(CurrentRoot) && Directory.Exists(previous))
             {
-                Directory.Move(previous, _root);
+                Directory.Move(previous, CurrentRoot);
             }
 
             DeleteDirectory(incoming);
@@ -118,14 +111,61 @@ public sealed class LocalFileStorage : IFileStorage, IDocumentArchive
     }
 
     public IReadOnlyList<DocumentFileDigest> ListFiles()
-        => BackupInventory.ListFiles(_root)
+        => BackupInventory.ListFiles(CurrentRoot)
             .Select(x => new DocumentFileDigest(x.Path, x.Sha256, x.SizeBytes))
             .ToList();
 
     public int CountFiles()
-        => Directory.Exists(_root)
-            ? Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).Count()
+        => Directory.Exists(CurrentRoot)
+            ? Directory.EnumerateFiles(CurrentRoot, "*", SearchOption.AllDirectories).Count()
             : 0;
+
+    private void EnsureWritable()
+    {
+        if (_restoreGate.IsActive)
+        {
+            throw new ConflictException("A restauração está em andamento. Novas gravações de documentos ficam bloqueadas.");
+        }
+    }
+
+    private static void CopyDirectory(string sourceDirectory, string destinationDirectory, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(destinationDirectory);
+        if (!Directory.Exists(sourceDirectory))
+        {
+            return;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var relative = Path.GetRelativePath(sourceDirectory, file);
+            var destination = Path.Combine(destinationDirectory, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination, overwrite: true);
+        }
+    }
+
+    private static void EnsureCopiedHashes(string sourceDirectory, string destinationDirectory)
+    {
+        var source = BackupInventory.ListFiles(sourceDirectory);
+        var destination = BackupInventory.ListFiles(destinationDirectory);
+        if (source.Count != destination.Count)
+        {
+            throw new InvalidOperationException("A troca de documentos não preservou o inventário.");
+        }
+
+        var byPath = destination.ToDictionary(x => x.Path, StringComparer.OrdinalIgnoreCase);
+        foreach (var item in source)
+        {
+            if (!byPath.TryGetValue(item.Path, out var copy)
+                || !string.Equals(copy.Sha256, item.Sha256, StringComparison.OrdinalIgnoreCase)
+                || copy.SizeBytes != item.SizeBytes)
+            {
+                throw new InvalidOperationException("A troca de documentos não conferiu os hashes.");
+            }
+        }
+    }
 
     private static void DeleteDirectory(string path)
     {

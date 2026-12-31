@@ -6,14 +6,13 @@ using FamilyFinance.Application.Common;
 using FamilyFinance.Application.Contracts;
 using FamilyFinance.Core.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace FamilyFinance.Application.Services;
 
 public sealed class BackupService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private const int RetainCount = 10;
-    private const long MaxRestoreBytes = 200_000_000;
 
     private readonly ICurrentUser _currentUser;
     private readonly IAuditService _audit;
@@ -21,6 +20,11 @@ public sealed class BackupService
     private readonly IDatabaseBackup _databaseBackup;
     private readonly IDocumentArchive _documents;
     private readonly IBackupStorage _storage;
+    private readonly IEmergencyRecoveryStore _emergency;
+    private readonly IRestoreGate _restoreGate;
+    private readonly IBackupRuntime _runtime;
+    private readonly IBackupFailureSimulator _failureSimulator;
+    private readonly ILogger<BackupService> _logger;
 
     public BackupService(
         ICurrentUser currentUser,
@@ -28,7 +32,12 @@ public sealed class BackupService
         IAppDbContext db,
         IDatabaseBackup databaseBackup,
         IDocumentArchive documents,
-        IBackupStorage storage)
+        IBackupStorage storage,
+        IEmergencyRecoveryStore emergency,
+        IRestoreGate restoreGate,
+        IBackupRuntime runtime,
+        IBackupFailureSimulator failureSimulator,
+        ILogger<BackupService> logger)
     {
         _currentUser = currentUser;
         _audit = audit;
@@ -36,6 +45,11 @@ public sealed class BackupService
         _databaseBackup = databaseBackup;
         _documents = documents;
         _storage = storage;
+        _emergency = emergency;
+        _restoreGate = restoreGate;
+        _runtime = runtime;
+        _failureSimulator = failureSimulator;
+        _logger = logger;
     }
 
     public async Task<IReadOnlyList<BackupDto>> ListAsync(CancellationToken cancellationToken)
@@ -48,6 +62,11 @@ public sealed class BackupService
     public async Task<BackupDto> CreateAsync(CancellationToken cancellationToken)
     {
         await EnsureInstallationBackupAdminAsync(cancellationToken);
+        if (_restoreGate.IsActive)
+        {
+            throw new ConflictException("A restauração está em andamento.");
+        }
+
         var createdAt = DateTimeOffset.UtcNow;
         var fileName = $"familyfinance-{createdAt:yyyyMMdd}-{createdAt:HHmmss}.zip";
         var work = CreateWorkDirectory();
@@ -77,12 +96,21 @@ public sealed class BackupService
 
             var zipPath = Path.Combine(work, fileName);
             ZipFile.CreateFromDirectory(payload, zipPath, CompressionLevel.SmallestSize, includeBaseDirectory: false);
+            var zipSize = new FileInfo(zipPath).Length;
+            if (zipSize <= 0 || zipSize > _runtime.MaxBackupZipBytes)
+            {
+                throw new ValidationAppException(new Dictionary<string, string[]>
+                {
+                    ["backup"] = ["O backup gerado excede o limite restaurável desta instalação."]
+                });
+            }
+
             await using (var zip = File.OpenRead(zipPath))
             {
                 await _storage.SaveAsync(fileName, zip, cancellationToken);
             }
 
-            _storage.RetainNewest(RetainCount);
+            _storage.RetainNewest(_runtime.RetainCount);
             await _audit.WriteAsync("backup.created", "Backup", null, cancellationToken);
             var stored = _storage.List().First(x => x.FileName == fileName);
             return ToDto(stored);
@@ -110,6 +138,11 @@ public sealed class BackupService
     public async Task DeleteAsync(string fileName, CancellationToken cancellationToken)
     {
         await EnsureInstallationBackupAdminAsync(cancellationToken);
+        if (_restoreGate.IsActive)
+        {
+            throw new ConflictException("A restauração está em andamento.");
+        }
+
         EnsureBackupFileName(fileName);
         try
         {
@@ -134,7 +167,7 @@ public sealed class BackupService
             });
         }
 
-        if (length <= 0 || length > MaxRestoreBytes)
+        if (length <= 0 || length > _runtime.MaxBackupZipBytes)
         {
             throw new ValidationAppException(new Dictionary<string, string[]>
             {
@@ -142,8 +175,11 @@ public sealed class BackupService
             });
         }
 
+        using var restoreLock = _restoreGate.Enter();
         var work = CreateWorkDirectory();
         var zipPath = Path.Combine(work, "restore.zip");
+        string? emergencySlot = null;
+        var preserveEmergency = false;
         try
         {
             await using (var file = File.Create(zipPath))
@@ -153,11 +189,21 @@ public sealed class BackupService
 
             var extracted = ExtractAndValidate(zipPath, work);
             await ValidateIsolatedAsync(extracted, cancellationToken);
-            await SwapWithRollbackAsync(extracted, work, cancellationToken);
+            emergencySlot = await SwapWithRollbackAsync(extracted, cancellationToken);
             await _audit.WriteAsync("backup.restored", "Backup", null, cancellationToken);
+        }
+        catch (ValidationAppException ex) when (IsDoubleFailure(ex))
+        {
+            preserveEmergency = true;
+            throw;
         }
         finally
         {
+            if (emergencySlot is not null && !preserveEmergency)
+            {
+                _emergency.Discard(emergencySlot);
+            }
+
             DeleteDirectory(work);
         }
     }
@@ -171,6 +217,7 @@ public sealed class BackupService
         try
         {
             await _databaseBackup.RestoreToDatabaseAsync(extracted.DumpPath, scratch, cancellationToken);
+            await _databaseBackup.ApplyCurrentSchemaAsync(scratch, cancellationToken);
             var restoredDocuments = await _databaseBackup.ReadImportedDocumentsAsync(scratch, cancellationToken);
             MatchDocuments(restoredDocuments, extracted.Files, extracted.Manifest.DocumentCount);
         }
@@ -180,10 +227,11 @@ public sealed class BackupService
         }
     }
 
-    private async Task SwapWithRollbackAsync(ExtractedBackup extracted, string work, CancellationToken cancellationToken)
+    private async Task<string> SwapWithRollbackAsync(ExtractedBackup extracted, CancellationToken cancellationToken)
     {
-        var rollbackDump = Path.Combine(work, "rollback.dump");
-        var rollbackDocuments = Path.Combine(work, "rollback-documents");
+        var slot = _emergency.CreateSlot();
+        var rollbackDump = _emergency.GetDumpPath(slot);
+        var rollbackDocuments = _emergency.GetDocumentsPath(slot);
         await _databaseBackup.DumpAsync(rollbackDump, cancellationToken);
         await _documents.SnapshotToDirectoryAsync(rollbackDocuments, cancellationToken);
 
@@ -192,8 +240,10 @@ public sealed class BackupService
         {
             swapStarted = true;
             await _databaseBackup.RestoreAsync(extracted.DumpPath, cancellationToken);
+            _failureSimulator.AfterDatabaseRestore();
             await _documents.ReplaceFromDirectoryAsync(extracted.DocumentsPath, cancellationToken);
             await EnsureDocumentsMatchDatabaseAsync(_documents.ListFiles().Select(x => new BackupFileDigest(x.Path, x.Sha256, x.SizeBytes)).ToList(), cancellationToken);
+            return slot;
         }
         catch (Exception)
         {
@@ -201,21 +251,35 @@ public sealed class BackupService
             {
                 try
                 {
+                    _failureSimulator.DuringRollback();
                     await _databaseBackup.RestoreAsync(rollbackDump, CancellationToken.None);
                     await _documents.ReplaceFromDirectoryAsync(rollbackDocuments, CancellationToken.None);
+                    await EnsureDocumentsMatchDatabaseAsync(_documents.ListFiles().Select(x => new BackupFileDigest(x.Path, x.Sha256, x.SizeBytes)).ToList(), CancellationToken.None);
                 }
-                catch (Exception)
+                catch (Exception recovery)
                 {
+                    _emergency.Preserve(slot, "double-failure");
+                    _logger.LogError(
+                        recovery,
+                        "Restore failed and rollback also failed. Emergency copy preserved at emergency/{Slot}",
+                        slot);
                     throw new ValidationAppException(new Dictionary<string, string[]>
                     {
-                        ["file"] = ["A restauração falhou e não foi possível recuperar o estado anterior."]
+                        ["file"] = [$"A restauração falhou e não foi possível recuperar o estado anterior. A cópia de emergência foi preservada em emergency/{slot}."]
                     });
                 }
+
+                _emergency.Discard(slot);
+                throw InvalidBackup("A restauração falhou. O estado anterior foi recuperado.");
             }
 
             throw;
         }
     }
+
+    private static bool IsDoubleFailure(ValidationAppException exception)
+        => exception.Errors.TryGetValue("file", out var messages)
+            && messages.Any(message => message.Contains("cópia de emergência foi preservada", StringComparison.Ordinal));
 
     private static ExtractedBackup ExtractAndValidate(string zipPath, string work)
     {

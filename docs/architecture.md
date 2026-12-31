@@ -78,11 +78,11 @@ O patrimônio líquido soma bens avaliados, saldos declarados de conta corrente 
 
 As metas usam acompanhamento automático quando despesas, aportes, patrimônio ou passivos já confirmados bastam. Despesa e aporte só ficam atingidos depois da cobertura e do fechamento. Qualitativas e recorrentes ficam no acompanhamento manual até a data de referência. A consulta das metas não grava dados.
 
-O backup empacota o dump do PostgreSQL e os documentos originais da instalação inteira. A listagem não grava dados. A administração global fica com o responsável enquanto existir um único workspace. A restauração valida o pacote em banco temporário antes de substituir o estado atual e recupera o banco e os documentos anteriores se a troca falhar. Os arquivos de backup não entram no Git.
+O backup empacota o dump do PostgreSQL e os documentos originais da instalação inteira. A listagem não grava dados. A administração global fica com o responsável enquanto existir um único workspace. A restauração valida o pacote em banco temporário, aplica as migrations atuais nesse banco descartável e só então substitui o estado atual. Os documentos ficam em `current` dentro de um diretório pai persistente; a troca usa subpastas do mesmo volume. A cópia de emergência permanece se a recuperação falhar. Os arquivos de backup não entram no Git.
 
 ## Infraestrutura local
 
-Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. No perfil `full`, a API persiste uploads e backups em volumes próprios. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.
+Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. No perfil `full`, a API persiste o volume de arquivos em `/data/files` e os backups em `/data/backups`. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.
 
 ## Segurança
 
@@ -93,5 +93,6 @@ Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante
 - Nunca armazenar senhas bancárias.
 - Documentos financeiros reais nunca entram no repositório.
 - Backups ficam no armazenamento da API, na pasta `backups/` no desenvolvimento local, e também não entram no repositório.
-- Restauração exige confirmação, rejeita caminhos inválidos e só troca o estado atual depois da conferência isolada do pacote.
+- Restauração exige confirmação, rejeita caminhos inválidos e só troca o estado atual depois da conferência isolada do pacote, inclusive hashes e migrations em banco descartável.
+- Durante a restauração, novas escritas ficam bloqueadas. Em falha dupla, a cópia de emergência permanece para recuperação independente.
 - A administração global dos backups permanece bloqueada quando houver mais de um workspace, até existir autorização de administrador da instalação.

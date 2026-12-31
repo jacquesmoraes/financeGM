@@ -22,7 +22,7 @@ A fundação cobre autenticação, workspace, contas e cartões. A importação 
 docker compose up -d postgres
 ```
 
-O PostgreSQL local fica em `localhost:5433` para não conflitar com outras instâncias na porta 5432. O perfil `full` sobe também a API, com volumes persistentes para uploads e backups.
+O PostgreSQL local fica em `localhost:5433` para não conflitar com outras instâncias na porta 5432. O perfil `full` sobe também a API, com o volume de arquivos em `/data/files` e os backups em `/data/backups`. Os documentos originais ficam em `current` dentro do diretório pai.
 
 ```powershell
 dotnet restore

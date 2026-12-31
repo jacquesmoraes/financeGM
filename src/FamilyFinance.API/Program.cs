@@ -3,8 +3,10 @@ using FamilyFinance.API.Auth;
 using FamilyFinance.API.Middleware;
 using FamilyFinance.Application;
 using FamilyFinance.Application.Abstractions;
+using FamilyFinance.Application.Backup;
 using FamilyFinance.Infrastructure;
 using FamilyFinance.Infrastructure.Auth;
+using FamilyFinance.Infrastructure.Import;
 using FamilyFinance.Infrastructure.Persistence;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -13,10 +15,23 @@ using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 200_000_000);
+var maxBackupZipBytes = builder.Configuration.GetValue("Backup:MaxBackupZipBytes", BackupLimits.MaxBackupZipBytes);
+if (maxBackupZipBytes <= 0)
+{
+    maxBackupZipBytes = BackupLimits.MaxBackupZipBytes;
+}
+
+var multipartMargin = builder.Configuration.GetValue("Backup:MultipartEnvelopeMarginBytes", BackupLimits.MultipartEnvelopeMarginBytes);
+if (multipartMargin <= 0)
+{
+    multipartMargin = BackupLimits.MultipartEnvelopeMarginBytes;
+}
+
+var maxRestoreRequestBytes = maxBackupZipBytes + multipartMargin;
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = maxRestoreRequestBytes);
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
 {
-    options.MultipartBodyLengthLimit = 200_000_000;
+    options.MultipartBodyLengthLimit = maxRestoreRequestBytes;
 });
 
 builder.Services.AddApplication();
@@ -94,10 +109,19 @@ app.UseCors("Client");
 app.UseAuthentication();
 app.UseMiddleware<WorkspaceResolutionMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<RestoreWriteGateMiddleware>();
 app.MapControllers();
 
 using (var scope = app.Services.CreateScope())
 {
+    scope.ServiceProvider.GetRequiredService<FileStorageLayout>().EnsureInitialized();
+    var preserved = scope.ServiceProvider.GetRequiredService<IEmergencyRecoveryStore>().ListPreserved();
+    if (preserved.Count > 0)
+    {
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("BackupRecovery");
+        logger.LogWarning("Há cópias de emergência preservadas: {Slots}", string.Join(", ", preserved.Select(slot => "emergency/" + slot)));
+    }
+
     var db = scope.ServiceProvider.GetRequiredService<FamilyFinanceDbContext>();
     await db.Database.MigrateAsync();
     await EnsureCatalogInstitutionsAsync(db);

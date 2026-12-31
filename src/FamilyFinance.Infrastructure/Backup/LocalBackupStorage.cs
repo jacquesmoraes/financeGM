@@ -72,7 +72,14 @@ public sealed class LocalBackupStorage : IBackupStorage
 
     public void RetainNewest(int keep)
     {
-        foreach (var extra in List().Skip(Math.Max(keep, 0)))
+        var files = List();
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var retain = Math.Max(keep, 1);
+        foreach (var extra in files.Skip(retain))
         {
             Delete(extra.FileName);
         }
