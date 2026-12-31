@@ -114,6 +114,168 @@ public sealed class PostgresCliBackup : IDatabaseBackup
         NpgsqlConnection.ClearAllPools();
     }
 
+    public async Task VerifyDumpAsync(string dumpPath, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(dumpPath) || new FileInfo(dumpPath).Length == 0)
+        {
+            throw IncompleteDump();
+        }
+
+        var target = await ResolveTargetAsync(cancellationToken);
+        if (target.UseDocker)
+        {
+            await RunDockerFromFileAsync(
+                target.Container!,
+                ["pg_restore", "--list"],
+                dumpPath,
+                target.Password,
+                cancellationToken);
+        }
+        else
+        {
+            await RunLocalAsync(
+                target.PgRestorePath!,
+                ["--list", dumpPath],
+                target.Password,
+                cancellationToken);
+        }
+    }
+
+    public async Task<string> CreateScratchDatabaseAsync(CancellationToken cancellationToken)
+    {
+        var name = "ffscratch_" + Guid.NewGuid().ToString("N");
+        await using var connection = await OpenMaintenanceAsync(cancellationToken);
+        await using var command = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        return name;
+    }
+
+    public async Task RestoreToDatabaseAsync(string dumpPath, string databaseName, CancellationToken cancellationToken)
+    {
+        EnsureScratchName(databaseName);
+        if (!File.Exists(dumpPath))
+        {
+            throw IncompleteDump();
+        }
+
+        var target = await ResolveTargetAsync(cancellationToken);
+        if (target.UseDocker)
+        {
+            await RunDockerFromFileAsync(
+                target.Container!,
+                [
+                    "pg_restore",
+                    "-U", target.Username,
+                    "-d", databaseName,
+                    "--no-owner",
+                    "--no-acl",
+                    "--exit-on-error"
+                ],
+                dumpPath,
+                target.Password,
+                cancellationToken);
+        }
+        else
+        {
+            await RunLocalAsync(
+                target.PgRestorePath!,
+                [
+                    "-h", target.Host,
+                    "-p", target.Port.ToString(),
+                    "-U", target.Username,
+                    "-d", databaseName,
+                    "--no-owner",
+                    "--no-acl",
+                    "--exit-on-error",
+                    dumpPath
+                ],
+                target.Password,
+                cancellationToken);
+        }
+
+        NpgsqlConnection.ClearAllPools();
+        await EnsureDatabaseIntegrityAsync(databaseName, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<RestoredDocumentRef>> ReadImportedDocumentsAsync(
+        string databaseName,
+        CancellationToken cancellationToken)
+    {
+        EnsureScratchName(databaseName);
+        var builder = new NpgsqlConnectionStringBuilder(_connectionString) { Database = databaseName };
+        await using var connection = new NpgsqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            """SELECT "StoragePath", "Sha256" FROM imported_documents""",
+            connection);
+        var documents = new List<RestoredDocumentRef>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            documents.Add(new RestoredDocumentRef(reader.GetString(0), reader.GetString(1)));
+        }
+
+        return documents;
+    }
+
+    public async Task DropDatabaseAsync(string databaseName, CancellationToken cancellationToken)
+    {
+        EnsureScratchName(databaseName);
+        NpgsqlConnection.ClearAllPools();
+        await using var connection = await OpenMaintenanceAsync(cancellationToken);
+        await using (var terminate = new NpgsqlCommand(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = @name AND pid <> pg_backend_pid();",
+            connection))
+        {
+            terminate.Parameters.AddWithValue("name", databaseName);
+            await terminate.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{databaseName}\"", connection);
+        await drop.ExecuteNonQueryAsync(cancellationToken);
+        NpgsqlConnection.ClearAllPools();
+    }
+
+    private async Task EnsureDatabaseIntegrityAsync(string databaseName, CancellationToken cancellationToken)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(_connectionString) { Database = databaseName };
+        await using var connection = new NpgsqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var ping = new NpgsqlCommand("SELECT 1", connection);
+        await ping.ExecuteScalarAsync(cancellationToken);
+        await using var tables = new NpgsqlCommand(
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'imported_documents'",
+            connection);
+        var count = Convert.ToInt32(await tables.ExecuteScalarAsync(cancellationToken));
+        if (count != 1)
+        {
+            throw IncompleteDump();
+        }
+    }
+
+    private async Task<NpgsqlConnection> OpenMaintenanceAsync(CancellationToken cancellationToken)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(_connectionString) { Database = "postgres" };
+        var connection = new NpgsqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        return connection;
+    }
+
+    private static void EnsureScratchName(string databaseName)
+    {
+        if (databaseName.Length != 42 || !databaseName.StartsWith("ffscratch_", StringComparison.Ordinal)
+            || databaseName["ffscratch_".Length..].Any(ch => ch is not (>= '0' and <= '9') and not (>= 'a' and <= 'f')))
+        {
+            throw BackupFailed();
+        }
+    }
+
+    private static ValidationAppException IncompleteDump()
+        => new(new Dictionary<string, string[]>
+        {
+            ["file"] = ["O arquivo de backup está incompleto ou incompatível."]
+        });
+
     private async Task TerminateConnectionsAsync(PostgresTarget target, CancellationToken cancellationToken)
     {
         const string sql =

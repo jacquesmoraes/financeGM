@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Configurações</h1>
-      <p class="muted">Membros, instituições, contas, cartões e backup do workspace familiar.</p>
+      <p class="muted">Membros, instituições, contas, cartões e backup da instalação.</p>
     </div>
   </header>
 
@@ -183,7 +183,7 @@
   @if (auth.currentWorkspace()?.role === 'Owner') {
     <article class="card stack">
       <h2>Backup</h2>
-      <p class="muted">O arquivo inclui o banco e os documentos originais. Ele fica só neste computador e não entra no Git.</p>
+      <p class="muted">O backup cobre a instalação inteira: banco, usuários e documentos originais de todos os workspaces. Os arquivos ficam no armazenamento da API e não entram no Git. A restauração valida o pacote em um ambiente isolado antes de substituir os dados atuais. Se houver mais de um workspace, a administração global dos backups exige um administrador da instalação.</p>
       <button class="btn btn-primary" type="button" (click)="createBackup()" [disabled]="saving()">Criar backup</button>
 
       @if (backups().length === 0) {

@@ -15,6 +15,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         .WithPassword("familyfinance")
         .Build();
 
+    private readonly string _fileRoot = Path.Combine(Path.GetTempPath(), "familyfinance-uploads", Guid.NewGuid().ToString("N"));
+    private readonly string _backupRoot = Path.Combine(Path.GetTempPath(), "familyfinance-backups", Guid.NewGuid().ToString("N"));
+
     public async Task InitializeAsync()
     {
         await _postgres.StartAsync();
@@ -33,8 +36,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Jwt:Key", "TEST_ONLY_FamilyFinance_ChangeMe_32chars!");
         builder.UseSetting("Jwt:Issuer", "FamilyFinance");
         builder.UseSetting("Jwt:Audience", "FamilyFinance.Client");
-        builder.UseSetting("FileStorage:Root", Path.Combine(Path.GetTempPath(), "familyfinance-uploads", Guid.NewGuid().ToString("N")));
-        builder.UseSetting("Backup:Root", Path.Combine(Path.GetTempPath(), "familyfinance-backups", Guid.NewGuid().ToString("N")));
+        builder.UseSetting("FileStorage:Root", _fileRoot);
+        builder.UseSetting("Backup:Root", _backupRoot);
         builder.UseSetting("Backup:DockerContainer", _postgres.Id);
     }
 
@@ -44,5 +47,17 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<FamilyFinanceDbContext>();
         await db.Database.EnsureDeletedAsync();
         await db.Database.MigrateAsync();
+        ResetDirectory(_fileRoot);
+        ResetDirectory(_backupRoot);
+    }
+
+    private static void ResetDirectory(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            Directory.Delete(path, recursive: true);
+        }
+
+        Directory.CreateDirectory(path);
     }
 }

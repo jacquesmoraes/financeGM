@@ -86,7 +86,12 @@ export class SettingsPage implements OnInit {
     this.cards.set(cards);
 
     if (this.auth.currentWorkspace()?.role === 'Owner') {
-      this.backups.set(await firstValueFrom(this.api.backups()));
+      try {
+        this.backups.set(await firstValueFrom(this.api.backups()));
+      } catch (err) {
+        this.backups.set([]);
+        this.error.set(readApiError(err, 'Não foi possível listar os backups da instalação.'));
+      }
     } else {
       this.backups.set([]);
     }

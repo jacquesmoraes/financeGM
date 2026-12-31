@@ -63,6 +63,10 @@ Concluído nesta etapa: metas financeiras, qualitativas e recorrentes, com acomp
 
 Concluído nesta etapa: backup e restauração do PostgreSQL e dos documentos originais. Somente o responsável gerencia os arquivos. Os backups ficam fora do Git e os testes usam dados sintéticos.
 
+Etapa A da correção de auditoria: o backup continua global da instalação, com alcance declarado na tela. A restauração valida o pacote em banco temporário, distingue backup vazio de pacote incompleto e recupera o estado anterior se a troca falhar. Com mais de um workspace, a administração global fica bloqueada até existir administrador da instalação. O perfil Docker `full` persiste uploads e backups.
+
+As etapas B a F da correção de auditoria continuam pendentes de aprovação.
+
 ## Estabilização técnica e financeira
 
 Etapa 1 concluída: consultas GET deixam de gravar recategorização, faturas, parcelas, sugestões de conciliação e reabertura de mês. Os dados derivados passam a ser atualizados na confirmação e na reversão de importação, na alteração de cartão e na atribuição de categoria.
@@ -79,6 +83,10 @@ Correções de auditoria nesta passagem: aportes líquidos distinguem dinheiro n
 
 O fechamento mensal e os relatórios já estão no produto. A comparação de cobertura com o fechamento mensal continua adiada.
 
+## Próxima fase funcional, depois da estabilização
+
+O módulo de caixas e reservas financeiras entra no roadmap para separar recursos de viagens, impostos, manutenção, aquisição de bens, despesas futuras e outras finalidades. Ele deverá distinguir saldo bancário, saldo reservado e saldo livre, sem duplicar despesas nem aportes patrimoniais. Esse módulo não será implementado durante a estabilização. O planejamento detalhado fica para depois.
+
 ## Fora desta etapa
 
-Open Finance continua depois da estabilização das fases acima. A hospedagem continua depois desta etapa de segurança.
+Open Finance continua depois da estabilização das fases acima. A hospedagem continua depois desta etapa de segurança. Antes da operação multiworkspace, a administração global dos backups exige autorização específica de administrador da instalação.

@@ -64,7 +64,7 @@ O patrimônio persiste PatrimonialAsset, AssetValuation, Liability e LiabilityVa
 
 As metas persistem FinancialGoal e GoalProgress. O progresso automático usa despesas, aportes, patrimônio e passivos já confirmados. Metas qualitativas e recorrentes usam acompanhamento manual. A reserva de emergência só recebe valor depois da confirmação do usuário.
 
-O backup não cria entidade nova. O arquivo guarda o dump do PostgreSQL e os documentos originais. A restauração substitui o banco e os documentos atuais.
+O backup não cria entidade nova. O arquivo guarda o dump do PostgreSQL e os documentos originais da instalação. A restauração confere o pacote em ambiente isolado e só então substitui o banco e os documentos atuais.
 
 Ainda fica para fases seguintes:
 

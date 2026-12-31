@@ -2,7 +2,7 @@
 
 Sistema web de gestão financeira familiar. A alimentação dos dados ocorre por importação de extratos, faturas e relatórios, sem Open Finance.
 
-A fundação cobre autenticação, workspace, contas e cartões. A importação aceita OFX/CSV/PDF/XLSX, com parsers para os layouts observados de BB, Bradesco Amex, XP e Inter, inclusive a posição da XP em XLSX. Categorização, conciliação, dashboard, despesas, faturas, fechamento mensal, relatórios, orçamento e investimentos já usam apenas lançamentos confirmados. Patrimônio fica para a fase seguinte.
+A fundação cobre autenticação, workspace, contas e cartões. A importação aceita OFX/CSV/PDF/XLSX, com parsers para os layouts observados de BB, Bradesco Amex, XP e Inter, inclusive a posição da XP em XLSX. Categorização, conciliação, dashboard, despesas, faturas, fechamento mensal, relatórios, orçamento, investimentos, patrimônio, metas e backup já usam apenas lançamentos confirmados.
 
 ## Stack
 
@@ -22,7 +22,7 @@ A fundação cobre autenticação, workspace, contas e cartões. A importação 
 docker compose up -d postgres
 ```
 
-O PostgreSQL local fica em `localhost:5433` para não conflitar com outras instâncias na porta 5432.
+O PostgreSQL local fica em `localhost:5433` para não conflitar com outras instâncias na porta 5432. O perfil `full` sobe também a API, com volumes persistentes para uploads e backups.
 
 ```powershell
 dotnet restore

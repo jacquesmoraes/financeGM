@@ -22,6 +22,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/publish .
+RUN mkdir -p /data/uploads /data/backups \
+    && chown -R ${APP_UID:-0}:${APP_UID:-0} /data
+USER ${APP_UID:-0}
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "FamilyFinance.API.dll"]

@@ -4,10 +4,14 @@ namespace FamilyFinance.Application.Backup;
 
 public static partial class BackupZipRules
 {
-    public const string Format = "familyfinance-backup-v1";
+    public const string Format = "familyfinance-backup-v2";
+    public const string LegacyFormat = "familyfinance-backup-v1";
     public const string ManifestEntry = "manifest.json";
     public const string DatabaseEntry = "database.dump";
     public const string DocumentsPrefix = "documents/";
+
+    public static bool IsSupportedFormat(string? format)
+        => format is Format or LegacyFormat;
 
     public static bool IsBackupFileName(string? fileName)
         => !string.IsNullOrWhiteSpace(fileName) && BackupFileNameRegex().IsMatch(fileName);
@@ -47,6 +51,9 @@ public static partial class BackupZipRules
 
         return combined;
     }
+
+    public static string NormalizeRelativePath(string path)
+        => path.Replace('\\', '/').TrimStart('/');
 
     [GeneratedRegex(@"^familyfinance-\d{8}-\d{6}\.zip$", RegexOptions.CultureInvariant)]
     private static partial Regex BackupFileNameRegex();

@@ -22,4 +22,32 @@ public sealed class BackupZipRulesTests
         Assert.False(BackupZipRules.IsSafeEntryName("/tmp/secret.txt"));
         Assert.False(BackupZipRules.IsSafeEntryName("C:/secret.txt"));
     }
+
+    [Fact]
+    public void Backup_format_accepts_current_and_legacy_manifests()
+    {
+        Assert.True(BackupZipRules.IsSupportedFormat("familyfinance-backup-v2"));
+        Assert.True(BackupZipRules.IsSupportedFormat("familyfinance-backup-v1"));
+        Assert.False(BackupZipRules.IsSupportedFormat("other"));
+    }
+
+    [Fact]
+    public void Inventory_hashes_extracted_files()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "familyfinance-inventory", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var file = Path.Combine(root, "doc.csv");
+            File.WriteAllText(file, "data;valor\n");
+            var items = BackupInventory.ListFiles(root);
+            Assert.Single(items);
+            Assert.Equal("doc.csv", items[0].Path);
+            Assert.Equal(BackupInventory.HashFile(file), items[0].Sha256);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

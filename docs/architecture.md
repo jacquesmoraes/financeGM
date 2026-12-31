@@ -78,11 +78,11 @@ O patrimônio líquido soma bens avaliados, saldos declarados de conta corrente 
 
 As metas usam acompanhamento automático quando despesas, aportes, patrimônio ou passivos já confirmados bastam. Qualitativas e recorrentes ficam no acompanhamento manual. A consulta das metas não grava dados.
 
-O backup empacota o dump do PostgreSQL e os documentos originais. A listagem não grava dados. Criação e restauração ficam restritas ao responsável. Os arquivos de backup não entram no Git.
+O backup empacota o dump do PostgreSQL e os documentos originais da instalação inteira. A listagem não grava dados. A administração global fica com o responsável enquanto existir um único workspace. A restauração valida o pacote em banco temporário antes de substituir o estado atual e recupera o banco e os documentos anteriores se a troca falhar. Os arquivos de backup não entram no Git.
 
 ## Infraestrutura local
 
-Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.
+Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante o desenvolvimento. No perfil `full`, a API persiste uploads e backups em volumes próprios. Dockerfiles ficam preparados para hospedagem futura no Render (API e banco) e na Vercel (frontend). Não há deploy nesta etapa.
 
 ## Segurança
 
@@ -92,5 +92,6 @@ Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante
 - Upload futuro com limite de tamanho e validação de tipo.
 - Nunca armazenar senhas bancárias.
 - Documentos financeiros reais nunca entram no repositório.
-- Backups ficam na pasta local `backups/` e também não entram no repositório.
-- Restauração exige confirmação e rejeita caminhos inválidos no arquivo.
+- Backups ficam no armazenamento da API, na pasta `backups/` no desenvolvimento local, e também não entram no repositório.
+- Restauração exige confirmação, rejeita caminhos inválidos e só troca o estado atual depois da conferência isolada do pacote.
+- A administração global dos backups permanece bloqueada quando houver mais de um workspace, até existir autorização de administrador da instalação.

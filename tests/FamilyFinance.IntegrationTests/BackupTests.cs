@@ -5,8 +5,14 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using FamilyFinance.Application.Backup;
 using FamilyFinance.Application.Contracts;
+using FamilyFinance.Core.Entities;
 using FamilyFinance.Core.Enums;
+using FamilyFinance.Infrastructure.Identity;
+using FamilyFinance.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FamilyFinance.IntegrationTests;
 
@@ -137,6 +143,123 @@ public sealed class BackupTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/backups/restore", malicious)).StatusCode);
     }
 
+    [Fact]
+    public async Task Incomplete_backup_does_not_replace_current_database_or_documents()
+    {
+        var client = await AuthenticatedClientAsync("ana@example.com");
+        await ImportJanuaryAsync(client);
+        var created = await client.PostAsync("/api/backups", null);
+        var createdBody = await created.Content.ReadAsStringAsync();
+        Assert.True(created.IsSuccessStatusCode, createdBody);
+        var backup = JsonSerializer.Deserialize<BackupDto>(createdBody, JsonOptions);
+        var zipBytes = await (await client.GetAsync($"/api/backups/{backup!.FileName}")).Content.ReadAsByteArrayAsync();
+
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var extra = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "INTER").Id,
+            "Conta depois do backup",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        extra.EnsureSuccessStatusCode();
+
+        var incomplete = StripDocuments(zipBytes);
+        using var restore = new MultipartFormDataContent();
+        var file = new ByteArrayContent(incomplete);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        restore.Add(file, "file", backup.FileName);
+        restore.Add(new StringContent("true"), "confirm");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/backups/restore", restore)).StatusCode);
+
+        var accounts = await client.GetFromJsonAsync<List<AccountDto>>("/api/accounts", JsonOptions);
+        Assert.Contains(accounts!, x => x.Name == "Conta depois do backup");
+        var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        Assert.NotEmpty(transactions!);
+    }
+
+    [Fact]
+    public async Task Empty_backup_is_accepted_when_there_are_no_documents()
+    {
+        var client = await AuthenticatedClientAsync("ana@example.com");
+        var created = await client.PostAsync("/api/backups", null);
+        var createdBody = await created.Content.ReadAsStringAsync();
+        Assert.True(created.IsSuccessStatusCode, createdBody);
+        var backup = JsonSerializer.Deserialize<BackupDto>(createdBody, JsonOptions);
+        Assert.Equal(0, backup!.DocumentCount);
+
+        var zipBytes = await (await client.GetAsync($"/api/backups/{backup.FileName}")).Content.ReadAsByteArrayAsync();
+        using (var archive = new ZipArchive(new MemoryStream(zipBytes), ZipArchiveMode.Read))
+        {
+            var manifestEntry = archive.GetEntry(BackupZipRules.ManifestEntry);
+            Assert.NotNull(manifestEntry);
+            await using var stream = manifestEntry!.Open();
+            var manifest = await JsonSerializer.DeserializeAsync<BackupManifest>(stream, JsonOptions);
+            Assert.True(manifest!.DocumentsEmpty);
+            Assert.Equal(BackupZipRules.Format, manifest.Format);
+        }
+
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var extra = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "INTER").Id,
+            "Conta depois do backup vazio",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        extra.EnsureSuccessStatusCode();
+
+        using var restore = new MultipartFormDataContent();
+        var file = new ByteArrayContent(zipBytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        restore.Add(file, "file", backup.FileName);
+        restore.Add(new StringContent("true"), "confirm");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/backups/restore", restore)).StatusCode);
+
+        var accounts = await client.GetFromJsonAsync<List<AccountDto>>("/api/accounts", JsonOptions);
+        Assert.DoesNotContain(accounts!, x => x.Name == "Conta depois do backup vazio");
+    }
+
+    [Fact]
+    public async Task Second_workspace_blocks_global_backup_administration()
+    {
+        var client = await AuthenticatedClientAsync("ana@example.com");
+        await SeedForeignWorkspaceAsync();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/backups")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/backups", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Legacy_v1_backup_can_still_be_restored_when_complete()
+    {
+        var client = await AuthenticatedClientAsync("ana@example.com");
+        await ImportJanuaryAsync(client);
+        var created = await client.PostAsync("/api/backups", null);
+        var createdBody = await created.Content.ReadAsStringAsync();
+        Assert.True(created.IsSuccessStatusCode, createdBody);
+        var backup = JsonSerializer.Deserialize<BackupDto>(createdBody, JsonOptions);
+        var zipBytes = await (await client.GetAsync($"/api/backups/{backup!.FileName}")).Content.ReadAsByteArrayAsync();
+        var legacy = RewriteAsLegacy(zipBytes);
+
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var extra = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "INTER").Id,
+            "Conta depois do backup legado",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        extra.EnsureSuccessStatusCode();
+
+        using var restore = new MultipartFormDataContent();
+        var file = new ByteArrayContent(legacy);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        restore.Add(file, "file", backup.FileName);
+        restore.Add(new StringContent("true"), "confirm");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/backups/restore", restore)).StatusCode);
+
+        var accounts = await client.GetFromJsonAsync<List<AccountDto>>("/api/accounts", JsonOptions);
+        Assert.DoesNotContain(accounts!, x => x.Name == "Conta depois do backup legado");
+    }
+
     private async Task ImportJanuaryAsync(HttpClient client)
     {
         var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
@@ -163,6 +286,93 @@ public sealed class BackupTests : IClassFixture<ApiFactory>, IAsyncLifetime
         upload.EnsureSuccessStatusCode();
         var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
         (await client.PostAsync($"/api/imports/{preview!.Id}/confirm", null)).EnsureSuccessStatusCode();
+    }
+
+    private static byte[] StripDocuments(byte[] zipBytes)
+    {
+        using var input = new MemoryStream(zipBytes);
+        using var output = new MemoryStream();
+        using (var source = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true))
+        using (var destination = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var entry in source.Entries)
+            {
+                if (entry.FullName.StartsWith(BackupZipRules.DocumentsPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var copy = destination.CreateEntry(entry.FullName);
+                using var from = entry.Open();
+                using var to = copy.Open();
+                from.CopyTo(to);
+            }
+        }
+
+        return output.ToArray();
+    }
+
+    private static byte[] RewriteAsLegacy(byte[] zipBytes)
+    {
+        using var input = new MemoryStream(zipBytes);
+        using var output = new MemoryStream();
+        using (var source = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true))
+        using (var destination = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var entry in source.Entries)
+            {
+                var copy = destination.CreateEntry(entry.FullName);
+                using var to = copy.Open();
+                if (entry.FullName == BackupZipRules.ManifestEntry)
+                {
+                    using var from = entry.Open();
+                    var current = JsonSerializer.Deserialize<BackupManifest>(from, JsonOptions);
+                    var legacy = new BackupManifest(
+                        BackupZipRules.LegacyFormat,
+                        current!.CreatedAt,
+                        current.DatabaseFormat,
+                        current.DocumentCount);
+                    JsonSerializer.Serialize(to, legacy, JsonOptions);
+                }
+                else
+                {
+                    using var from = entry.Open();
+                    from.CopyTo(to);
+                }
+            }
+        }
+
+        return output.ToArray();
+    }
+
+    private async Task SeedForeignWorkspaceAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FamilyFinanceDbContext>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = "outro@example.com",
+            Email = "outro@example.com",
+            DisplayName = "Outro",
+            EmailConfirmed = true,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+        var created = await users.CreateAsync(user, "Senha123");
+        Assert.True(created.Succeeded);
+
+        var workspace = FinancialWorkspace.CreatePersonal("Outro workspace", DateTimeOffset.UtcNow);
+        db.Workspaces.Add(workspace);
+        db.WorkspaceMembers.Add(new WorkspaceMember
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = workspace.Id,
+            UserId = user.Id,
+            Role = WorkspaceRole.Owner,
+            JoinedAt = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
     }
 
     private async Task<HttpClient> AuthenticatedClientAsync(string email)
