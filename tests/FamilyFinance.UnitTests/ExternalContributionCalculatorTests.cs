@@ -6,6 +6,24 @@ namespace FamilyFinance.UnitTests;
 public sealed class ExternalContributionCalculatorTests
 {
     [Fact]
+    public void Partial_reconciliation_recognizes_only_the_linked_amount()
+    {
+        var checkingId = Guid.NewGuid();
+        var investmentId = Guid.NewGuid();
+        var outflow = Movement(checkingId, AccountKind.Checking, TransactionKind.Transfer, CashDirection.Outflow, 1000m, "PIX ENVIADO");
+        var inflow = Movement(investmentId, AccountKind.Investment, TransactionKind.Transfer, CashDirection.Inflow, 1000m, "TED RECEBIDA");
+
+        var result = ExternalContributionCalculator.Calculate(
+            [outflow, inflow],
+            [Link(outflow.Id, inflow.Id, 600m)]);
+
+        Assert.Equal(600m, result.Gross);
+        Assert.Equal(600m, result.RecognizedAmount(inflow.Id, inflow.Amount));
+        Assert.True(result.IsPartial);
+        Assert.Contains(inflow.Id, result.PendingIds);
+    }
+
+    [Fact]
     public void Reconciled_transfer_from_checking_counts_once_as_gross_contribution()
     {
         var checkingId = Guid.NewGuid();
@@ -142,7 +160,9 @@ public sealed class ExternalContributionCalculatorTests
             [Link(outflow.Id, inflow.Id, 200m)]);
 
         Assert.Equal(200m, result.Gross);
-        Assert.False(result.IsPartial);
+        Assert.Equal(200m, result.RecognizedAmount(inflow.Id, inflow.Amount));
+        Assert.True(result.IsPartial);
+        Assert.Contains(outflow.Id, result.PendingIds);
     }
 
     private static ContributionMovement Movement(

@@ -233,10 +233,11 @@ public sealed class DashboardService
             accounts,
             cards);
         var transactions = await query.Where(x => x.AccountId != null && !x.IsReversed).ToListAsync(cancellationToken);
+        var loadedIds = transactions.Select(x => x.Id).ToHashSet();
         var links = await _db.TransactionReconciliations
             .Where(x => x.Status == ReconciliationStatus.Confirmed && x.Kind == ReconciliationKind.InternalTransfer)
+            .Where(x => loadedIds.Contains(x.LeftTransactionId) || loadedIds.Contains(x.RightTransactionId))
             .ToListAsync(cancellationToken);
-        var loadedIds = transactions.Select(x => x.Id).ToHashSet();
         var counterpartIds = links
             .SelectMany(x => new[] { x.LeftTransactionId, x.RightTransactionId })
             .Where(id => !loadedIds.Contains(id))

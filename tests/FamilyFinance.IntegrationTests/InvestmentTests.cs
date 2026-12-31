@@ -137,6 +137,21 @@ public sealed class InvestmentTests : IClassFixture<ApiFactory>, IAsyncLifetime
             stockValue: 50.00m,
             referenceDate: "15/02/2026");
 
+        var withoutFlows = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments?asOf=2026-02-28", JsonOptions);
+        Assert.Null(withoutFlows!.PeriodReturnPercent);
+
+        var accounts = await client.GetFromJsonAsync<List<AccountDto>>("/api/accounts", JsonOptions);
+        var investment = accounts!.Single(x => x.Kind == AccountKind.Investment);
+        foreach (var month in new[] { "2026-01", "2026-02" })
+        {
+            (await client.PostAsJsonAsync($"/api/monthly-close/{month}/confirm-coverage", new ConfirmCoverageRequest(
+                investment.Id,
+                null,
+                FinancialDocumentType.InvestmentMovements,
+                CoverageConfirmationKind.NoMovement,
+                "Sem movimentação externa no intervalo sintético."), JsonOptions)).EnsureSuccessStatusCode();
+        }
+
         var overview = await client.GetFromJsonAsync<InvestmentOverviewDto>("/api/investments?asOf=2026-02-28", JsonOptions);
         Assert.Equal(140.00m, overview!.MarketValue);
         Assert.Equal(30.00m, overview.AvailableCash);

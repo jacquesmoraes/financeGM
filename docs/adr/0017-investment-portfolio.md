@@ -25,6 +25,10 @@ A posição da XP em XLSX já era importada e não gerava lançamento de caixa. 
 - A validação manual registra usuário, data, documento, justificativa e evidência. Enquanto a posição vigente estiver incompleta, o fechamento não a trata como conferida e o patrimônio sinaliza parcialidade.
 - A rentabilidade usa o patrimônio financeiro: ativos mais caixa disponível. Os fluxos externos são os aportes líquidos entre as datas efetivas das duas posições.
 - Sem duas posições distintas e comparáveis, com fluxos suficientes e posição conferida, o percentual definitivo fica indisponível.
+- Tela, relatório e PDF usam o mesmo cálculo. Conjuntos de contas diferentes omitem o retorno consolidado. Ausência de extrato de movimentações não vira fluxo zero: o retorno permanece indeterminado até a cobertura do intervalo.
+- Aportes do dashboard respeitam conta, titular e instituição. A data reconhecida continua sendo a da ponta de investimento.
+- Conciliação parcial reconhece só o valor conciliado no indicador, no detalhe e na evolução. O residual permanece pendente.
+- Reverter uma versão intermediária da posição é recusado enquanto houver versão posterior vigente. Reverter a vigente recupera a última versão válida, inclusive em cadeia migrada.
 - O percentual do período é o ganho dividido pelo patrimônio financeiro inicial mais os aportes líquidos positivos do intervalo. A fórmula não é ponderada pelo tempo e não anualiza o resultado.
 - O relatório distingue aportes líquidos do período e aportes líquidos acumulados.
 

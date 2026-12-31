@@ -32,7 +32,12 @@ public sealed record ExternalContributionResult(
     IReadOnlySet<Guid> RedemptionIds,
     IReadOnlySet<Guid> PendingIds,
     int MissingInvestmentDateCount = 0,
-    IReadOnlySet<Guid>? MissingInvestmentDateIds = null);
+    IReadOnlySet<Guid>? MissingInvestmentDateIds = null,
+    IReadOnlyDictionary<Guid, decimal>? RecognizedAmounts = null)
+{
+    public decimal RecognizedAmount(Guid id, decimal fallback) =>
+        RecognizedAmounts is not null && RecognizedAmounts.TryGetValue(id, out var amount) ? amount : fallback;
+}
 
 public static class ExternalContributionCalculator
 {
@@ -48,6 +53,7 @@ public static class ExternalContributionCalculator
         var redemptionIds = new HashSet<Guid>();
         var pendingIds = new HashSet<Guid>();
         var missingDateIds = new HashSet<Guid>();
+        var recognized = new Dictionary<Guid, decimal>();
         decimal gross = 0;
         decimal redemptions = 0;
 
@@ -61,6 +67,8 @@ public static class ExternalContributionCalculator
             consumed.Add(left.Id);
             consumed.Add(right.Id);
             var amount = link.Amount > 0 ? link.Amount : Math.Min(left.Amount, right.Amount);
+            recognized[left.Id] = recognized.GetValueOrDefault(left.Id) + amount;
+            recognized[right.Id] = recognized.GetValueOrDefault(right.Id) + amount;
             var leftInvestment = left.AccountKind == AccountKind.Investment;
             var rightInvestment = right.AccountKind == AccountKind.Investment;
             if (leftInvestment == rightInvestment)
@@ -93,6 +101,13 @@ public static class ExternalContributionCalculator
         {
             if (consumed.Contains(movement.Id) || movement.AccountKind is null)
             {
+                if (consumed.Contains(movement.Id)
+                    && recognized.GetValueOrDefault(movement.Id) < movement.Amount
+                    && InPeriod(movement.TransactionDate, from, to))
+                {
+                    pendingIds.Add(movement.Id);
+                }
+
                 continue;
             }
 
@@ -146,7 +161,8 @@ public static class ExternalContributionCalculator
             redemptionIds,
             pendingIds,
             missingDateIds.Count,
-            missingDateIds);
+            missingDateIds,
+            recognized);
     }
 
     public static DateOnly RecognitionDate(ContributionMovement movement, ContributionMovement? counterpart)

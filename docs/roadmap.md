@@ -85,6 +85,8 @@ Etapa 1 concluída: consultas GET deixam de gravar recategorização, faturas, p
 
 Etapa 2 concluída nesta passagem: o fechamento age só sobre a competência carregada; mês fechado usa fontes congeladas e vigência financeira; reversão exige reabertura dos meses afetados; confirmação bloqueia omissão ou divergência; duplicidade aceita não bloqueia o fechamento; posição incompleta não cobre o mês.
 
+Etapa 3 concluída nesta passagem: aportes do dashboard respeitam o filtro; tela, relatório e PDF compartilham a regra de retorno; ausência de extrato de movimentações deixa o retorno indeterminado; conciliação parcial usa só o valor conciliado; reversão de posição intermediária não reativa a versão errada.
+
 Etapa 2 concluída nesta passagem: cada documento do lote tem destino e mapeamento próprios; linhas não interpretadas aparecem na prévia; a data da fatura Amex não cai no dia corrente; totais declarados ficam separados dos conferidos; duplicidades são reavaliadas na confirmação com proteção transacional.
 
 Etapa 3 concluída nesta passagem: natureza financeira separada da categoria e do sinal; PIX genérico permanece pendente; pagamento de fatura e transferência interna não entram como nova despesa; conciliação pode ser desfeita, parcial, rejeitada ou invalidada na reversão; regras respeitam escopo, desativação e mês fechado.

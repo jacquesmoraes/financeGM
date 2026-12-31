@@ -20,4 +20,5 @@ A consulta da carteira lia só as movimentações persistidas em `InvestmentTran
 
 - A primeira importação nova, uma base anterior e uma conciliação posterior mostram o mesmo histórico completo.
 - Totais de rendimento, dividendo e capital aportado da evolução usam a classificação atual.
+- Aporte e resgate externo mostram o valor conciliado. Conciliação parcial deixa o residual pendente e não infla o capital aportado.
 - Histórico de metas e patrimônio, portabilidade e desempenho ficam para a Etapa F.

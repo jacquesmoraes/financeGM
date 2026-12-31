@@ -15,12 +15,18 @@ public sealed class InvestmentPortfolioService
     private readonly IAppDbContext _db;
     private readonly ICurrentUser _currentUser;
     private readonly IAuditService _audit;
+    private readonly DocumentCoverageService _coverage;
 
-    public InvestmentPortfolioService(IAppDbContext db, ICurrentUser currentUser, IAuditService audit)
+    public InvestmentPortfolioService(
+        IAppDbContext db,
+        ICurrentUser currentUser,
+        IAuditService audit,
+        DocumentCoverageService coverage)
     {
         _db = db;
         _currentUser = currentUser;
         _audit = audit;
+        _coverage = coverage;
     }
 
     public async Task EnsureReplacementAllowedAsync(ImportBatch batch, bool replacePositions, CancellationToken cancellationToken)
@@ -219,6 +225,22 @@ public sealed class InvestmentPortfolioService
         var snapshots = await _db.InvestmentPositionSnapshots.Where(x => x.ImportBatchId == batchId && !x.IsReversed).ToListAsync(cancellationToken);
         foreach (var snapshot in snapshots)
         {
+            var laterCurrent = await _db.InvestmentPositionSnapshots.FirstOrDefaultAsync(
+                x => x.AccountId == snapshot.AccountId
+                    && x.ReferenceDate == snapshot.ReferenceDate
+                    && x.IsCurrent
+                    && !x.IsReversed
+                    && x.Id != snapshot.Id,
+                cancellationToken);
+            if (laterCurrent is not null)
+            {
+                throw new ConflictException(
+                    "Há uma posição posterior vigente nesta conta e data. Reverta a versão atual antes de reverter uma substituição intermediária.");
+            }
+        }
+
+        foreach (var snapshot in snapshots)
+        {
             snapshot.IsReversed = true;
             snapshot.IsCurrent = false;
             snapshot.UpdatedAt = now;
@@ -231,16 +253,20 @@ public sealed class InvestmentPortfolioService
 
         foreach (var snapshot in snapshots)
         {
-            if (snapshot.ReplacedSnapshotId is Guid previousId)
+            var previous = await _db.InvestmentPositionSnapshots
+                .Where(x => x.AccountId == snapshot.AccountId
+                    && x.ReferenceDate == snapshot.ReferenceDate
+                    && !x.IsReversed
+                    && x.Id != snapshot.Id)
+                .OrderByDescending(x => x.CreatedAt)
+                .ThenByDescending(x => x.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (previous is not null)
             {
-                var previous = await _db.InvestmentPositionSnapshots.FirstOrDefaultAsync(x => x.Id == previousId, cancellationToken);
-                if (previous is not null && !previous.IsReversed)
-                {
-                    previous.IsCurrent = true;
-                    previous.ReplacedBySnapshotId = null;
-                    previous.UpdatedAt = now;
-                    await _audit.WriteAsync("investment.position.replacement-reversed", nameof(InvestmentPositionSnapshot), previous.Id, cancellationToken);
-                }
+                previous.IsCurrent = true;
+                previous.ReplacedBySnapshotId = null;
+                previous.UpdatedAt = now;
+                await _audit.WriteAsync("investment.position.replacement-reversed", nameof(InvestmentPositionSnapshot), previous.Id, cancellationToken);
             }
         }
 
@@ -356,37 +382,16 @@ public sealed class InvestmentPortfolioService
                 null);
         }
 
-        var start = await LoadSnapshotAsync(from.AddDays(-1), cancellationToken);
-        decimal? gain = null;
-        decimal? percent = null;
-        var note = overview.ReturnNote ?? "A carteira usa a última posição confirmada até o fim do período.";
-        if (start.Overview.HasPositions
-            && start.Overview.AsOf is DateOnly startDate
-            && overview.AsOf is DateOnly endDate
-            && startDate < endDate
-            && !overview.IndicatorsPartial
-            && !overview.HasIncompletePositions)
-        {
-            var netFlow = await CalculateContributionsAsync(startDate.AddDays(1), endDate, cancellationToken);
-            gain = InvestmentMath.Gain(start.Overview.FinancialWealth, overview.FinancialWealth, netFlow.Net);
-            percent = InvestmentMath.PeriodReturnPercent(start.Overview.FinancialWealth, overview.FinancialWealth, netFlow.Net);
-            note = InvestmentMath.MethodologyNote;
-        }
-        else if (start.Overview.HasPositions && start.Overview.AsOf == overview.AsOf)
-        {
-            note = "A rentabilidade fica indisponível porque o período não tem duas posições distintas e comparáveis.";
-        }
-
         return new InvestmentReportSectionDto(
             true,
-            note,
+            overview.ReturnNote ?? "A carteira usa a última posição confirmada até o fim do período.",
             overview.MarketValue,
             overview.AppliedAmount,
             overview.FinancialWealth,
             periodContributions.Net,
             overview.NetContributions,
-            gain,
-            percent);
+            overview.PeriodGain,
+            overview.PeriodReturnPercent);
     }
 
     private async Task<(InvestmentOverviewDto Overview, IReadOnlyList<HoldingState> Holdings)> LoadSnapshotAsync(
@@ -465,6 +470,10 @@ public sealed class InvestmentPortfolioService
                 if (!startAccounts.SetEquals(endAccounts))
                 {
                     returnNote = "A rentabilidade fica indisponível porque as duas posições não cobrem as mesmas contas.";
+                }
+                else if (!await InvestmentMovementsCoveredAsync(previousDate, end, startAccounts, cancellationToken))
+                {
+                    returnNote = "A rentabilidade fica indisponível porque o extrato de movimentações do intervalo ainda não está conferido. Ausência de extrato não comprova fluxo zero.";
                 }
                 else
                 {
@@ -699,17 +708,23 @@ public sealed class InvestmentPortfolioService
         ExternalContributionResult contribution,
         IReadOnlyDictionary<Guid, string> accounts,
         IReadOnlyDictionary<Guid, string> documents)
-        => new(
+    {
+        var kind = Classify(transaction, contribution);
+        var amount = kind is InvestmentMovementKind.Contribution or InvestmentMovementKind.ExternalRedemption
+            ? contribution.RecognizedAmount(transaction.Id, transaction.Amount)
+            : transaction.Amount;
+        return new(
             persisted?.Id ?? transaction.Id,
             transaction.TransactionDate,
             transaction.OriginalDescription,
-            transaction.Amount,
+            amount,
             transaction.Direction,
-            Classify(transaction, contribution),
+            kind,
             accounts.GetValueOrDefault(transaction.AccountId!.Value, "Conta de investimentos"),
             transaction.Id,
             transaction.ImportedDocumentId,
             transaction.ImportedDocumentId is Guid documentId && documents.TryGetValue(documentId, out var fileName) ? fileName : null);
+    }
 
     private async Task<ExternalContributionResult> CalculateContributionsAsync(DateOnly? from, DateOnly? to, CancellationToken cancellationToken)
     {
@@ -737,6 +752,33 @@ public sealed class InvestmentPortfolioService
     private static bool IsIncompletePosition(string? notes)
         => !string.IsNullOrWhiteSpace(notes)
             && notes.Contains("ainda não possui layout observado", StringComparison.OrdinalIgnoreCase);
+
+    private async Task<bool> InvestmentMovementsCoveredAsync(
+        DateOnly from,
+        DateOnly to,
+        IReadOnlyCollection<Guid> accountIds,
+        CancellationToken cancellationToken)
+    {
+        foreach (var accountId in accountIds)
+        {
+            var cursor = new DateOnly(from.Year, from.Month, 1);
+            var last = new DateOnly(to.Year, to.Month, 1);
+            while (cursor <= last)
+            {
+                var month = $"{cursor.Year:D4}-{cursor.Month:D2}";
+                var source = (await _coverage.EvaluateMonthAsync(month, cancellationToken))
+                    .FirstOrDefault(x => x.AccountId == accountId && x.DocumentType == FinancialDocumentType.InvestmentMovements);
+                if (source is null || !source.Covered)
+                {
+                    return false;
+                }
+
+                cursor = cursor.AddMonths(1);
+            }
+        }
+
+        return accountIds.Count > 0;
+    }
 
     private async Task<bool> HasIncompleteCurrentPositionsAsync(DateOnly? asOf, CancellationToken cancellationToken)
     {
