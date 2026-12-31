@@ -42,7 +42,7 @@ public sealed class FileStorageLayoutTests
         {
             var layout = CreateLayout(root);
             layout.EnsureInitialized();
-            var storage = new LocalFileStorage(layout, new RestoreGate());
+            var storage = new LocalFileStorage(layout, CreateGate(root));
             var currentFile = Path.Combine(layout.CurrentRoot, "keep.csv");
             File.WriteAllText(currentFile, "old");
 
@@ -87,6 +87,11 @@ public sealed class FileStorageLayoutTests
     private static FileStorageLayout CreateLayout(string root)
         => new(
             Options.Create(new FileStorageOptions { Root = root }),
+            new StubHostEnvironment { ContentRootPath = root });
+
+    private static RestoreGate CreateGate(string root)
+        => new(
+            Options.Create(new BackupOptions { Root = Path.Combine(root, "backups") }),
             new StubHostEnvironment { ContentRootPath = root });
 
     private static string CreateTempRoot()

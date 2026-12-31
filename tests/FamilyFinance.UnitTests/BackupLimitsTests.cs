@@ -22,10 +22,12 @@ public sealed class BackupLimitsTests
         Directory.CreateDirectory(root);
         try
         {
-            File.WriteAllText(Path.Combine(root, "familyfinance-20261231-010101.zip"), "a");
+            WriteCompleteBackup(Path.Combine(root, "familyfinance-20261231-010101.zip"));
             File.SetCreationTimeUtc(Path.Combine(root, "familyfinance-20261231-010101.zip"), DateTime.UtcNow.AddMinutes(-2));
-            File.WriteAllText(Path.Combine(root, "familyfinance-20261231-020202.zip"), "b");
+            WriteCompleteBackup(Path.Combine(root, "familyfinance-20261231-020202.zip"));
             File.SetCreationTimeUtc(Path.Combine(root, "familyfinance-20261231-020202.zip"), DateTime.UtcNow.AddMinutes(-1));
+            File.WriteAllText(Path.Combine(root, "familyfinance-20261231-030303.zip"), "incomplete");
+            File.SetCreationTimeUtc(Path.Combine(root, "familyfinance-20261231-030303.zip"), DateTime.UtcNow);
 
             var storage = new LocalBackupStorage(
                 Options.Create(new BackupOptions { Root = root }),
@@ -35,11 +37,28 @@ public sealed class BackupLimitsTests
             var remaining = storage.List();
             Assert.Single(remaining);
             Assert.Equal("familyfinance-20261231-020202.zip", remaining[0].FileName);
+            Assert.True(File.Exists(Path.Combine(root, "familyfinance-20261231-030303.zip")));
         }
         finally
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void Configured_limits_are_shared_by_create_and_restore()
+    {
+        Assert.Equal(20_000_000, BackupLimits.ResolveMaxBackupZipBytes(20_000_000));
+        Assert.Equal(21_048_576, BackupLimits.ResolveMaxRestoreRequestBytes(20_000_000, 0));
+        Assert.Equal(BackupLimits.MaxBackupZipBytes, BackupLimits.ResolveMaxBackupZipBytes(0));
+    }
+
+    private static void WriteCompleteBackup(string path)
+    {
+        using var stream = File.Create(path);
+        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create);
+        archive.CreateEntry(BackupZipRules.ManifestEntry);
+        archive.CreateEntry(BackupZipRules.DatabaseEntry);
     }
 
     private sealed class StubHostEnvironment : IWebHostEnvironment

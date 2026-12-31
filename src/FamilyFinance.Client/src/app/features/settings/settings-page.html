@@ -183,7 +183,7 @@
   @if (auth.currentWorkspace()?.role === 'Owner') {
     <article class="card stack">
       <h2>Backup</h2>
-      <p class="muted">O backup cobre a instalação inteira: banco, usuários e documentos originais de todos os workspaces. Os arquivos ficam no armazenamento da API e não entram no Git. A restauração valida o pacote em um ambiente isolado antes de substituir os dados atuais. Se houver mais de um workspace, a administração global dos backups exige um administrador da instalação.</p>
+      <p class="muted">O backup cobre a instalação inteira: banco, usuários e documentos originais de todos os workspaces. Os arquivos ficam no armazenamento da API e não entram no Git. A restauração valida o pacote em um ambiente isolado antes de substituir os dados atuais. Faça a restauração sem o outro usuário operando o sistema. Se houver mais de um workspace, a administração global dos backups exige um administrador da instalação.</p>
       <button class="btn btn-primary" type="button" (click)="createBackup()" [disabled]="saving()">Criar backup</button>
 
       @if (backups().length === 0) {

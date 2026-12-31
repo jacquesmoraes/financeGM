@@ -8,8 +8,10 @@ public sealed class BackupZipRulesTests
     public void Backup_file_name_accepts_only_the_generated_pattern()
     {
         Assert.True(BackupZipRules.IsBackupFileName("familyfinance-20261231-153045.zip"));
+        Assert.True(BackupZipRules.IsBackupFileName("familyfinance-20261231-153045-ab12cd34.zip"));
         Assert.False(BackupZipRules.IsBackupFileName("backup.zip"));
         Assert.False(BackupZipRules.IsBackupFileName("../familyfinance-20261231-153045.zip"));
+        Assert.False(BackupZipRules.IsBackupFileName(".partial-ab12cd34"));
     }
 
     [Fact]

@@ -69,3 +69,4 @@ Os testes de integração usam Testcontainers e precisam do Docker em execução
 - Não commitar documentos financeiros reais.
 - Não armazenar senhas bancárias.
 - Não enviar documentos a serviços externos.
+- Restaure backup sem o outro usuário operando o sistema. A recuperação manual depois de falha dupla está em [docs/backup-manual-recovery.md](docs/backup-manual-recovery.md).

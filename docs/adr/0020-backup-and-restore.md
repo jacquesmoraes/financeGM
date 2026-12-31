@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceito. Atualizado na Etapa 1 da estabilização após a revisão `b4b4369`.
+Aceito. Atualizado na Etapa 1 da estabilização após a revisão `b4b4369` e nas correções complementares seguintes.
 
 ## Contexto
 
@@ -33,10 +33,13 @@ A avaliação do commit `b4b4369` confirmou que o perfil Docker `full` montava o
 - Os documentos originais ficam em `current`, dentro de um diretório pai persistente. A troca usa `incoming-*` e `previous-*` no mesmo volume. O ponto de montagem não é renomeado.
 - Instalações existentes com arquivos no layout antigo são migradas na inicialização só depois de copiar e conferir hashes. O histórico financeiro não é inventado nem reescrito nessa migração de pastas.
 - Só depois da conferência isolada o sistema grava uma cópia de emergência durável do banco e dos documentos atuais, restaura o banco e troca os documentos. Se qualquer etapa falhar, o banco e os documentos anteriores são recuperados.
-- Em falha dupla, a cópia de emergência permanece em `backups/emergency/{slot}` e a API registra essa referência. A pasta de trabalho temporária pode ser apagada; a cópia de emergência não.
-- Durante a restauração, novas escritas da API ficam bloqueadas. Consultas GET continuam disponíveis.
+- Depois de restaurar o banco definitivo, a API aplica as migrations atuais antes de liberar o uso. Se essa aplicação falhar, a restauração é tratada como falha e o estado anterior é recuperado.
+- A criação grava o zip em arquivo temporário, usa nome único e só publica o backup depois da conclusão bem-sucedida. Arquivo incompleto não entra na listagem nem na retenção.
+- Os limites de criação e restauração vêm da mesma configuração. O teto padrão do zip continua 200.000.000 bytes, com margem para o envelope multipart.
+- Em falha dupla, a cópia de emergência permanece em `backups/emergency/{slot}`, a API grava `backups/restore.lock` e novas escritas ficam bloqueadas até a recuperação manual. Consultas GET e o login continuam disponíveis. O procedimento está em `docs/backup-manual-recovery.md`.
+- Durante a restauração, novas escritas da API ficam bloqueadas. Consultas GET continuam disponíveis. A restauração deve ser feita sem o outro usuário operando o sistema.
 - Os originais atuais não são apagados antes de o novo conjunto estar preparado e conferido por hash.
-- A criação recusa zip acima de 200.000.000 bytes. A restauração aceita o mesmo teto de arquivo e reserva margem para o envelope multipart. Um pacote inválido ou irrestaurável não entra na retenção e não substitui a última cópia válida. A retenção conserva no mínimo a cópia mais recente.
+- A criação recusa zip acima do limite configurado. A restauração aceita o mesmo teto de arquivo. Um pacote inválido ou irrestaurável não entra na retenção e não substitui a última cópia válida. A retenção conserva no mínimo a cópia mais recente.
 - Os testes de restauração usam apenas base isolada ou Compose descartável. Não há restauração de teste sobre a base real.
 - No perfil Docker `full`, o volume de arquivos é montado em `/data/files` e os backups em `/data/backups`. A restauração Docker só é considerada liberada depois da validação isolada de A1 e A2. A3 também precisa estar resolvido antes de produção.
 - O contexto de build Docker ignora `bin/`, `obj/` e artefatos locais do ambiente Windows.
@@ -48,3 +51,6 @@ A avaliação do commit `b4b4369` confirmou que o perfil Docker `full` montava o
 - Open Finance continua fora desta etapa.
 - Hospedagem continua depois desta etapa de segurança.
 - Recuperação independente usa o dump e os documentos da cópia de emergência preservada, fora da instalação em uso.
+- Esta instalação tem dois usuários, uma instância e baixo volume. Não há máquina de estados completa de restauração, controle distribuído, nem recuperação automática de toda interrupção abrupta.
+- Riscos residuais: remover `restore.lock` cedo demais, perder a cópia de emergência, ou gravar sobre um estado ainda inconsistente.
+- A hospedagem, quando ocorrer, deverá incluir backup automático diário, cópia externa criptografada, política de retenção e teste periódico de restauração.

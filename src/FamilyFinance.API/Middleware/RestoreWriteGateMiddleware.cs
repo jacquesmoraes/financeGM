@@ -13,10 +13,13 @@ public sealed class RestoreWriteGateMiddleware
 
     public async Task InvokeAsync(HttpContext context, IRestoreGate restoreGate)
     {
-        if (restoreGate.IsActive && !IsSafeRead(context.Request.Method))
+        if (restoreGate.IsActive && !IsSafeRead(context.Request.Method) && !IsAllowedDuringRecovery(context, restoreGate))
         {
             context.Response.StatusCode = StatusCodes.Status409Conflict;
-            await context.Response.WriteAsJsonAsync(new { message = "A restauração está em andamento. Novas gravações ficam bloqueadas." });
+            var message = restoreGate.RequiresManualRecovery
+                ? "A instalação aguarda recuperação manual. Novas gravações ficam bloqueadas."
+                : "A restauração está em andamento. Novas gravações ficam bloqueadas.";
+            await context.Response.WriteAsJsonAsync(new { message });
             return;
         }
 
@@ -25,4 +28,8 @@ public sealed class RestoreWriteGateMiddleware
 
     private static bool IsSafeRead(string method)
         => HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
+
+    private static bool IsAllowedDuringRecovery(HttpContext context, IRestoreGate restoreGate)
+        => restoreGate.RequiresManualRecovery
+            && context.Request.Path.StartsWithSegments("/api/auth");
 }

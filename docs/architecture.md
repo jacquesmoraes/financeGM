@@ -78,7 +78,7 @@ O patrimônio líquido soma bens avaliados, saldos declarados de conta corrente 
 
 As metas usam acompanhamento automático quando despesas, aportes, patrimônio ou passivos já confirmados bastam. Despesa e aporte só ficam atingidos depois da cobertura e do fechamento. Qualitativas e recorrentes ficam no acompanhamento manual até a data de referência. A consulta das metas não grava dados.
 
-O backup empacota o dump do PostgreSQL e os documentos originais da instalação inteira. A listagem não grava dados. A administração global fica com o responsável enquanto existir um único workspace. A restauração valida o pacote em banco temporário, aplica as migrations atuais nesse banco descartável e só então substitui o estado atual. Os documentos ficam em `current` dentro de um diretório pai persistente; a troca usa subpastas do mesmo volume. A cópia de emergência permanece se a recuperação falhar. Os arquivos de backup não entram no Git.
+O backup empacota o dump do PostgreSQL e os documentos originais da instalação inteira. A listagem não grava dados e ignora pacotes incompletos. A administração global fica com o responsável enquanto existir um único workspace. A restauração valida o pacote em banco temporário, aplica as migrations atuais nesse banco descartável, substitui o estado atual e só então aplica as migrations no banco definitivo. Os documentos ficam em `current` dentro de um diretório pai persistente; a troca usa subpastas do mesmo volume. A criação publica o zip só depois da gravação completa. Em falha dupla, a cópia de emergência e `restore.lock` permanecem até a recuperação manual. Os arquivos de backup não entram no Git.
 
 ## Infraestrutura local
 
@@ -94,5 +94,6 @@ Docker Compose sobe o PostgreSQL. A API e o client Angular rodam no host durante
 - Documentos financeiros reais nunca entram no repositório.
 - Backups ficam no armazenamento da API, na pasta `backups/` no desenvolvimento local, e também não entram no repositório.
 - Restauração exige confirmação, rejeita caminhos inválidos e só troca o estado atual depois da conferência isolada do pacote, inclusive hashes e migrations em banco descartável.
-- Durante a restauração, novas escritas ficam bloqueadas. Em falha dupla, a cópia de emergência permanece para recuperação independente.
+- Durante a restauração, novas escritas ficam bloqueadas. A restauração deve ser feita sem o outro usuário operando o sistema.
+- Em falha dupla, a cópia de emergência e o bloqueio persistente permanecem até a recuperação manual descrita em `docs/backup-manual-recovery.md`.
 - A administração global dos backups permanece bloqueada quando houver mais de um workspace, até existir autorização de administrador da instalação.

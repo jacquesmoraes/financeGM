@@ -68,7 +68,7 @@ public sealed class BackupService
         }
 
         var createdAt = DateTimeOffset.UtcNow;
-        var fileName = $"familyfinance-{createdAt:yyyyMMdd}-{createdAt:HHmmss}.zip";
+        var fileName = $"familyfinance-{createdAt:yyyyMMdd}-{createdAt:HHmmss}-{Guid.NewGuid().ToString("N")[..8]}.zip";
         var work = CreateWorkDirectory();
         try
         {
@@ -171,7 +171,7 @@ public sealed class BackupService
         {
             throw new ValidationAppException(new Dictionary<string, string[]>
             {
-                ["file"] = ["Envie um arquivo de backup de até 200 MB."]
+                ["file"] = [$"Envie um arquivo de backup de até {_runtime.MaxBackupZipBytes} bytes."]
             });
         }
 
@@ -240,6 +240,7 @@ public sealed class BackupService
         {
             swapStarted = true;
             await _databaseBackup.RestoreAsync(extracted.DumpPath, cancellationToken);
+            await _databaseBackup.ApplyCurrentSchemaToCurrentDatabaseAsync(cancellationToken);
             _failureSimulator.AfterDatabaseRestore();
             await _documents.ReplaceFromDirectoryAsync(extracted.DocumentsPath, cancellationToken);
             await EnsureDocumentsMatchDatabaseAsync(_documents.ListFiles().Select(x => new BackupFileDigest(x.Path, x.Sha256, x.SizeBytes)).ToList(), cancellationToken);
@@ -253,12 +254,14 @@ public sealed class BackupService
                 {
                     _failureSimulator.DuringRollback();
                     await _databaseBackup.RestoreAsync(rollbackDump, CancellationToken.None);
+                    await _databaseBackup.ApplyCurrentSchemaToCurrentDatabaseAsync(CancellationToken.None);
                     await _documents.ReplaceFromDirectoryAsync(rollbackDocuments, CancellationToken.None);
                     await EnsureDocumentsMatchDatabaseAsync(_documents.ListFiles().Select(x => new BackupFileDigest(x.Path, x.Sha256, x.SizeBytes)).ToList(), CancellationToken.None);
                 }
                 catch (Exception recovery)
                 {
                     _emergency.Preserve(slot, "double-failure");
+                    _restoreGate.RequireManualRecovery(slot);
                     _logger.LogError(
                         recovery,
                         "Restore failed and rollback also failed. Emergency copy preserved at emergency/{Slot}",

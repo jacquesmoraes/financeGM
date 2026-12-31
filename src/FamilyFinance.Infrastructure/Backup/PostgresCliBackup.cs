@@ -234,6 +234,36 @@ public sealed class PostgresCliBackup : IDatabaseBackup
         {
             throw IncompleteDump();
         }
+
+        var remaining = await db.Database.GetPendingMigrationsAsync(cancellationToken);
+        if (remaining.Any())
+        {
+            throw IncompleteDump();
+        }
+    }
+
+    public async Task ApplyCurrentSchemaToCurrentDatabaseAsync(CancellationToken cancellationToken)
+    {
+        var options = new DbContextOptionsBuilder<FamilyFinanceDbContext>()
+            .UseNpgsql(_connectionString)
+            .Options;
+        await using var db = new FamilyFinanceDbContext(options, new WorkspaceContext());
+        try
+        {
+            await db.Database.MigrateAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw IncompleteDump();
+        }
+
+        var remaining = await db.Database.GetPendingMigrationsAsync(cancellationToken);
+        if (remaining.Any())
+        {
+            throw IncompleteDump();
+        }
+
+        NpgsqlConnection.ClearAllPools();
     }
 
     public async Task<IReadOnlyList<RestoredDocumentRef>> ReadImportedDocumentsAsync(

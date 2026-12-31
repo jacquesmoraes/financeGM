@@ -14,6 +14,8 @@ public interface IDatabaseBackup
 
     Task ApplyCurrentSchemaAsync(string databaseName, CancellationToken cancellationToken);
 
+    Task ApplyCurrentSchemaToCurrentDatabaseAsync(CancellationToken cancellationToken);
+
     Task<IReadOnlyList<RestoredDocumentRef>> ReadImportedDocumentsAsync(string databaseName, CancellationToken cancellationToken);
 
     Task DropDatabaseAsync(string databaseName, CancellationToken cancellationToken);
@@ -70,7 +72,11 @@ public interface IRestoreGate
 {
     bool IsActive { get; }
 
+    bool RequiresManualRecovery { get; }
+
     IDisposable Enter();
+
+    void RequireManualRecovery(string slot);
 }
 
 public interface IBackupRuntime

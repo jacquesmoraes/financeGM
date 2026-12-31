@@ -69,6 +69,8 @@ Etapa A da correção de auditoria: o backup continua global da instalação, co
 
 Etapa 1 da estabilização `b4b4369`: o volume persistente fica no diretório pai, a troca usa subpastas, a cópia de emergência sobrevive à falha dupla, os limites de criação e restauração consideram o envelope multipart e a conferência isolada aplica as migrations atuais. A restauração Docker só se considera liberada depois dessa validação isolada.
 
+Correções complementares da Etapa 1: o banco restaurado recebe as migrations atuais antes do uso, o backup só é publicado depois da gravação completa, pacotes incompletos ficam fora da listagem e da retenção, os limites de criação e restauração usam a mesma configuração, e a falha dupla mantém bloqueio persistente até a recuperação manual. A hospedagem deverá incluir backup automático diário, cópia externa criptografada, política de retenção e teste periódico de restauração.
+
 Etapa C da correção de auditoria: a cobertura do mês usa intervalo declarado, documentos complementares ou confirmação manual auditada. Conciliação parcial devolve o residual à revisão, mês fechado bloqueia alteração até reabrir, e a fatura mostra original, aplicado e residual do pagamento.
 
 Etapa D da correção de auditoria: metas de despesa e aporte distinguem sem dados, dentro da meta até o momento, atingida e ultrapassada. A conclusão definitiva exige cobertura e fechamento. O relatório anual lista os meses que impedem conclusão. Orçamento, exportação e patrimônio da visão geral respeitam a competência e o período já carregados.

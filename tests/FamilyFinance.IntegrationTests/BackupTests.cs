@@ -83,9 +83,17 @@ public sealed class BackupTests : IClassFixture<ApiFactory>, IAsyncLifetime
         var backup = JsonSerializer.Deserialize<BackupDto>(createdBody, JsonOptions);
         Assert.NotNull(backup);
         Assert.True(backup!.DocumentCount >= 1);
+        Assert.True(BackupZipRules.IsBackupFileName(backup.FileName));
+        Assert.Contains('-', backup.FileName);
+        Assert.Empty(Directory.GetFiles(_factory.BackupRoot, ".partial-*"));
 
         var listed = await client.GetFromJsonAsync<List<BackupDto>>("/api/backups", JsonOptions);
         Assert.Contains(listed!, x => x.FileName == backup.FileName);
+
+        var incompletePath = Path.Combine(_factory.BackupRoot, "familyfinance-20261231-235959.zip");
+        await File.WriteAllTextAsync(incompletePath, "incomplete");
+        var listedAfterIncomplete = await client.GetFromJsonAsync<List<BackupDto>>("/api/backups", JsonOptions);
+        Assert.DoesNotContain(listedAfterIncomplete!, x => x.FileName == "familyfinance-20261231-235959.zip");
 
         var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
         var extra = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
@@ -221,6 +229,16 @@ public sealed class BackupTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.True(File.Exists(Path.Combine(slots[0], "rollback.dump")));
         Assert.Equal(originalHashes, BackupInventoryHashes(Path.Combine(slots[0], "documents")));
         Assert.Contains("preserved", await File.ReadAllTextAsync(Path.Combine(slots[0], "status.json")), StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(_factory.BackupRoot, "restore.lock")));
+
+        var blocked = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "INTER").Id,
+            "Conta depois da falha dupla",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/accounts")).StatusCode);
     }
 
     [Fact]
@@ -251,7 +269,6 @@ public sealed class BackupTests : IClassFixture<ApiFactory>, IAsyncLifetime
             var created = await client.PostAsync("/api/backups", null);
             var body = await created.Content.ReadAsStringAsync();
             Assert.True(created.IsSuccessStatusCode, body);
-            await Task.Delay(1100);
         }
 
         var listed = await client.GetFromJsonAsync<List<BackupDto>>("/api/backups", JsonOptions);

@@ -43,7 +43,6 @@ public sealed class BackupsController : ControllerBase
     }
 
     [HttpPost("restore")]
-    [RequestSizeLimit(FamilyFinance.Application.Backup.BackupLimits.MaxRestoreRequestBytes)]
     public async Task<IActionResult> Restore(
         [FromForm] IFormFile file,
         [FromForm] bool confirm,
@@ -56,7 +55,7 @@ public sealed class BackupsController : ControllerBase
 
         if (file.Length > _runtime.MaxBackupZipBytes)
         {
-            return BadRequest(new { message = "Envie um arquivo de backup de até 200 MB." });
+            return BadRequest(new { message = $"Envie um arquivo de backup de até {_runtime.MaxBackupZipBytes} bytes." });
         }
 
         await using var stream = file.OpenReadStream();

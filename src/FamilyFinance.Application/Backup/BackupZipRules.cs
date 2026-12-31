@@ -16,6 +16,10 @@ public static partial class BackupZipRules
     public static bool IsBackupFileName(string? fileName)
         => !string.IsNullOrWhiteSpace(fileName) && BackupFileNameRegex().IsMatch(fileName);
 
+    public static bool IsPartialBackupFileName(string? fileName)
+        => !string.IsNullOrWhiteSpace(fileName)
+            && fileName.StartsWith(".partial-", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsSafeEntryName(string? entryName)
     {
         if (string.IsNullOrWhiteSpace(entryName))
@@ -55,6 +59,6 @@ public static partial class BackupZipRules
     public static string NormalizeRelativePath(string path)
         => path.Replace('\\', '/').TrimStart('/');
 
-    [GeneratedRegex(@"^familyfinance-\d{8}-\d{6}\.zip$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^familyfinance-\d{8}-\d{6}(-[0-9a-f]{8})?\.zip$", RegexOptions.CultureInvariant)]
     private static partial Regex BackupFileNameRegex();
 }

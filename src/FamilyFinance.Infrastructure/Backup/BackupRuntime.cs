@@ -15,12 +15,10 @@ public sealed class BackupRuntime : IBackupRuntime
     }
 
     public long MaxBackupZipBytes
-        => _options.MaxBackupZipBytes > 0 ? _options.MaxBackupZipBytes : BackupLimits.MaxBackupZipBytes;
+        => BackupLimits.ResolveMaxBackupZipBytes(_options.MaxBackupZipBytes);
 
     public long MaxRestoreRequestBytes
-        => MaxBackupZipBytes + (_options.MultipartEnvelopeMarginBytes > 0
-            ? _options.MultipartEnvelopeMarginBytes
-            : BackupLimits.MultipartEnvelopeMarginBytes);
+        => BackupLimits.ResolveMaxRestoreRequestBytes(_options.MaxBackupZipBytes, _options.MultipartEnvelopeMarginBytes);
 
     public int RetainCount => BackupLimits.RetainCount;
 }
