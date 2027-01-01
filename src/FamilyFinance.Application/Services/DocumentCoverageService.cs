@@ -1,4 +1,5 @@
 using FamilyFinance.Application.Abstractions;
+using FamilyFinance.Core.Cards;
 using FamilyFinance.Core.Closing;
 using FamilyFinance.Core.Entities;
 using FamilyFinance.Core.Enums;
@@ -26,12 +27,13 @@ public sealed class DocumentCoverageService
         var confirmations = await _db.MonthlyCoverageConfirmations
             .Where(x => x.CompetenceMonth == month)
             .ToListAsync(cancellationToken);
-        var invoices = await _db.CreditCardInvoices.Where(x => x.CompetenceMonth == month).ToListAsync(cancellationToken);
+        var invoices = await _db.CreditCardInvoices.ToListAsync(cancellationToken);
+        var cards = await _db.CreditCards.ToDictionaryAsync(x => x.Id, cancellationToken);
         var snapshots = await _db.InvestmentPositionSnapshots
             .Where(x => !x.IsReversed)
             .ToListAsync(cancellationToken);
 
-        return sources.Select(source => EvaluateSource(source, month, documents, recordsByDocument, confirmations, invoices, snapshots)).ToList();
+        return sources.Select(source => EvaluateSource(source, month, documents, recordsByDocument, confirmations, invoices, cards, snapshots)).ToList();
     }
 
     public Task<bool> PeriodHasCoverageAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken)
@@ -247,6 +249,7 @@ public sealed class DocumentCoverageService
         IReadOnlyDictionary<Guid, List<ImportRecord>> recordsByDocument,
         IReadOnlyList<MonthlyCoverageConfirmation> confirmations,
         IReadOnlyList<CreditCardInvoice> invoices,
+        IReadOnlyDictionary<Guid, CreditCard> cards,
         IReadOnlyList<InvestmentPositionSnapshot> snapshots)
     {
         var matching = documents.Where(document =>
@@ -262,12 +265,11 @@ public sealed class DocumentCoverageService
 
         if (source.DocumentType == FinancialDocumentType.CreditCardInvoice)
         {
-            var invoice = invoices.FirstOrDefault(x => x.CreditCardId == source.CreditCardId);
-            var invoiceDocument = matching.FirstOrDefault(document => DocumentTouchesMonth(document, recordsByDocument, month));
-            var totalsChecked = invoiceDocument is not null
-                && invoiceDocument.BalanceValidationStatus == BalanceValidationStatus.Matched
-                && invoice is not null;
-            var declaredOnly = invoiceDocument?.BalanceValidationStatus == BalanceValidationStatus.DeclaredOnly;
+            var invoice = invoices.FirstOrDefault(x => x.CreditCardId == source.CreditCardId && x.CompetenceMonth == month);
+            var invoiceDocument = FindInvoiceDocument(source.CreditCardId, month, matching, recordsByDocument, invoice, cards);
+            var totalsChecked = invoice is not null
+                && invoiceDocument is not null
+                && InvoiceTotalChecked(invoiceDocument, recordsByDocument, invoice, invoices);
             var covered = confirmation is not null || totalsChecked;
 
             return source with
@@ -277,9 +279,9 @@ public sealed class DocumentCoverageService
                 ImportBatchId = invoiceDocument?.ImportBatchId,
                 CoverageNote = covered
                     ? confirmation?.Reason
-                    : declaredOnly
-                        ? "O total da fatura foi declarado e ainda não foi conferido."
-                        : "A fatura da competência ainda não está conferida."
+                    : invoiceDocument is null
+                        ? "A fatura da competência ainda não está conferida."
+                        : "A fatura foi importada, mas o total declarado ainda não fecha com os lançamentos. Confirme a cobertura depois de conferir o total."
             };
         }
 
@@ -338,6 +340,70 @@ public sealed class DocumentCoverageService
             .Select(x => x.Id)
             .ToListAsync(cancellationToken);
         return await _db.ImportedDocuments.Where(x => confirmed.Contains(x.ImportBatchId)).ToListAsync(cancellationToken);
+    }
+
+    private static ImportedDocument? FindInvoiceDocument(
+        Guid? creditCardId,
+        string month,
+        IReadOnlyList<ImportedDocument> matching,
+        IReadOnlyDictionary<Guid, List<ImportRecord>> recordsByDocument,
+        CreditCardInvoice? invoice,
+        IReadOnlyDictionary<Guid, CreditCard> cards)
+    {
+        if (invoice?.SourceDocumentId is Guid sourceId)
+        {
+            var source = matching.FirstOrDefault(document => document.Id == sourceId);
+            if (source is not null)
+            {
+                return source;
+            }
+        }
+
+        if (creditCardId is not Guid cardId || !cards.TryGetValue(cardId, out var card))
+        {
+            return matching.FirstOrDefault(document => DocumentTouchesMonth(document, recordsByDocument, month));
+        }
+
+        return matching.FirstOrDefault(document => DocumentCompetence(document, card, recordsByDocument) == month);
+    }
+
+    private static string? DocumentCompetence(
+        ImportedDocument document,
+        CreditCard card,
+        IReadOnlyDictionary<Guid, List<ImportRecord>> recordsByDocument)
+    {
+        if (document.ClosingBalanceDate is DateOnly invoiceDate)
+        {
+            return InvoiceCompetence.ForInvoice(invoiceDate, card.ClosingDay, card.DueDay).ToString();
+        }
+
+        return recordsByDocument.TryGetValue(document.Id, out var records)
+            ? records.Select(x => x.CompetenceMonth).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x))
+            : null;
+    }
+
+    private static bool InvoiceTotalChecked(
+        ImportedDocument document,
+        IReadOnlyDictionary<Guid, List<ImportRecord>> recordsByDocument,
+        CreditCardInvoice invoice,
+        IReadOnlyList<CreditCardInvoice> invoices)
+    {
+        recordsByDocument.TryGetValue(document.Id, out var records);
+        records ??= [];
+        var complete = records.Count > 0
+            && records.All(record => record.Status is not ImportRecordStatus.Invalid and not ImportRecordStatus.NeedsMapping);
+        var lines = records
+            .Where(record => record.Amount is not null && record.Status is ImportRecordStatus.Confirmed or ImportRecordStatus.Ready or ImportRecordStatus.DuplicateSuspect)
+            .Select(record => (record.Kind, record.Direction, record.Amount!.Value));
+        var previousMonth = InvoiceCompetence.AddMonths(invoice.CompetenceMonth, -1);
+        var previous = invoices.FirstOrDefault(x => x.CreditCardId == invoice.CreditCardId && x.CompetenceMonth == previousMonth);
+        return InvoiceCoverage.TotalIsChecked(
+            document.ClosingBalance ?? invoice.DeclaredTotal,
+            InvoiceCoverage.Charges(lines),
+            InvoiceCoverage.Credits(lines),
+            previous?.DeclaredTotal ?? previous?.TotalAmount,
+            document.OpeningBalance,
+            complete);
     }
 
     private static bool DocumentTouchesMonth(

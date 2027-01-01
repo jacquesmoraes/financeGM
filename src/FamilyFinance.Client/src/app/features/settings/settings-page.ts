@@ -39,6 +39,7 @@ export class SettingsPage implements OnInit {
   readonly saving = signal(false);
   readonly restoreConfirm = signal(false);
   readonly restoreFile = signal<File | null>(null);
+  readonly restoreFileName = signal('Nenhum arquivo escolhido');
 
   readonly inviteForm = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
@@ -273,7 +274,9 @@ export class SettingsPage implements OnInit {
 
   onRestoreFile(event: Event): void {
     const input = event.target as HTMLInputElement;
-    this.restoreFile.set(input.files?.[0] ?? null);
+    const file = input.files?.[0] ?? null;
+    this.restoreFile.set(file);
+    this.restoreFileName.set(file?.name ?? 'Nenhum arquivo escolhido');
   }
 
   async createBackup(): Promise<void> {
@@ -319,6 +322,7 @@ export class SettingsPage implements OnInit {
     try {
       await firstValueFrom(this.api.restoreBackup(file, true));
       this.restoreFile.set(null);
+      this.restoreFileName.set('Nenhum arquivo escolhido');
       this.restoreConfirm.set(false);
       window.location.reload();
     } catch (err) {

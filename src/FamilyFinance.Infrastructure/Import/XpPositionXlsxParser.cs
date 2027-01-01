@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using FamilyFinance.Application.Import;
 using FamilyFinance.Core.Enums;
@@ -13,6 +14,10 @@ public sealed class XpPositionXlsxParser : IDocumentParser
         "Fundos de Investimentos",
         "Ações"
     };
+
+    private static readonly Regex HistoricalPositionDate = new(
+        @"Data da Posi[cç][aã]o Hist[oó]rica\s*:\s*(\d{1,2}/\d{1,2}/\d{4})",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public string ParserId => "xp-position-xlsx";
     public string? InstitutionCode => "XP";
@@ -172,16 +177,50 @@ public sealed class XpPositionXlsxParser : IDocumentParser
 
     private static DateOnly? ReadReportDate(IXLWorksheet sheet)
     {
-        var header = Text(sheet.Cell(1, 6));
-        if (string.IsNullOrWhiteSpace(header))
+        foreach (var header in HeaderTexts(sheet))
         {
-            header = Text(sheet.Cell(1, 1));
+            var historical = HistoricalPositionDate.Match(header);
+            if (historical.Success && BrazilianDateParser.TryParse(historical.Groups[1].Value, out var historicalDate))
+            {
+                return historicalDate;
+            }
         }
 
-        var parts = header.Split('|', 2, StringSplitOptions.TrimEntries);
-        var candidate = parts.Length == 2 ? parts[1] : header;
-        var datePart = candidate.Split(',', 2)[0].Trim();
-        return BrazilianDateParser.TryParse(datePart, out var date) ? date : null;
+        foreach (var header in HeaderTexts(sheet))
+        {
+            var parts = header.Split('|', 2, StringSplitOptions.TrimEntries);
+            var candidate = parts.Length == 2 ? parts[1] : header;
+            var datePart = candidate.Split(',', 2)[0].Trim();
+            if (BrazilianDateParser.TryParse(datePart, out var date))
+            {
+                return date;
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string> HeaderTexts(IXLWorksheet sheet)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var column in new[] { 6, 1 })
+        {
+            var text = Text(sheet.Cell(1, column));
+            if (!string.IsNullOrWhiteSpace(text) && seen.Add(text))
+            {
+                yield return text;
+            }
+        }
+
+        var lastCol = sheet.RangeUsed()?.LastColumn().ColumnNumber() ?? 7;
+        for (var column = 1; column <= lastCol; column++)
+        {
+            var text = Text(sheet.Cell(1, column));
+            if (!string.IsNullOrWhiteSpace(text) && seen.Add(text))
+            {
+                yield return text;
+            }
+        }
     }
 
     private static (decimal? TotalInvested, decimal? Available)? ReadTotals(IXLWorksheet sheet, int lastCol)
@@ -248,7 +287,7 @@ public sealed class XpPositionXlsxParser : IDocumentParser
     {
         for (var col = 1; col <= lastCol; col++)
         {
-            if (Text(sheet.Cell(row, col)).Equals(header, StringComparison.OrdinalIgnoreCase))
+            if (HeaderMatches(Text(sheet.Cell(row, col)), header))
             {
                 return col;
             }
@@ -256,6 +295,10 @@ public sealed class XpPositionXlsxParser : IDocumentParser
 
         return null;
     }
+
+    private static bool HeaderMatches(string text, string header) =>
+        text.Equals(header, StringComparison.OrdinalIgnoreCase)
+        || text.Equals($"{header} histórico", StringComparison.OrdinalIgnoreCase);
 
     private static bool LooksLikeAllocationLabel(string value) =>
         value.Contains('%') && value.Contains('|');

@@ -22,6 +22,14 @@ public sealed record ConfirmCoverageRequest(
     string Reason,
     Guid? ImportedDocumentId = null);
 
+public sealed record UnreconciledItemDto(
+    Guid TransactionId,
+    DateOnly TransactionDate,
+    string Description,
+    decimal Amount,
+    TransactionKind Kind,
+    string? OriginName);
+
 public sealed record DataQualityDto(
     decimal CategorizedPercent,
     decimal DocumentCoveragePercent,
@@ -44,4 +52,5 @@ public sealed record MonthlyCloseDto(
     IReadOnlyList<ExpectedDocumentDto> ExpectedDocuments,
     IReadOnlyList<string> PendingInstitutions,
     DataQualityDto Quality,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    IReadOnlyList<UnreconciledItemDto> UnreconciledItems);

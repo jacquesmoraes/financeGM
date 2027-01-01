@@ -1,0 +1,60 @@
+.table-wrap {
+  overflow: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.7rem 0.45rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.date,
+.amount {
+  white-space: nowrap;
+}
+
+.description {
+  min-width: 10rem;
+  max-width: 16rem;
+  overflow-wrap: anywhere;
+}
+
+td select {
+  width: 100%;
+  min-width: 8.5rem;
+}
+
+.category-cell {
+  min-width: 12rem;
+}
+
+.category-cell select {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.rule-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.row-actions .btn {
+  white-space: nowrap;
+}

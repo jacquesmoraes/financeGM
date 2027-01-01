@@ -12,7 +12,7 @@ O fechamento tratava qualquer lançamento ou data de saldo no mês como document
 
 - A cobertura do extrato usa o intervalo declarado pelo documento, documentos complementares sem lacuna ou confirmação manual auditada. A primeira e a última movimentação não definem o período. Um único lançamento não cobre o mês.
 - OFX declara o período com `DTSTART` e `DTEND`. CSV declara o período só quando há data de saldo anterior e data de saldo final. Coluna de saldo corrente não vira cobertura.
-- A fatura cobre a competência quando o total foi conferido, ou quando há exceção justificada. Total apenas declarado impede o fechamento sem essa confirmação.
+- A fatura cobre a competência quando o total foi conferido, ou quando há exceção justificada. O total fica conferido quando a composição declarada fecha, ou quando as compras da fatura igualam o total e a fatura anterior foi paga. Total apenas declarado, sem essa conferência, impede o fechamento sem confirmação.
 - A posição de investimentos cobre o mês com snapshot ou documento confirmado da competência, ou com confirmação manual.
 - Conta ou cartão desativado continua na lista histórica do mês em que ainda valia. O fechamento grava as fontes esperadas da competência.
 - Mês fechado usa somente as fontes congeladas naquele fechamento. Inclusão retroativa exige reabertura explícita.

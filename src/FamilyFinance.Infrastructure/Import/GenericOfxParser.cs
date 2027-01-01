@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using FamilyFinance.Application.Import;
@@ -30,11 +31,13 @@ public sealed partial class GenericOfxParser : IDocumentParser
         {
             await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(normalized));
             var document = OfxDocument.Load(stream);
-            return CorrectDescriptions(CorrectAmounts(FromOfxNet(document, raw), raw), raw);
+            return ApplyBbInvoiceForeignCurrency(
+                CorrectDescriptions(CorrectAmounts(FromOfxNet(document, raw), raw), raw),
+                raw);
         }
         catch (Exception)
         {
-            return FromStandardTags(raw);
+            return ApplyBbInvoiceForeignCurrency(FromStandardTags(raw), raw);
         }
     }
 
@@ -100,6 +103,83 @@ public sealed partial class GenericOfxParser : IDocumentParser
             null,
             rejected,
             ReadDeclaredBalances(raw));
+    }
+
+    private static ParseResult ApplyBbInvoiceForeignCurrency(ParseResult result, string raw)
+    {
+        if (result.DocumentType != FinancialDocumentType.CreditCardInvoice
+            || !string.Equals(result.InstitutionCode, "BB", StringComparison.OrdinalIgnoreCase)
+            || result.Transactions.Count == 0)
+        {
+            return result;
+        }
+
+        var defaultCurrency = (ReadTag(raw, "CURDEF") ?? "BRL").Trim().ToUpperInvariant();
+        var blocks = StmtTrnRegex().Matches(raw).Cast<Match>().Select(match => match.Value).ToList();
+        if (blocks.Count == 0)
+        {
+            blocks = UnclosedStmtTrnRegex().Matches(raw).Cast<Match>().Select(match => match.Value).ToList();
+        }
+
+        var byFitId = blocks
+            .Select(block => (FitId: ReadTag(block, "FITID"), Block: block))
+            .Where(item => !string.IsNullOrWhiteSpace(item.FitId))
+            .GroupBy(item => item.FitId!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First().Block, StringComparer.OrdinalIgnoreCase);
+
+        var converted = result.Transactions.Select((transaction, index) =>
+        {
+            string? block = null;
+            if (!string.IsNullOrWhiteSpace(transaction.ExternalId))
+            {
+                byFitId.TryGetValue(transaction.ExternalId, out block);
+            }
+
+            block ??= index < blocks.Count ? blocks[index] : null;
+            if (block is null)
+            {
+                return transaction;
+            }
+
+            var currency = ReadTag(block, "CURSYM")?.Trim().ToUpperInvariant();
+            if (string.IsNullOrWhiteSpace(currency) || currency == defaultCurrency)
+            {
+                return transaction;
+            }
+
+            var original = transaction.SignedAmount;
+            var originalLabel = Math.Abs(original).ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"));
+            if (!TryParseRate(ReadTag(block, "CURRATE"), out var rate))
+            {
+                return transaction with
+                {
+                    Note = $"{InternationalInvoiceNote.Prefix} {originalLabel} {currency}, cotação OFX ausente. Informe o valor em reais da fatura."
+                };
+            }
+
+            var signed = decimal.Round(original * rate, 2, MidpointRounding.AwayFromZero);
+            var rateLabel = rate.ToString("0.########", CultureInfo.GetCultureInfo("pt-BR"));
+            return transaction with
+            {
+                SignedAmount = signed,
+                Currency = defaultCurrency,
+                Note = $"{InternationalInvoiceNote.Prefix} {originalLabel} {currency}, cotação OFX {rateLabel}. Confira o valor em reais com a fatura."
+            };
+        }).ToList();
+
+        return result with { Transactions = converted };
+    }
+
+    private static bool TryParseRate(string? raw, out decimal rate)
+    {
+        rate = 0;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var value = raw.Trim().Replace(',', '.');
+        return decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out rate) && rate > 0;
     }
 
     private static ParseResult CorrectAmounts(ParseResult result, string raw)

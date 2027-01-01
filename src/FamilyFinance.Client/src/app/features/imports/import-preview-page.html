@@ -129,7 +129,7 @@
         }
 
         @if (batch.status === 'Preview' && document.csvHeaders.length > 0) {
-          <form class="grid-2" [formGroup]="mappingForm(document.id)" (ngSubmit)="saveMapping(document)">
+          <form class="grid-2" [formGroup]="mappingForm(document.id)" (ngSubmit)="saveMapping(document)" (change)="onMappingFormChange()">
             <label>Coluna de data
               <select formControlName="dateColumn">
                 <option value="">Selecione</option>
@@ -210,31 +210,76 @@
                       <input
                         type="checkbox"
                         [checked]="record.includeOnConfirm"
-                        [disabled]="busy() || batch.status !== 'Preview' || record.status === 'Invalid' || record.status === 'Skipped'"
-                        (change)="toggle(record.id, !record.includeOnConfirm)">
+                        [disabled]="busy() || !!omitRecordId() || batch.status !== 'Preview' || record.status === 'Invalid' || record.status === 'Skipped'"
+                        (change)="toggle($event, record.id, record.includeOnConfirm)">
                     </td>
                     <td>{{ record.transactionDate | date:'dd/MM/yyyy' }}</td>
                     <td>{{ record.originalDescription }}</td>
-                    <td>{{ (record.direction === 'Outflow' ? -1 : 1) * (record.amount || 0) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+                    <td>
+                      @if (canAdjustInternationalAmount(document, record, batch.status)) {
+                        <input
+                          class="amount-edit"
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          [value]="record.amount || 0"
+                          [disabled]="busy() || !!omitRecordId()"
+                          [attr.aria-label]="'Valor em reais de ' + record.originalDescription"
+                          (change)="adjustAmount(record, $any($event.target).value)">
+                      } @else {
+                        {{ (record.direction === 'Outflow' ? -1 : 1) * (record.amount || 0) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+                      }
+                    </td>
                     <td>
                       @if (batch.status === 'Preview' && record.status !== 'Invalid') {
-                        <select [value]="record.categoryId || ''" (change)="assignCategory(record.id, $any($event.target).value)">
-                          <option value="">Pendente</option>
-                          @for (category of categories(); track category.id) {
-                            <option [value]="category.id">{{ category.displayName }}</option>
-                          }
-                        </select>
+                        <div class="category-cell">
+                          <select [disabled]="busy()" (change)="assignCategory(record.id, $any($event.target).value)">
+                            <option value="" [selected]="!record.categoryId">{{ categoryRequired(record.kind) ? 'Pendente' : 'Sem categoria' }}</option>
+                            @for (category of categories(); track category.id) {
+                              <option [value]="category.id" [selected]="record.categoryId === category.id">{{ category.displayName }}</option>
+                            }
+                          </select>
+                          <button class="btn-icon" type="button" [disabled]="busy()" aria-label="Nova categoria" (click)="openCategoryModal(record.id)">+</button>
+                        </div>
                       } @else {
-                        {{ categoryLabel(record.categoryId) }}
+                        {{ categoryLabel(record.categoryId, record.kind) }}
                       }
                     </td>
                     <td>
                       <span class="pill">{{ recordStatusLabel(record.status) }}</span>
+                      @if (!record.includeOnConfirm && record.omitReason) {
+                        <div class="muted omit-reason">Omitido: {{ record.omitReason }}</div>
+                      }
                       @if (record.inconsistency) {
                         <div class="muted">{{ record.inconsistency }}</div>
                       }
                       @if (batch.status === 'Preview' && record.status === 'Invalid') {
                         <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="acknowledgeInvalid(record.id)">Ignorar após revisão</button>
+                      }
+                      @if (batch.status === 'Preview' && record.manualMatchCandidates?.length) {
+                        <div class="manual-match">
+                          @if (record.manualMatchDecision === 'Accepted') {
+                            <p class="muted">Vínculo confirmado com {{ matchedManualLabel(record) }}.</p>
+                          } @else if (record.manualMatchDecision === 'Rejected') {
+                            <p class="muted">Esta linha entra como lançamento novo. A despesa manual continua aguardando extrato.</p>
+                          } @else {
+                            <p class="muted">Há despesa manual com o mesmo valor e data próxima. Escolha se é o mesmo gasto.</p>
+                          }
+                          @for (candidate of record.manualMatchCandidates; track candidate.id) {
+                            <div class="manual-candidate">
+                              <div>
+                                <strong>{{ candidate.userNote }}</strong>
+                                <div class="muted">{{ candidate.transactionDate | date:'dd/MM/yyyy' }} · {{ candidate.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}@if (candidate.categoryName) { · {{ candidate.categoryName }}}</div>
+                              </div>
+                              @if (record.manualMatchDecision !== 'Accepted' || record.matchedManualTransactionId === candidate.id) {
+                                <button class="btn btn-primary" type="button" [disabled]="busy() || record.manualMatchDecision === 'Accepted' && record.matchedManualTransactionId === candidate.id" (click)="acceptManualMatch(record.id, candidate.id)">É este lançamento</button>
+                              }
+                            </div>
+                          }
+                          @if (record.manualMatchDecision !== 'Rejected') {
+                            <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="rejectManualMatch(record.id)">É outro lançamento</button>
+                          }
+                        </div>
                       }
                     </td>
                   </tr>
@@ -279,6 +324,44 @@
         <a class="btn btn-primary" routerLink="/movimentacoes">Ver movimentações</a>
         <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="reverse()">Reverter importação</button>
       }
+    </div>
+  }
+
+  <app-category-create-modal
+    [open]="!!categoryModalRow()"
+    [categories]="categories()"
+    (closed)="closeCategoryModal()"
+    (created)="onCategoryCreated($event)" />
+
+  @if (omitRecord(); as record) {
+    <div class="modal-backdrop" (click)="cancelOmit()">
+      <div
+        class="modal card stack"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="omit-record-title"
+        (click)="$event.stopPropagation()"
+        (keydown.escape)="cancelOmit()">
+        <h2 id="omit-record-title">Omitir lançamento</h2>
+        <p class="muted">Este lançamento fica de fora da confirmação. O motivo fica registrado na prévia.</p>
+        <p class="omit-record">
+          {{ record.transactionDate | date:'dd/MM/yyyy' }}
+          · {{ record.originalDescription }}
+          · {{ (record.direction === 'Outflow' ? -1 : 1) * (record.amount || 0) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+        </p>
+        <form class="stack" [formGroup]="omitForm" (ngSubmit)="confirmOmit()">
+          <label>Motivo
+            <textarea formControlName="reason" maxlength="400" rows="3" autofocus placeholder="Por que este lançamento não deve entrar"></textarea>
+          </label>
+          @if (omitForm.controls.reason.touched && omitForm.controls.reason.invalid) {
+            <p class="error">Informe o motivo para omitir o lançamento.</p>
+          }
+          <div class="modal-actions">
+            <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="cancelOmit()">Cancelar</button>
+            <button class="btn btn-primary" type="submit" [disabled]="busy()">Omitir</button>
+          </div>
+        </form>
+      </div>
     </div>
   }
 </section>

@@ -87,7 +87,19 @@ public sealed record ImportRecordDto(
     Guid? CategoryId,
     decimal? CategoryConfidence,
     CategorizationSource CategorizationSource,
-    bool NeedsCategoryReview);
+    bool NeedsCategoryReview,
+    Guid? MatchedManualTransactionId,
+    ManualMatchDecision ManualMatchDecision,
+    IReadOnlyList<ManualMatchCandidateDto> ManualMatchCandidates);
+
+public sealed record ManualMatchCandidateDto(
+    Guid Id,
+    DateOnly TransactionDate,
+    decimal Amount,
+    string UserNote,
+    string? CategoryName);
+
+public sealed record UpdateImportManualMatchRequest(bool Accept, Guid? ManualTransactionId = null);
 
 public sealed record CsvColumnMappingDto(
     string DateColumn,
@@ -105,7 +117,11 @@ public sealed record SelectImportTargetRequest(
     FinancialDocumentType DocumentType,
     bool ConfirmInstitutionMismatch = false);
 
-public sealed record UpdateImportRecordRequest(bool IncludeOnConfirm, bool AcknowledgeInvalid = false, string? OmitReason = null);
+public sealed record UpdateImportRecordRequest(
+    bool IncludeOnConfirm,
+    bool AcknowledgeInvalid = false,
+    string? OmitReason = null,
+    decimal? Amount = null);
 
 public sealed record TransactionDto(
     Guid Id,
@@ -128,7 +144,18 @@ public sealed record TransactionDto(
     decimal? CategoryConfidence,
     Guid? ImportedDocumentId,
     string? OriginalFileName,
-    TransactionKind OriginalKind);
+    TransactionKind OriginalKind,
+    bool IsManual,
+    string? UserNote,
+    bool AwaitingStatement);
+
+public sealed record CreateManualExpenseRequest(
+    DateOnly TransactionDate,
+    decimal Amount,
+    Guid? AccountId,
+    Guid? CreditCardId,
+    string Description,
+    Guid? CategoryId);
 
 public sealed record TransactionFilter(
     DateOnly? From,

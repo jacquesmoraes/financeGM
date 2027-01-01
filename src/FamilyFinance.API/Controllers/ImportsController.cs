@@ -83,6 +83,14 @@ public sealed class ImportsController : ControllerBase
         CancellationToken cancellationToken)
         => Ok(await _imports.UpdateRecordAsync(id, recordId, request, cancellationToken));
 
+    [HttpPatch("{id:guid}/records/{recordId:guid}/manual-match")]
+    public async Task<ActionResult<ImportPreviewDto>> UpdateManualMatch(
+        Guid id,
+        Guid recordId,
+        UpdateImportManualMatchRequest request,
+        CancellationToken cancellationToken)
+        => Ok(await _imports.UpdateManualMatchAsync(id, recordId, request, cancellationToken));
+
     [HttpPatch("{id:guid}/records/{recordId:guid}/category")]
     public async Task<ActionResult<ImportPreviewDto>> AssignCategory(
         Guid id,

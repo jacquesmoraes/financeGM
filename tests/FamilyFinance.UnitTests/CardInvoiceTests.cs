@@ -1,4 +1,6 @@
 using FamilyFinance.Core.Cards;
+using FamilyFinance.Core.Closing;
+using FamilyFinance.Core.Enums;
 
 namespace FamilyFinance.UnitTests;
 
@@ -170,6 +172,29 @@ public sealed class CardInvoiceTests
 
         Assert.Equal(2, plans.Count);
         Assert.All(plans, plan => Assert.Single(plan.Posted));
+    }
+
+    [Fact]
+    public void Invoice_total_is_checked_when_charges_match_and_previous_invoice_was_paid()
+    {
+        Assert.True(InvoiceCoverage.TotalIsChecked(150m, 150m, 200m, 200m, null, true));
+        Assert.False(InvoiceCoverage.TotalIsChecked(180m, 150m, 200m, 200m, null, true));
+        Assert.True(InvoiceCoverage.TotalIsChecked(150m, 150m, 200m, 200m, 200m, true));
+        Assert.False(InvoiceCoverage.TotalIsChecked(150m, 150m, 50m, 200m, 200m, true));
+    }
+
+    [Fact]
+    public void Invoice_lines_separate_charges_from_credits()
+    {
+        var lines = new (TransactionKind Kind, CashDirection Direction, decimal Amount)[]
+        {
+            (TransactionKind.Expense, CashDirection.Outflow, 120m),
+            (TransactionKind.Fee, CashDirection.Outflow, 30m),
+            (TransactionKind.Other, CashDirection.Inflow, 200m)
+        };
+
+        Assert.Equal(150m, InvoiceCoverage.Charges(lines));
+        Assert.Equal(200m, InvoiceCoverage.Credits(lines));
     }
 
     private static InstallmentCandidate Candidate(Guid cardId, int number, DateOnly date, string competence)

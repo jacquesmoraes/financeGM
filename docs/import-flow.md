@@ -49,12 +49,16 @@ A consulta da prévia apenas lê o lote. A categorização ocorre no envio, na e
 - Instituição identificada no documento precisa coincidir com a instituição da conta ou do cartão, salvo confirmação explícita do usuário.
 - O mapeamento de colunas escolhido pelo usuário é preservado para CSV e XLSX e pode incluir coluna de saldo.
 - No extrato, o sinal sugere receita ou despesa, mas PIX, TED e transferência genérica ficam pendentes até revisão. Pagamento de fatura reconhecido no texto vira pagamento, não despesa nova. Na fatura, compra vira despesa; crédito pode ser pagamento, estorno ou outro ajuste.
+- Na fatura Amex do Bradesco, o crédito é marcado pelo traço após o valor. Quando o valor é curto, esse traço pode cair sozinho na linha seguinte e continua pertencendo ao lançamento anterior. Pagamento reconhecido no texto segue como pagamento; o demais crédito fica pendente de natureza até revisão.
+- Na fatura OFX do Banco do Brasil, compra com moeda diferente de `CURDEF` é convertida pela cotação do próprio arquivo. A linha fica marcada como compra internacional. Se a cotação faltar, o valor original permanece e a prévia pede o valor em reais.
+- Na fatura OFX sem saldo anterior, o total declarado (`LEDGERBAL`) é conferido com a soma das compras, tarifas e IOF, sem o pagamento da fatura anterior. Diferença impede a confirmação até o valor em reais da compra internacional ser ajustado na prévia.
 - Totais de receita e despesa consideram apenas lançamentos já classificados. Transferências, pagamentos de fatura e itens `Other` ficam separados.
 - Quando o OFX, o CSV ou o XLSX informa saldo inicial e saldo final, a prévia confere se o saldo inicial mais o movimento líquido fecha com o saldo final.
 - O intervalo de cobertura do extrato vem de `DTSTART`/`DTEND` no OFX ou das datas de saldo anterior e saldo final no CSV. A primeira e a última movimentação não definem esse intervalo.
 - Divergência de saldo aparece na prévia e impede a confirmação. Sem os dois saldos, o valor declarado é só exibido.
-- Total de fatura declarado permanece separado do total calculado dos lançamentos extraídos. A soma das compras atuais não é tratada como conferência do total da fatura.
+- Total de fatura declarado permanece separado do total calculado dos lançamentos extraídos. A soma das compras atuais só confere o total quando a fatura anterior foi paga ou quando o resumo declarado fecha com saldo anterior, créditos e compras.
 - A confirmação reavalia duplicidades e usa bloqueio transacional por workspace. Fingerprint novo é independente de cultura; lançamentos antigos continuam reconhecidos pelo formato anterior.
+- Depois da confirmação, a prévia do lote mostra a categoria e a pendência atuais do lançamento. Categorizar ou alterar a natureza na movimentação atualiza também o registro importado.
 - A conferência usa todos os lançamentos extraídos do documento, inclusive duplicidades, e preserva o saldo original informado no arquivo.
 - Com o dia de fechamento informado, a compra no cartão entra na competência da fatura correspondente.
 - Parcelas são lidas da descrição quando o texto traz um marcador genérico como `n/m` ou `PARC n/m`.

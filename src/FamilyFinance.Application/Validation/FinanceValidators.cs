@@ -21,6 +21,10 @@ public sealed class UpsertCategorizationRuleRequestValidator : AbstractValidator
         RuleFor(x => x.Pattern).NotEmpty().MaximumLength(240);
         RuleFor(x => x.MatchType).IsInEnum();
         RuleFor(x => x.Priority).InclusiveBetween(0, 1000);
+        RuleFor(x => x.KindOverride).IsInEnum().When(x => x.KindOverride is not null);
+        RuleFor(x => x.KindOverride).Must(kind => kind != TransactionKind.Other)
+            .When(x => x.KindOverride is not null)
+            .WithMessage("A natureza da regra precisa ser definida.");
     }
 }
 

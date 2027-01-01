@@ -1,7 +1,12 @@
 using FamilyFinance.Application.Abstractions;
 using FamilyFinance.Application.Common;
 using FamilyFinance.Application.Contracts;
+using FamilyFinance.Core.Cards;
+using FamilyFinance.Core.Categorization;
+using FamilyFinance.Core.Entities;
 using FamilyFinance.Core.Enums;
+using FamilyFinance.Core.Import;
+using FamilyFinance.Core.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
 namespace FamilyFinance.Application.Services;
@@ -32,9 +37,11 @@ public sealed class TransactionService
             throw new ForbiddenException("Workspace não selecionado.");
         }
 
+        await _categorization.ResolveStoredKindsAsync(cancellationToken);
         var accountsForFilter = await _db.Accounts.ToListAsync(cancellationToken);
         var cardsForFilter = await _db.CreditCards.ToListAsync(cancellationToken);
-        var query = TransactionQuery.Apply(_db.Transactions, filter, accountsForFilter, cardsForFilter);
+        var categoriesForFilter = await _db.Categories.ToListAsync(cancellationToken);
+        var query = TransactionQuery.Apply(_db.Transactions, filter, accountsForFilter, cardsForFilter, categoriesForFilter);
 
         var transactions = await query
             .OrderByDescending(x => x.TransactionDate)
@@ -72,7 +79,154 @@ public sealed class TransactionService
             item.CategoryConfidence,
             item.ImportedDocumentId,
             item.ImportedDocumentId is Guid documentId && documents.TryGetValue(documentId, out var fileName) ? fileName : null,
-            item.OriginalKind == default ? item.Kind : item.OriginalKind)).ToList();
+            item.OriginalKind == default ? item.Kind : item.OriginalKind,
+            item.IsManual,
+            item.UserNote,
+            item.AwaitingStatement)).ToList();
+    }
+
+    public async Task<TransactionDto> CreateManualExpenseAsync(CreateManualExpenseRequest request, CancellationToken cancellationToken)
+    {
+        if (_currentUser.WorkspaceId is null)
+        {
+            throw new ForbiddenException("Workspace não selecionado.");
+        }
+
+        var errors = new Dictionary<string, string[]>();
+        if (request.AccountId is null == request.CreditCardId is null)
+        {
+            errors["accountId"] = ["Informe a conta ou o cartão da despesa."];
+        }
+
+        if (request.Amount <= 0)
+        {
+            errors["amount"] = ["Informe um valor maior que zero."];
+        }
+
+        var description = request.Description?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            errors["description"] = ["Informe a descrição da despesa."];
+        }
+        else if (description.Length > 500)
+        {
+            errors["description"] = ["A descrição pode ter no máximo 500 caracteres."];
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ValidationAppException(errors);
+        }
+
+        FinancialAccount? account = null;
+        CreditCard? card = null;
+        if (request.AccountId is Guid accountId)
+        {
+            account = await _db.Accounts.FirstOrDefaultAsync(x => x.Id == accountId && x.IsActive, cancellationToken)
+                ?? throw new NotFoundException("Conta não encontrada.");
+        }
+        else
+        {
+            card = await _db.CreditCards.FirstOrDefaultAsync(x => x.Id == request.CreditCardId && x.IsActive, cancellationToken)
+                ?? throw new NotFoundException("Cartão não encontrado.");
+        }
+
+        if (request.CategoryId is Guid categoryId)
+        {
+            var category = await _db.Categories.FirstOrDefaultAsync(x => x.Id == categoryId, cancellationToken)
+                ?? throw new NotFoundException("Categoria não encontrada.");
+            if (!category.IsActive)
+            {
+                throw new ConflictException("Não é possível usar uma categoria inativa.");
+            }
+        }
+
+        var competence = card is null
+            ? CompetenceMonth.From(request.TransactionDate).ToString()
+            : InvoiceCompetence.ForPurchase(request.TransactionDate, card.ClosingDay).ToString();
+        await EnsureMonthOpenAsync(competence, "Não é possível lançar uma despesa em mês fechado.", cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        var normalized = DescriptionNormalizer.Normalize(description);
+        var transaction = new Transaction
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = _currentUser.WorkspaceId.Value,
+            AccountId = account?.Id,
+            CreditCardId = card?.Id,
+            HolderUserId = card?.HolderUserId ?? account?.OwnerUserId,
+            TransactionDate = request.TransactionDate,
+            CompetenceMonth = competence,
+            OriginalDescription = description,
+            NormalizedDescription = normalized,
+            Amount = decimal.Round(request.Amount, 2, MidpointRounding.AwayFromZero),
+            Currency = "BRL",
+            Kind = TransactionKind.Expense,
+            OriginalKind = TransactionKind.Expense,
+            ManualKind = true,
+            Direction = CashDirection.Outflow,
+            ReviewStatus = request.CategoryId is null ? ReviewStatus.Pending : ReviewStatus.Confirmed,
+            CategoryId = request.CategoryId,
+            CategorizationSource = request.CategoryId is null ? CategorizationSource.None : CategorizationSource.Manual,
+            CategoryConfidence = request.CategoryId is null ? null : 1m,
+            IsManual = true,
+            UserNote = description,
+            AwaitingStatement = true,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        transaction.Fingerprint = ManualFingerprint(transaction);
+        _db.Transactions.Add(transaction);
+        await _db.SaveChangesAsync(cancellationToken);
+        await _audit.WriteAsync("transaction.manual-created", nameof(Transaction), transaction.Id, cancellationToken);
+        return (await ListAsync(new TransactionFilter(null, null, null, null, null), cancellationToken))
+            .First(x => x.Id == transaction.Id);
+    }
+
+    public async Task DeleteManualExpenseAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (_currentUser.WorkspaceId is null)
+        {
+            throw new ForbiddenException("Workspace não selecionado.");
+        }
+
+        var transaction = await _db.Transactions.FirstOrDefaultAsync(x => x.Id == id && !x.IsReversed, cancellationToken)
+            ?? throw new NotFoundException("Lançamento não encontrado.");
+        if (!transaction.IsManual || !transaction.AwaitingStatement)
+        {
+            throw new ConflictException("Só é possível desfazer uma despesa manual que ainda aguarda extrato.");
+        }
+
+        await EnsureMonthOpenAsync(transaction.CompetenceMonth, "Não é possível excluir um lançamento em mês fechado.", cancellationToken);
+        transaction.IsReversed = true;
+        transaction.ReversedAt = DateTimeOffset.UtcNow;
+        transaction.UpdatedAt = transaction.ReversedAt.Value;
+        await _db.SaveChangesAsync(cancellationToken);
+        await _audit.WriteAsync("transaction.manual-deleted", nameof(Transaction), transaction.Id, cancellationToken);
+    }
+
+    public static string ManualFingerprint(Transaction transaction) =>
+        TransactionFingerprint.Create(
+            transaction.WorkspaceId,
+            transaction.AccountId,
+            transaction.CreditCardId,
+            transaction.TransactionDate,
+            transaction.Amount,
+            transaction.NormalizedDescription,
+            $"manual:{transaction.Id:N}",
+            transaction.Currency,
+            transaction.Direction.ToString(),
+            transaction.CompetenceMonth);
+
+    private async Task EnsureMonthOpenAsync(string competenceMonth, string message, CancellationToken cancellationToken)
+    {
+        var closed = await _db.MonthlyCloses.AnyAsync(
+            x => x.CompetenceMonth == competenceMonth && x.Status == MonthlyCloseStatus.Closed,
+            cancellationToken);
+        if (closed)
+        {
+            throw new ConflictException(message);
+        }
     }
 
     public async Task<TransactionDto> AssignCategoryAsync(Guid id, AssignCategoryRequest request, CancellationToken cancellationToken)
@@ -135,7 +289,7 @@ public sealed class TransactionService
         {
             transaction.ReviewStatus = ReviewStatus.Pending;
         }
-        else if (transaction.CategoryId is not null || request.Kind is TransactionKind.Transfer or TransactionKind.InvoicePayment or TransactionKind.Investment)
+        else if (transaction.CategoryId is not null || !CategorizationEngine.RequiresCategory(request.Kind))
         {
             transaction.ReviewStatus = ReviewStatus.Confirmed;
         }
@@ -145,7 +299,10 @@ public sealed class TransactionService
         }
 
         transaction.UpdatedAt = DateTimeOffset.UtcNow;
+        await _categorization.ApplyKindToMatchingRulesAsync(transaction, cancellationToken);
+        await _categorization.SyncLinkedImportRecordsAsync([transaction], cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
+        await _categorization.ResolveStoredKindsAsync(cancellationToken);
         await _audit.WriteAsync("transaction.kind-assigned", nameof(FamilyFinance.Core.Entities.Transaction), transaction.Id, cancellationToken);
         return (await ListAsync(new TransactionFilter(null, null, null, null, null), cancellationToken))
             .First(x => x.Id == id);

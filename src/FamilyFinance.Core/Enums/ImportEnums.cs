@@ -35,6 +35,13 @@ public enum ImportRecordStatus
     Skipped = 6
 }
 
+public enum ManualMatchDecision
+{
+    None = 0,
+    Accepted = 1,
+    Rejected = 2
+}
+
 public enum TransactionKind
 {
     Income = 1,

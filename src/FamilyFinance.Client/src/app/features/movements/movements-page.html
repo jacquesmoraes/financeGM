@@ -3,9 +3,51 @@
     <div>
       <h1>Movimentações</h1>
       <p class="muted">As datas filtram o dia do lançamento. A competência filtra o mês da despesa ou da fatura, sem puxar o mês inteiro quando o intervalo de datas é parcial.</p>
+      <p class="muted">A natureza pode ser corrigida aqui mesmo depois que o lançamento sair das pendências.</p>
     </div>
-    <a class="btn btn-primary" routerLink="/importacoes">Nova importação</a>
+    <div class="header-actions">
+      <button class="btn btn-primary" type="button" (click)="toggleManualForm()">Nova despesa</button>
+      <a class="btn btn-ghost" routerLink="/importacoes">Nova importação</a>
+    </div>
   </header>
+
+  @if (showManualForm()) {
+    <form class="card manual-form" [formGroup]="manualForm" (ngSubmit)="saveManualExpense()">
+      <h2>Nova despesa</h2>
+      <p class="muted">Registre a compra agora. Na importação do extrato ou da fatura, a prévia sugere o vínculo para você confirmar.</p>
+      <div class="manual-fields">
+        <label>Data
+          <input type="date" formControlName="transactionDate">
+        </label>
+        <label>Valor
+          <input type="number" min="0.01" step="0.01" formControlName="amount">
+        </label>
+        <label class="origem">Origem
+          <select formControlName="origin">
+            <option value="">Conta ou cartão</option>
+            @for (origin of originOptions(); track origin.value) {
+              <option [value]="origin.value">{{ origin.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="span-2">Descrição
+          <input type="text" formControlName="description" maxlength="500" placeholder="O que você comprou">
+        </label>
+        <label class="categoria">Categoria
+          <select formControlName="categoryId">
+            <option value="">Sem categoria</option>
+            @for (category of categories(); track category.id) {
+              <option [value]="category.id">{{ category.displayName }}</option>
+            }
+          </select>
+        </label>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-primary" type="submit" [disabled]="saving()">Salvar despesa</button>
+        <button class="btn btn-ghost" type="button" (click)="toggleManualForm()">Cancelar</button>
+      </div>
+    </form>
+  }
 
   <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
     <label>De
@@ -91,6 +133,7 @@
             <th>Data</th>
             <th>Descrição</th>
             <th>Origem</th>
+            <th>Natureza</th>
             <th>Categoria</th>
             <th>Documento</th>
             <th>Valor</th>
@@ -108,24 +151,46 @@
               </td>
               <td>
                 <button class="btn btn-ghost" type="button" (click)="showTrace(item)">{{ item.originalDescription }}</button>
+                @if (item.awaitingStatement) {
+                  <div class="muted">{{ item.userNote || item.originalDescription }}</div>
+                  <span class="pill pill-warn">Aguardando extrato</span>
+                }
               </td>
               <td>{{ item.accountName || item.creditCardName || '—' }}</td>
               <td>
-                <select [ngModel]="selected()[item.id] || item.categoryId || ''" (ngModelChange)="setCategory(item.id, $event)">
-                  <option value="">Pendente</option>
-                  @for (category of categories(); track category.id) {
-                    <option [value]="category.id">{{ category.displayName }}</option>
-                  }
-                </select>
+                <div class="kind-cell">
+                  <span>{{ kindLabel(item.kind) }}</span>
+                  <button
+                    class="btn btn-ghost"
+                    type="button"
+                    [disabled]="saving()"
+                    [attr.aria-label]="'Alterar natureza de ' + item.originalDescription"
+                    (click)="openKindModal(item)">
+                    Alterar
+                  </button>
+                </div>
+              </td>
+              <td>
+                <div class="category-cell">
+                  <select [ngModel]="selected()[item.id] || item.categoryId || ''" [disabled]="saving()" (ngModelChange)="setCategory(item.id, $event)">
+                    <option value="">Pendente</option>
+                    @for (category of categories(); track category.id) {
+                      <option [value]="category.id">{{ category.displayName }}</option>
+                    }
+                  </select>
+                  <button class="btn-icon" type="button" [disabled]="saving()" aria-label="Nova categoria" (click)="openCategoryModal(item.id)">+</button>
+                </div>
                 <label class="check">
-                  <input type="checkbox" [ngModel]="!!createRule()[item.id]" (ngModelChange)="setCreateRule(item.id, $event)">
+                  <input type="checkbox" [ngModel]="!!createRule()[item.id]" [disabled]="saving()" (ngModelChange)="setCreateRule(item.id, $event)">
                   Criar regra
                 </label>
               </td>
               <td>{{ item.originalFileName || '—' }}</td>
               <td>{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
               <td>
-                <button class="btn btn-primary" type="button" [disabled]="saving()" (click)="saveCategory(item)">Salvar</button>
+                @if (item.isManual && item.awaitingStatement) {
+                  <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="deleteManual(item)">Desfazer</button>
+                }
               </td>
             </tr>
           }
@@ -146,4 +211,16 @@
       }
     </article>
   }
+
+  <app-category-create-modal
+    [open]="!!categoryModalRow()"
+    [categories]="categories()"
+    (closed)="closeCategoryModal()"
+    (created)="onCategoryCreated($event)" />
+
+  <app-kind-edit-modal
+    [open]="!!kindModalItem()"
+    [transaction]="kindModalItem()"
+    (closed)="closeKindModal()"
+    (saved)="onKindSaved()" />
 </section>

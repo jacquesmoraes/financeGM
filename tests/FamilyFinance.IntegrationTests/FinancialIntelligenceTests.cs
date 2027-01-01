@@ -184,6 +184,39 @@ public sealed class FinancialIntelligenceTests : IClassFixture<ApiFactory>, IAsy
     }
 
     [Fact]
+    public async Task Income_without_category_is_confirmed()
+    {
+        var client = await AuthenticatedClientAsync();
+        var account = await CreateAccountAsync(client, "Conta A");
+        var preview = await ImportStatementAsync(client, account.Id, """
+            data;descricao;valor
+            10/01/2026;CASHBACK SINTETICO;12,00
+            """);
+        var record = Assert.Single(preview.Documents[0].Records);
+        Assert.Equal(TransactionKind.Income, record.Kind);
+        Assert.False(record.NeedsCategoryReview);
+        (await client.PostAsync($"/api/imports/{preview.Id}/confirm", null)).EnsureSuccessStatusCode();
+        var item = Assert.Single((await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions))!);
+        Assert.Equal(ReviewStatus.Confirmed, item.ReviewStatus);
+        Assert.Null(item.CategoryId);
+
+        var pending = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions?pendingOnly=true", JsonOptions);
+        Assert.Empty(pending!);
+
+        var updated = await client.PostAsJsonAsync($"/api/transactions/{item.Id}/kind", new AssignKindRequest(TransactionKind.Expense), JsonOptions);
+        updated.EnsureSuccessStatusCode();
+        var expense = await updated.Content.ReadFromJsonAsync<TransactionDto>(JsonOptions);
+        Assert.Equal(ReviewStatus.Pending, expense!.ReviewStatus);
+
+        var restored = await client.PostAsJsonAsync($"/api/transactions/{item.Id}/kind", new AssignKindRequest(TransactionKind.Income), JsonOptions);
+        restored.EnsureSuccessStatusCode();
+        var income = await restored.Content.ReadFromJsonAsync<TransactionDto>(JsonOptions);
+        Assert.Equal(TransactionKind.Income, income!.Kind);
+        Assert.Equal(ReviewStatus.Confirmed, income.ReviewStatus);
+        Assert.Null(income.CategoryId);
+    }
+
+    [Fact]
     public async Task Manual_kind_is_preserved_after_document_original_kind()
     {
         var client = await AuthenticatedClientAsync();

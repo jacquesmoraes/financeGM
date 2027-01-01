@@ -14,15 +14,18 @@ public sealed class TransactionsController : ControllerBase
     private readonly TransactionService _transactions;
     private readonly InvoiceService _invoices;
     private readonly ContributionReviewService _contributions;
+    private readonly ReconciliationService _reconciliations;
 
     public TransactionsController(
         TransactionService transactions,
         InvoiceService invoices,
-        ContributionReviewService contributions)
+        ContributionReviewService contributions,
+        ReconciliationService reconciliations)
     {
         _transactions = transactions;
         _invoices = invoices;
         _contributions = contributions;
+        _reconciliations = reconciliations;
     }
 
     [HttpGet]
@@ -61,6 +64,26 @@ public sealed class TransactionsController : ControllerBase
         return Ok(await _transactions.ListAsync(filter, cancellationToken));
     }
 
+    [HttpPost]
+    public async Task<ActionResult<TransactionDto>> Create(
+        CreateManualExpenseRequest request,
+        CancellationToken cancellationToken)
+    {
+        var created = await _transactions.CreateManualExpenseAsync(request, cancellationToken);
+        await _invoices.RebuildAsync(cancellationToken);
+        await _contributions.RefreshAsync(cancellationToken);
+        return Ok(created);
+    }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        await _transactions.DeleteManualExpenseAsync(id, cancellationToken);
+        await _invoices.RebuildAsync(cancellationToken);
+        await _contributions.RefreshAsync(cancellationToken);
+        return NoContent();
+    }
+
     [HttpGet("{id:guid}/trace")]
     public async Task<ActionResult<TransactionTraceDto>> Trace(Guid id, CancellationToken cancellationToken)
         => Ok(await _transactions.TraceAsync(id, cancellationToken));
@@ -85,6 +108,7 @@ public sealed class TransactionsController : ControllerBase
         var updated = await _transactions.AssignKindAsync(id, request, cancellationToken);
         await _invoices.RebuildAsync(cancellationToken);
         await _contributions.RefreshAsync(cancellationToken);
+        await _reconciliations.SuggestAsync(cancellationToken);
         return Ok(updated);
     }
 }

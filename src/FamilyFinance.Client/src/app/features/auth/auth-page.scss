@@ -3,11 +3,18 @@
   display: grid;
   place-items: center;
   padding: 1.5rem;
-  background:
-    radial-gradient(circle at top left, rgba(15, 110, 107, 0.18), transparent 32%),
-    var(--bg);
+  background: var(--bg);
 }
 
 .auth-card {
-  width: min(460px, 100%);
+  width: min(420px, 100%);
+}
+
+.auth-brand {
+  margin: 0 0 0.35rem;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }

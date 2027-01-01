@@ -57,11 +57,15 @@ public sealed class ImportTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(ImportBatchStatus.Preview, preview!.Status);
         Assert.Equal(2, preview.Summary.Found);
         Assert.Equal(TransactionKind.Expense, preview.Documents[0].Records.Single(x => x.OriginalDescription == "Padaria").Kind);
-        Assert.Equal(TransactionKind.Income, preview.Documents[0].Records.Single(x => x.OriginalDescription == "Salario").Kind);
+        var salary = preview.Documents[0].Records.Single(x => x.OriginalDescription == "Salario");
+        Assert.Equal(TransactionKind.Income, salary.Kind);
+        Assert.Null(salary.CategoryId);
+        Assert.False(salary.NeedsCategoryReview);
+        Assert.True(preview.Documents[0].Records.Single(x => x.OriginalDescription == "Padaria").NeedsCategoryReview);
         Assert.Equal(10.50m, preview.Summary.ExpenseTotal);
         Assert.Equal(1000.00m, preview.Summary.IncomeTotal);
         Assert.Equal(0m, preview.Summary.PendingTotal);
-        Assert.True(preview.Summary.PendingReview >= 1);
+        Assert.Equal(1, preview.Summary.PendingReview);
 
         var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
         Assert.Contains(categories!, x => x.Name == "Alimentação");
@@ -71,11 +75,139 @@ public sealed class ImportTests : IClassFixture<ApiFactory>, IAsyncLifetime
 
         var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
         Assert.Equal(2, transactions!.Count);
+        var importedSalary = transactions.Single(x => x.OriginalDescription == "Salario");
+        Assert.Equal(ReviewStatus.Confirmed, importedSalary.ReviewStatus);
+        Assert.Null(importedSalary.CategoryId);
+        Assert.Equal(ReviewStatus.Pending, transactions.Single(x => x.OriginalDescription == "Padaria").ReviewStatus);
 
         var reverse = await client.PostAsync($"/api/imports/{preview.Id}/reverse", null);
         Assert.Equal(HttpStatusCode.OK, reverse.StatusCode);
         transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
         Assert.Empty(transactions!);
+    }
+
+    [Fact]
+    public async Task Confirmed_preview_follows_later_transaction_category()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var preview = await UploadCsvAsync(client, account!.Id, "15/01/2026;Padaria;-10,50");
+        Assert.True(Assert.Single(preview.Documents[0].Records).NeedsCategoryReview);
+
+        (await client.PostAsync($"/api/imports/{preview.Id}/confirm", null)).EnsureSuccessStatusCode();
+        var confirmed = await client.GetFromJsonAsync<ImportPreviewDto>($"/api/imports/{preview.Id}", JsonOptions);
+        Assert.Equal(1, confirmed!.Summary.PendingReview);
+        Assert.True(Assert.Single(confirmed.Documents[0].Records).NeedsCategoryReview);
+
+        var imported = Assert.Single((await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions))!);
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        var categoryId = categories!.First(x => x.Name == "Alimentação").Id;
+        (await client.PostAsJsonAsync(
+            $"/api/transactions/{imported.Id}/category",
+            new AssignCategoryRequest(categoryId, false),
+            JsonOptions)).EnsureSuccessStatusCode();
+
+        var pending = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions?pendingOnly=true", JsonOptions);
+        Assert.Empty(pending!);
+
+        var updated = await client.GetFromJsonAsync<ImportPreviewDto>($"/api/imports/{preview.Id}", JsonOptions);
+        var record = Assert.Single(updated!.Documents[0].Records);
+        Assert.Equal(0, updated.Summary.PendingReview);
+        Assert.Equal(categoryId, record.CategoryId);
+        Assert.False(record.NeedsCategoryReview);
+    }
+
+    [Fact]
+    public async Task Created_rule_prefills_same_merchant_on_next_preview()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        var categoryId = categories!.First(x => x.Name == "Alimentação").Id;
+
+        var firstPreview = await UploadCsvAsync(client, account!.Id, "15/01/2026;Pix - Enviado - 15/01 12:18 Loja Teste;-32,10");
+        var confirm = await client.PostAsync($"/api/imports/{firstPreview.Id}/confirm", null);
+        Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
+
+        var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        var imported = Assert.Single(transactions!);
+        var assigned = await client.PostAsJsonAsync(
+            $"/api/transactions/{imported.Id}/category",
+            new AssignCategoryRequest(categoryId, true),
+            JsonOptions);
+        assigned.EnsureSuccessStatusCode();
+
+        var rules = await client.GetFromJsonAsync<List<CategorizationRuleDto>>("/api/categorization-rules", JsonOptions);
+        Assert.Contains(rules!, rule => rule.Pattern == "PIX - ENVIADO - LOJA TESTE");
+
+        var secondPreview = await UploadCsvAsync(client, account.Id, "16/02/2026;Pix - Enviado - 16/02 09:10 Loja Teste;-18,40");
+        var record = Assert.Single(secondPreview.Documents[0].Records);
+        Assert.Equal(categoryId, record.CategoryId);
+        Assert.Equal(CategorizationSource.UserRule, record.CategorizationSource);
+        Assert.Equal(TransactionKind.Other, record.Kind);
+        Assert.True(record.NeedsCategoryReview);
+    }
+
+    [Fact]
+    public async Task Rule_with_kind_stops_same_pix_from_staying_pending()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        var categoryId = categories!.First(x => x.Name == "Alimentação").Id;
+
+        var firstPreview = await UploadCsvAsync(client, account!.Id, "15/01/2026;Pix - Enviado - 15/01 12:18 123/456 Loja Teste;-32,10");
+        var confirm = await client.PostAsync($"/api/imports/{firstPreview.Id}/confirm", null);
+        Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
+
+        var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        var imported = Assert.Single(transactions!);
+        Assert.Equal(TransactionKind.Other, imported.Kind);
+
+        var kindAssigned = await client.PostAsJsonAsync(
+            $"/api/transactions/{imported.Id}/kind",
+            new AssignKindRequest(TransactionKind.Expense),
+            JsonOptions);
+        kindAssigned.EnsureSuccessStatusCode();
+
+        var assigned = await client.PostAsJsonAsync(
+            $"/api/transactions/{imported.Id}/category",
+            new AssignCategoryRequest(categoryId, true),
+            JsonOptions);
+        assigned.EnsureSuccessStatusCode();
+
+        var rules = await client.GetFromJsonAsync<List<CategorizationRuleDto>>("/api/categorization-rules", JsonOptions);
+        var rule = Assert.Single(rules!, item => item.Pattern == "PIX - ENVIADO - LOJA TESTE");
+        Assert.Equal(TransactionKind.Expense, rule.KindOverride);
+
+        var secondPreview = await UploadCsvAsync(client, account.Id, "16/02/2026;Pix - Enviado - 16/02 09:10 654/321 Loja Teste;-18,40");
+        var record = Assert.Single(secondPreview.Documents[0].Records);
+        Assert.Equal(categoryId, record.CategoryId);
+        Assert.Equal(TransactionKind.Expense, record.Kind);
+        Assert.Equal(CategorizationSource.UserRule, record.CategorizationSource);
+        Assert.False(record.NeedsCategoryReview);
+        Assert.Equal(0, secondPreview.Summary.PendingReview);
     }
 
     [Fact]
@@ -213,6 +345,117 @@ public sealed class ImportTests : IClassFixture<ApiFactory>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Bb_invoice_ofx_converts_foreign_purchase_and_blocks_until_amount_matches_ledger()
+    {
+        var client = await AuthenticatedClientAsync();
+        var card = await CreateBbCardAsync(client);
+        var ofx = BbInvoiceOfx("-120.84");
+        var preview = await UploadOfxAsync(client, ofx, card.Id);
+        var document = preview.Documents[0];
+        var foreign = Assert.Single(document.Records, x => x.ExternalId == "USD1");
+
+        Assert.Equal(106.41m, foreign.Amount);
+        Assert.StartsWith("Compra internacional:", foreign.Inconsistency);
+        Assert.Equal(BalanceValidationStatus.Divergent, document.BalanceValidationStatus);
+        Assert.Equal(120.64m, document.ExpectedClosingBalance);
+        Assert.Equal(0.20m, document.BalanceDivergence);
+
+        var blocked = await client.PostAsync($"/api/imports/{preview.Id}/confirm", null);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+
+        var adjustedResponse = await client.PatchAsJsonAsync(
+            $"/api/imports/{preview.Id}/records/{foreign.Id}",
+            new UpdateImportRecordRequest(true, Amount: 106.61m),
+            JsonOptions);
+        adjustedResponse.EnsureSuccessStatusCode();
+        var adjusted = (await adjustedResponse.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions))!;
+        var adjustedDocument = adjusted.Documents[0];
+        Assert.Equal(106.61m, adjustedDocument.Records.Single(x => x.ExternalId == "USD1").Amount);
+        Assert.Equal(BalanceValidationStatus.Matched, adjustedDocument.BalanceValidationStatus);
+
+        (await client.PostAsync($"/api/imports/{preview.Id}/confirm", null)).EnsureSuccessStatusCode();
+        var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        Assert.Equal(106.61m, transactions!.Single(x => x.OriginalDescription == "LOJA EXTERIOR").Amount);
+
+        var again = await UploadOfxAsync(client, ofx.Replace("20261005", "20261006"), card.Id);
+        var repeated = Assert.Single(again.Documents[0].Records, x => x.ExternalId == "USD1");
+        Assert.Equal(ImportRecordStatus.DuplicateSuspect, repeated.Status);
+        Assert.False(repeated.IncludeOnConfirm);
+    }
+
+    [Fact]
+    public async Task Bb_invoice_ofx_keeps_records_and_totals_after_destination_is_associated()
+    {
+        var client = await AuthenticatedClientAsync();
+        var card = await CreateBbCardAsync(client);
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(BbInvoiceOfx("-120.84")));
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/x-ofx");
+        content.Add(file, "files", "fatura-bb.ofx");
+        content.Add(new StringContent(nameof(FinancialDocumentType.CreditCardInvoice)), "documentType");
+
+        var upload = await client.PostAsync("/api/imports", content);
+        upload.EnsureSuccessStatusCode();
+        var preview = (await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions))!;
+        var document = preview.Documents[0];
+        Assert.True(document.RequiresManualSelection);
+        Assert.Equal(4, preview.Summary.Found);
+        Assert.Equal(120.64m, document.ExpectedClosingBalance);
+
+        var foreignBeforeTarget = document.Records.Single(x => x.ExternalId == "USD1");
+        var adjustedBeforeTarget = await client.PatchAsJsonAsync(
+            $"/api/imports/{preview.Id}/records/{foreignBeforeTarget.Id}",
+            new UpdateImportRecordRequest(true, Amount: 106.61m),
+            JsonOptions);
+        adjustedBeforeTarget.EnsureSuccessStatusCode();
+
+        var associatedResponse = await client.PostAsJsonAsync(
+            $"/api/imports/{preview.Id}/documents/{document.Id}/target",
+            new SelectImportTargetRequest(null, null, card.Id, FinancialDocumentType.CreditCardInvoice),
+            JsonOptions);
+        associatedResponse.EnsureSuccessStatusCode();
+        var associated = (await associatedResponse.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions))!;
+        var associatedDocument = associated.Documents[0];
+
+        Assert.Equal(4, associated.Summary.Found);
+        Assert.Equal(4, associatedDocument.Records.Count);
+        Assert.False(associatedDocument.RequiresManualSelection);
+        Assert.Equal(card.Id, associatedDocument.CreditCardId);
+        Assert.Equal(120.84m, associatedDocument.ExpectedClosingBalance);
+        Assert.Equal(BalanceValidationStatus.Matched, associatedDocument.BalanceValidationStatus);
+        Assert.Equal(106.61m, associatedDocument.Records.Single(x => x.ExternalId == "USD1").Amount);
+        Assert.StartsWith("Compra internacional:", associatedDocument.Records.Single(x => x.ExternalId == "USD1").Inconsistency);
+
+        var foreign = associatedDocument.Records.Single(x => x.ExternalId == "USD1");
+        var adjustedResponse = await client.PatchAsJsonAsync(
+            $"/api/imports/{associated.Id}/records/{foreign.Id}",
+            new UpdateImportRecordRequest(true, Amount: 106.61m),
+            JsonOptions);
+        adjustedResponse.EnsureSuccessStatusCode();
+
+        var reassociatedResponse = await client.PostAsJsonAsync(
+            $"/api/imports/{associated.Id}/documents/{associatedDocument.Id}/target",
+            new SelectImportTargetRequest(null, null, card.Id, FinancialDocumentType.CreditCardInvoice),
+            JsonOptions);
+        reassociatedResponse.EnsureSuccessStatusCode();
+        var reassociated = (await reassociatedResponse.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions))!;
+        var preserved = reassociated.Documents[0].Records.Single(x => x.ExternalId == "USD1");
+        Assert.Equal(106.61m, preserved.Amount);
+        Assert.Equal(BalanceValidationStatus.Matched, reassociated.Documents[0].BalanceValidationStatus);
+        Assert.StartsWith("Compra internacional:", preserved.Inconsistency);
+    }
+
+    [Fact]
+    public async Task Bb_invoice_ofx_without_ledger_can_still_be_confirmed()
+    {
+        var client = await AuthenticatedClientAsync();
+        var card = await CreateBbCardAsync(client);
+        var preview = await UploadOfxAsync(client, BbInvoiceOfx(null), card.Id);
+        Assert.Equal(BalanceValidationStatus.NotProvided, preview.Documents[0].BalanceValidationStatus);
+        (await client.PostAsync($"/api/imports/{preview.Id}/confirm", null)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
     public async Task Import_without_target_cannot_be_confirmed()
     {
         var client = await AuthenticatedClientAsync();
@@ -239,6 +482,108 @@ public sealed class ImportTests : IClassFixture<ApiFactory>, IAsyncLifetime
         client.DefaultRequestHeaders.Add("X-Workspace-Id", Guid.NewGuid().ToString());
         var forbidden = await client.GetAsync("/api/transactions");
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+    }
+
+    private static async Task<ImportPreviewDto> UploadCsvAsync(HttpClient client, Guid accountId, string row)
+    {
+        using var content = new MultipartFormDataContent();
+        var csv = $"data;descricao;valor\n{row}\n";
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+        content.Add(file, "files", "extrato.csv");
+        content.Add(new StringContent(accountId.ToString()), "accountId");
+        var upload = await client.PostAsync("/api/imports", content);
+        Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
+        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
+        Assert.NotNull(preview);
+        return preview!;
+    }
+
+    private static async Task<CreditCardDto> CreateBbCardAsync(HttpClient client)
+    {
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var members = await client.GetFromJsonAsync<List<MemberDto>>("/api/members", JsonOptions);
+        var response = await client.PostAsJsonAsync("/api/credit-cards", new UpsertCreditCardRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            members!.First().UserId,
+            "Cartao BB sintetico",
+            null,
+            null,
+            null,
+            null), JsonOptions);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<CreditCardDto>(JsonOptions))!;
+    }
+
+    private static async Task<ImportPreviewDto> UploadOfxAsync(HttpClient client, string ofx, Guid cardId)
+    {
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(ofx));
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/x-ofx");
+        content.Add(file, "files", "fatura-bb.ofx");
+        content.Add(new StringContent(cardId.ToString()), "creditCardId");
+        content.Add(new StringContent(nameof(FinancialDocumentType.CreditCardInvoice)), "documentType");
+        var upload = await client.PostAsync("/api/imports", content);
+        upload.EnsureSuccessStatusCode();
+        return (await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions))!;
+    }
+
+    private static string BbInvoiceOfx(string? ledger)
+    {
+        var ledgerBlock = ledger is null
+            ? string.Empty
+            : $"""
+            <LEDGERBAL>
+            <BALAMT>{ledger}
+            <DTASOF>20261005
+            </LEDGERBAL>
+            """;
+        return $"""
+            OFXHEADER:100
+            <OFX>
+            <SIGNONMSGSRSV1><SONRS><FI><ORG>Banco do Brasil</ORG><FID>1</FID></FI></SONRS></SIGNONMSGSRSV1>
+            <CREDITCARDMSGSRSV1>
+            <CCSTMTTRNRS>
+            <CCSTMTRS>
+            <CURDEF>BRL
+            <CCACCTFROM><ACCTID>999</ACCTID></CCACCTFROM>
+            <BANKTRANLIST>
+            <STMTTRN>
+            <TRNTYPE>CREDIT
+            <DTPOSTED>20260901
+            <TRNAMT>100.00
+            <FITID>PAY1
+            <MEMO>PGTO. CASH AG
+            </STMTTRN>
+            <STMTTRN>
+            <TRNTYPE>PAYMENT
+            <DTPOSTED>20260902
+            <TRNAMT>-10.50
+            <FITID>NAC1
+            <MEMO>PADARIA
+            </STMTTRN>
+            <STMTTRN>
+            <TRNTYPE>PAYMENT
+            <DTPOSTED>20260907
+            <TRNAMT>-20.00
+            <FITID>USD1
+            <MEMO>LOJA EXTERIOR
+            <CURRENCY><CURRATE>5.3207</CURRATE><CURSYM>USD</CURSYM></CURRENCY>
+            </STMTTRN>
+            <STMTTRN>
+            <TRNTYPE>PAYMENT
+            <DTPOSTED>20260908
+            <TRNAMT>-3.73
+            <FITID>IOF1
+            <MEMO>IOF - COMPRA NO EXTERIOR
+            </STMTTRN>
+            </BANKTRANLIST>
+            {ledgerBlock}
+            </CCSTMTRS>
+            </CCSTMTTRNRS>
+            </CREDITCARDMSGSRSV1>
+            </OFX>
+            """;
     }
 
     private async Task<HttpClient> AuthenticatedClientAsync()

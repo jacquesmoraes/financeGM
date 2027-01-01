@@ -78,6 +78,45 @@ public sealed class FoundationTests : IClassFixture<ApiFactory>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Categories_are_listed_by_display_name()
+    {
+        var client = _factory.CreateClient(new() { HandleCookies = true });
+        var session = await BootstrapAsync(client, "ana@example.com");
+        Authorize(client, session);
+
+        var parentResponse = await client.PostAsJsonAsync(
+            "/api/categories",
+            new UpsertCategoryRequest("Zeta extra", null),
+            JsonOptions);
+        parentResponse.EnsureSuccessStatusCode();
+        var parent = await parentResponse.Content.ReadFromJsonAsync<CategoryDto>(JsonOptions);
+        Assert.NotNull(parent);
+
+        var otherParentResponse = await client.PostAsJsonAsync(
+            "/api/categories",
+            new UpsertCategoryRequest("Beta extra", null),
+            JsonOptions);
+        otherParentResponse.EnsureSuccessStatusCode();
+        var otherParent = await otherParentResponse.Content.ReadFromJsonAsync<CategoryDto>(JsonOptions);
+        Assert.NotNull(otherParent);
+
+        var childResponse = await client.PostAsJsonAsync(
+            "/api/categories",
+            new UpsertCategoryRequest("Alfa extra", otherParent!.Id),
+            JsonOptions);
+        childResponse.EnsureSuccessStatusCode();
+
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        Assert.NotNull(categories);
+        var displayNames = categories!.Select(item => item.DisplayName).ToList();
+        Assert.Equal(displayNames.OrderBy(name => name, StringComparer.Create(new System.Globalization.CultureInfo("pt-BR"), ignoreCase: true)), displayNames);
+        Assert.Contains("Beta extra / Alfa extra", displayNames);
+        Assert.True(
+            displayNames.IndexOf("Beta extra") < displayNames.IndexOf("Beta extra / Alfa extra")
+            && displayNames.IndexOf("Beta extra / Alfa extra") < displayNames.IndexOf("Zeta extra"));
+    }
+
+    [Fact]
     public async Task Invitation_allows_second_member_to_join()
     {
         var ownerClient = _factory.CreateClient(new() { HandleCookies = true });

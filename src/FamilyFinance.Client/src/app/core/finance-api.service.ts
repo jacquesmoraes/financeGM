@@ -1,5 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
+import { map } from 'rxjs';
 import {
   AccountDto,
   AccountKind,
@@ -40,17 +41,19 @@ import {
   ReconciliationDto,
   ReconciliationKind,
   RuleMatchType,
+  CreateManualExpenseRequest,
   TransactionDto,
   TransactionKind,
   TransactionTraceDto,
 } from './models';
+import { sortByLabel } from './sort-pt-br';
 
 @Injectable({ providedIn: 'root' })
 export class FinanceApiService {
   private readonly http = inject(HttpClient);
 
   members() {
-    return this.http.get<MemberDto[]>('/api/members');
+    return this.http.get<MemberDto[]>('/api/members').pipe(map((items) => sortByLabel(items, (item) => item.displayName)));
   }
 
   invitations() {
@@ -62,7 +65,7 @@ export class FinanceApiService {
   }
 
   institutions() {
-    return this.http.get<InstitutionDto[]>('/api/institutions');
+    return this.http.get<InstitutionDto[]>('/api/institutions').pipe(map((items) => sortByLabel(items, (item) => item.name)));
   }
 
   saveInstitution(payload: { name: string; code: string | null; isActive: boolean }, id?: string) {
@@ -82,7 +85,7 @@ export class FinanceApiService {
     if (filters?.ownership) params = params.set('ownership', filters.ownership);
     if (filters?.institutionId) params = params.set('institutionId', filters.institutionId);
     if (filters?.kind) params = params.set('kind', filters.kind);
-    return this.http.get<AccountDto[]>('/api/accounts', { params });
+    return this.http.get<AccountDto[]>('/api/accounts', { params }).pipe(map((items) => sortByLabel(items, (item) => item.name)));
   }
 
   saveAccount(
@@ -115,7 +118,7 @@ export class FinanceApiService {
     let params = new HttpParams();
     if (filters?.holderUserId) params = params.set('holderUserId', filters.holderUserId);
     if (filters?.institutionId) params = params.set('institutionId', filters.institutionId);
-    return this.http.get<CreditCardDto[]>('/api/credit-cards', { params });
+    return this.http.get<CreditCardDto[]>('/api/credit-cards', { params }).pipe(map((items) => sortByLabel(items, (item) => item.name)));
   }
 
   saveCreditCard(
@@ -176,8 +179,24 @@ export class FinanceApiService {
     return this.http.post<ImportPreviewDto>(`/api/imports/${batchId}/documents/${documentId}/csv-mapping`, mapping);
   }
 
-  updateImportRecord(batchId: string, recordId: string, includeOnConfirm: boolean, acknowledgeInvalid = false, omitReason: string | null = null) {
-    return this.http.patch<ImportPreviewDto>(`/api/imports/${batchId}/records/${recordId}`, { includeOnConfirm, acknowledgeInvalid, omitReason });
+  updateImportRecord(
+    batchId: string,
+    recordId: string,
+    includeOnConfirm: boolean,
+    acknowledgeInvalid = false,
+    omitReason: string | null = null,
+    amount: number | null = null,
+  ) {
+    return this.http.patch<ImportPreviewDto>(`/api/imports/${batchId}/records/${recordId}`, {
+      includeOnConfirm,
+      acknowledgeInvalid,
+      omitReason,
+      amount,
+    });
+  }
+
+  updateImportManualMatch(batchId: string, recordId: string, accept: boolean, manualTransactionId: string | null = null) {
+    return this.http.patch<ImportPreviewDto>(`/api/imports/${batchId}/records/${recordId}/manual-match`, { accept, manualTransactionId });
   }
 
   assignImportRecordCategory(batchId: string, recordId: string, categoryId: string) {
@@ -293,6 +312,14 @@ export class FinanceApiService {
     return params;
   }
 
+  createManualExpense(payload: CreateManualExpenseRequest) {
+    return this.http.post<TransactionDto>('/api/transactions', payload);
+  }
+
+  deleteManualExpense(id: string) {
+    return this.http.delete(`/api/transactions/${id}`);
+  }
+
   assignTransactionCategory(id: string, categoryId: string, createRule: boolean) {
     return this.http.post<TransactionDto>(`/api/transactions/${id}/category`, { categoryId, createRule });
   }
@@ -306,7 +333,7 @@ export class FinanceApiService {
   }
 
   categories() {
-    return this.http.get<CategoryDto[]>('/api/categories');
+    return this.http.get<CategoryDto[]>('/api/categories').pipe(map((items) => sortByLabel(items, (item) => item.displayName)));
   }
 
   saveCategory(payload: { name: string; parentId: string | null; isActive: boolean }, id?: string) {
@@ -324,6 +351,10 @@ export class FinanceApiService {
       matchType: RuleMatchType;
       priority: number;
       isActive: boolean;
+      institutionId?: string | null;
+      accountId?: string | null;
+      creditCardId?: string | null;
+      kindOverride?: TransactionKind | null;
     },
     id?: string,
   ) {
@@ -417,7 +448,13 @@ export class FinanceApiService {
       params = params.set('asOf', asOf);
     }
 
-    return this.http.get<NetWorthOverviewDto>('/api/net-worth', { params });
+    return this.http.get<NetWorthOverviewDto>('/api/net-worth', { params }).pipe(
+      map((overview) => ({
+        ...overview,
+        assets: sortByLabel(overview.assets, (item) => item.name),
+        liabilities: sortByLabel(overview.liabilities, (item) => item.name),
+      })),
+    );
   }
 
   goals(year?: number, month?: number) {

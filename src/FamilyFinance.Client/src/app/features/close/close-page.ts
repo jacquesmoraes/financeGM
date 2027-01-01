@@ -1,6 +1,6 @@
-import { DatePipe, DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, HostListener, inject, OnInit, signal } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
@@ -10,7 +10,7 @@ import { canSaveLoadedCompetence } from '../../core/period-guards';
 
 @Component({
   selector: 'app-close-page',
-  imports: [DatePipe, DecimalPipe, ReactiveFormsModule, RouterLink],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, ReactiveFormsModule, RouterLink],
   templateUrl: './close-page.html',
   styleUrl: './close-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -23,9 +23,14 @@ export class ClosePage implements OnInit {
   readonly close = signal<MonthlyCloseDto | null>(null);
   readonly error = signal<string | null>(null);
   readonly saving = signal(false);
+  readonly coverageItem = signal<ExpectedDocumentDto | null>(null);
 
   readonly form = this.fb.nonNullable.group({
     competenceMonth: [this.currentMonth()],
+  });
+
+  readonly coverageForm = this.fb.nonNullable.group({
+    reason: ['', [Validators.required, Validators.maxLength(400)]],
   });
 
   async ngOnInit(): Promise<void> {
@@ -71,14 +76,36 @@ export class ClosePage implements OnInit {
     await this.run(() => firstValueFrom(this.api.reopenMonth(loaded)));
   }
 
-  async confirmCoverage(item: ExpectedDocumentDto): Promise<void> {
+  confirmCoverage(item: ExpectedDocumentDto): void {
     const loaded = this.loadedMonth();
     if (!loaded) {
       return;
     }
 
-    const reason = window.prompt('Informe o motivo da confirmação de cobertura.');
-    if (!reason?.trim()) {
+    this.coverageForm.reset({ reason: '' });
+    this.coverageItem.set(item);
+  }
+
+  cancelCoverage(): void {
+    if (this.saving()) {
+      return;
+    }
+
+    this.coverageItem.set(null);
+    this.coverageForm.reset({ reason: '' });
+  }
+
+  async submitCoverage(): Promise<void> {
+    const item = this.coverageItem();
+    const loaded = this.loadedMonth();
+    if (!item || !loaded) {
+      return;
+    }
+
+    const reason = this.coverageForm.controls.reason.value.trim();
+    if (!reason) {
+      this.coverageForm.controls.reason.setValue('');
+      this.coverageForm.markAllAsTouched();
       return;
     }
 
@@ -87,9 +114,21 @@ export class ClosePage implements OnInit {
       creditCardId: item.creditCardId,
       documentType: item.documentType,
       kind: item.documentType === 'CreditCardInvoice' ? 'InvoiceTotalException' : 'PeriodConfirmed',
-      reason: reason.trim(),
+      reason,
       importedDocumentId: item.importedDocumentId,
     })));
+
+    if (!this.error()) {
+      this.coverageItem.set(null);
+      this.coverageForm.reset({ reason: '' });
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.coverageItem()) {
+      this.cancelCoverage();
+    }
   }
 
   documentLabel(item: ExpectedDocumentDto): string {

@@ -63,6 +63,28 @@
         <h2>{{ data.quality.unreconciledCount }}</h2>
         <a routerLink="/conciliacao">Abrir conciliação</a>
       </article>
+    </div>
+
+    @if ((data.unreconciledItems?.length ?? 0) > 0) {
+      <article class="card stack">
+        <h2>Lançamentos sem conciliação</h2>
+        <p class="muted">Estes pagamentos de fatura ou transferências ainda não têm o outro lado confirmado. A tela de conciliação só lista pares encontrados.</p>
+        <div class="list">
+          @for (item of data.unreconciledItems; track item.transactionId) {
+            <div class="list-item">
+              <div>
+                <strong>{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.description }}</strong>
+                <div class="muted">{{ item.originName || 'Origem não identificada' }} · {{ item.kind === 'InvoicePayment' ? 'Pagamento de fatura' : 'Transferência' }}</div>
+              </div>
+              <span>{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
+            </div>
+          }
+        </div>
+        <a class="btn btn-ghost" routerLink="/movimentacoes">Abrir movimentações</a>
+      </article>
+    }
+
+    <div class="grid-3">
       <article class="card">
         <p class="muted">Lançamentos do mês</p>
         <h2>{{ data.quality.transactionCount }}</h2>
@@ -108,6 +130,45 @@
       } @else {
         <button class="btn btn-primary" type="button" (click)="closeMonth()" [disabled]="saving() || !data.canClose || data.competenceMonth !== form.controls.competenceMonth.value">Fechar mês</button>
       }
+    </div>
+  }
+
+  @if (coverageItem(); as item) {
+    <div class="modal-backdrop" (click)="cancelCoverage()">
+      <div
+        class="modal card stack"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="coverage-confirm-title"
+        (click)="$event.stopPropagation()"
+        (keydown.escape)="cancelCoverage()">
+        <h2 id="coverage-confirm-title">Confirmar cobertura</h2>
+        <p class="muted">
+          Sem o documento do mês inteiro, a cobertura só fecha com uma justificativa registrada.
+          O arquivo de outro mês não cobre esta competência.
+        </p>
+        <p class="coverage-target">{{ item.institutionName }} · {{ item.targetName }} · {{ documentLabel(item) }}</p>
+        @if (item.coverageNote) {
+          <p class="muted">{{ item.coverageNote }}</p>
+        }
+        <form class="stack" [formGroup]="coverageForm" (ngSubmit)="submitCoverage()">
+          <label>Motivo
+            <textarea
+              formControlName="reason"
+              maxlength="400"
+              rows="3"
+              autofocus
+              placeholder="Por que esta fonte pode ser considerada coberta sem o documento do mês"></textarea>
+          </label>
+          @if (coverageForm.controls.reason.touched && coverageForm.controls.reason.invalid) {
+            <p class="error">Informe o motivo da confirmação de cobertura.</p>
+          }
+          <div class="modal-actions">
+            <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="cancelCoverage()">Cancelar</button>
+            <button class="btn btn-primary" type="submit" [disabled]="saving()">Confirmar</button>
+          </div>
+        </form>
+      </div>
     </div>
   }
 </section>

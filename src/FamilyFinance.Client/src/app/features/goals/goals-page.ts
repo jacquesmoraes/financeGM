@@ -16,6 +16,7 @@ import {
   PatrimonialAssetDto,
 } from '../../core/models';
 import { monthEnd, netWorthAsOf } from '../../core/period-guards';
+import { sortByLabel } from '../../core/sort-pt-br';
 import { ThemeService } from '../../core/theme.service';
 import { ChartPanel } from '../shared/chart-panel';
 import { chartPalette } from '../shared/chart-theme';
@@ -141,8 +142,8 @@ export class GoalsPage implements OnInit {
         firstValueFrom(this.api.netWorth(asOf)),
       ]);
       this.overview.set(overview);
-      this.assets.set(netWorth.assets);
-      this.liabilities.set(netWorth.liabilities);
+      this.assets.set(sortByLabel(netWorth.assets, (item) => item.name));
+      this.liabilities.set(sortByLabel(netWorth.liabilities, (item) => item.name));
       this.error.set(null);
     } catch (err) {
       this.error.set(readApiError(err, 'Não foi possível carregar as metas.'));

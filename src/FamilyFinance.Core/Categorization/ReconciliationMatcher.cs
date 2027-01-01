@@ -28,7 +28,7 @@ public static class ReconciliationMatcher
         var suggestions = new List<ReconciliationSuggestion>();
         var used = new HashSet<Guid>();
 
-        foreach (var payment in transactions.Where(x => x.Kind == TransactionKind.InvoicePayment && x.CreditCardId is not null))
+        foreach (var payment in transactions.Where(IsCardInvoicePayment))
         {
             var candidates = transactions
                 .Where(item => item.AccountId is not null
@@ -37,8 +37,7 @@ public static class ReconciliationMatcher
                     && Math.Abs(item.Date.DayNumber - payment.Date.DayNumber) <= 7
                     && !used.Contains(item.Id)
                     && item.Id != payment.Id
-                    && (item.Kind == TransactionKind.InvoicePayment
-                        || item.Kind == TransactionKind.Other
+                    && (item.Kind is TransactionKind.InvoicePayment or TransactionKind.Other or TransactionKind.Expense
                         || FinancialNatureRules.LooksLikeInvoicePayment(item.NormalizedDescription)))
                 .OrderBy(item => Math.Abs(item.Date.DayNumber - payment.Date.DayNumber))
                 .ToList();
@@ -89,4 +88,10 @@ public static class ReconciliationMatcher
 
         return suggestions;
     }
+
+    private static bool IsCardInvoicePayment(ReconciliationCandidate transaction)
+        => transaction.CreditCardId is not null
+            && (transaction.Kind == TransactionKind.InvoicePayment
+                || (transaction.Kind == TransactionKind.Other
+                    && FinancialNatureRules.LooksLikeInvoiceCreditPayment(transaction.NormalizedDescription)));
 }

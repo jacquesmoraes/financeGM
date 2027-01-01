@@ -35,6 +35,9 @@ public class Transaction
     public string Fingerprint { get; set; } = string.Empty;
     public bool IsReversed { get; set; }
     public DateTimeOffset? ReversedAt { get; set; }
+    public bool IsManual { get; set; }
+    public string? UserNote { get; set; }
+    public bool AwaitingStatement { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

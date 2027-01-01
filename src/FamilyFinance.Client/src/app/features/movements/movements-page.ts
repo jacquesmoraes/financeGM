@@ -1,10 +1,13 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
+import { sortByLabel } from '../../core/sort-pt-br';
+import { CategoryCreateModal } from '../../shared/category-create-modal';
+import { KindEditModal } from '../../shared/kind-edit-modal';
 import {
   AccountDto,
   CategoryDto,
@@ -18,7 +21,7 @@ import {
 
 @Component({
   selector: 'app-movements-page',
-  imports: [CurrencyPipe, DatePipe, FormsModule, ReactiveFormsModule, RouterLink],
+  imports: [CurrencyPipe, DatePipe, FormsModule, ReactiveFormsModule, RouterLink, CategoryCreateModal, KindEditModal],
   templateUrl: './movements-page.html',
   styleUrl: './movements-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,8 +40,20 @@ export class MovementsPage implements OnInit {
   readonly trace = signal<TransactionTraceDto | null>(null);
   readonly error = signal<string | null>(null);
   readonly saving = signal(false);
+  readonly showManualForm = signal(false);
   readonly selected = signal<Record<string, string>>({});
   readonly createRule = signal<Record<string, boolean>>({});
+  readonly categoryModalRow = signal<string | null>(null);
+  readonly kindModalItem = signal<TransactionDto | null>(null);
+  readonly originOptions = computed(() =>
+    sortByLabel(
+      [
+        ...this.accounts().map((account) => ({ value: `account:${account.id}`, label: account.name })),
+        ...this.cards().map((card) => ({ value: `card:${card.id}`, label: card.name })),
+      ],
+      (item) => item.label,
+    ),
+  );
 
   readonly kinds: { value: TransactionKind | ''; label: string }[] = [
     { value: '', label: 'Todos' },
@@ -67,6 +82,14 @@ export class MovementsPage implements OnInit {
     competenceMonth: [''],
     competenceFrom: [''],
     competenceTo: [''],
+  });
+
+  readonly manualForm = this.fb.nonNullable.group({
+    transactionDate: [this.today()],
+    amount: [0],
+    origin: [''],
+    description: [''],
+    categoryId: [''],
   });
 
   async ngOnInit(): Promise<void> {
@@ -140,12 +163,63 @@ export class MovementsPage implements OnInit {
     }
   }
 
-  setCategory(id: string, categoryId: string): void {
-    this.selected.update((current) => ({ ...current, [id]: categoryId }));
+  openCategoryModal(transactionId: string): void {
+    this.categoryModalRow.set(transactionId);
   }
 
-  setCreateRule(id: string, value: boolean): void {
+  closeCategoryModal(): void {
+    this.categoryModalRow.set(null);
+  }
+
+  kindLabel(kind: TransactionKind): string {
+    return this.kinds.find((item) => item.value === kind)?.label ?? kind;
+  }
+
+  openKindModal(item: TransactionDto): void {
+    this.kindModalItem.set(item);
+  }
+
+  closeKindModal(): void {
+    this.kindModalItem.set(null);
+  }
+
+  async onKindSaved(): Promise<void> {
+    this.kindModalItem.set(null);
+    await this.reload();
+  }
+
+  async onCategoryCreated(category: CategoryDto): Promise<void> {
+    this.categories.update((current) => sortByLabel([...current, category], (item) => item.displayName));
+    const transactionId = this.categoryModalRow();
+    this.categoryModalRow.set(null);
+    if (transactionId) {
+      await this.setCategory(transactionId, category.id);
+    }
+  }
+
+  async setCategory(id: string, categoryId: string): Promise<void> {
+    this.selected.update((current) => ({ ...current, [id]: categoryId }));
+    const item = this.transactions().find((transaction) => transaction.id === id);
+    if (!item || !categoryId) {
+      return;
+    }
+
+    await this.saveCategory(item);
+  }
+
+  async setCreateRule(id: string, value: boolean): Promise<void> {
     this.createRule.update((current) => ({ ...current, [id]: value }));
+    if (!value) {
+      return;
+    }
+
+    const item = this.transactions().find((transaction) => transaction.id === id);
+    const categoryId = this.selected()[id] || item?.categoryId;
+    if (!item || !categoryId) {
+      return;
+    }
+
+    await this.saveCategory(item);
   }
 
   async saveCategory(item: TransactionDto): Promise<void> {
@@ -169,5 +243,64 @@ export class MovementsPage implements OnInit {
 
   async showTrace(item: TransactionDto): Promise<void> {
     this.trace.set(await firstValueFrom(this.api.transactionTrace(item.id)));
+  }
+
+  toggleManualForm(): void {
+    this.showManualForm.update((value) => !value);
+  }
+
+  async saveManualExpense(): Promise<void> {
+    const value = this.manualForm.getRawValue();
+    const amount = Number(value.amount);
+    if (!value.transactionDate || !value.origin || !value.description.trim() || !(amount > 0)) {
+      this.error.set('Informe data, valor, origem e descrição da despesa.');
+      return;
+    }
+
+    this.saving.set(true);
+    try {
+      await firstValueFrom(
+        this.api.createManualExpense({
+          transactionDate: value.transactionDate,
+          amount,
+          accountId: value.origin.startsWith('account:') ? value.origin.slice(8) : null,
+          creditCardId: value.origin.startsWith('card:') ? value.origin.slice(5) : null,
+          description: value.description.trim(),
+          categoryId: value.categoryId || null,
+        }),
+      );
+      this.manualForm.reset({
+        transactionDate: this.today(),
+        amount: 0,
+        origin: '',
+        description: '',
+        categoryId: '',
+      });
+      this.showManualForm.set(false);
+      await this.reload();
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(readApiError(err, 'Não foi possível salvar a despesa.'));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  async deleteManual(item: TransactionDto): Promise<void> {
+    this.saving.set(true);
+    try {
+      await firstValueFrom(this.api.deleteManualExpense(item.id));
+      await this.reload();
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(readApiError(err, 'Não foi possível desfazer a despesa manual.'));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  private today(): string {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   }
 }

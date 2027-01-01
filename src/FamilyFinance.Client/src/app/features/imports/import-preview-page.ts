@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, HostListener, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -14,16 +14,38 @@ import {
   InstitutionDto,
   CategoryDto,
   PositionReplacementPreviewDto,
+  TransactionKind,
 } from '../../core/models';
+import { needsCategory } from '../../core/review';
+import { sortByLabel } from '../../core/sort-pt-br';
+import { CategoryCreateModal } from '../../shared/category-create-modal';
+
+interface ImportPreviewDraft {
+  targets: Record<string, {
+    institutionId: string;
+    target: string;
+    documentType: FinancialDocumentType;
+    confirmInstitutionMismatch: boolean;
+  }>;
+  mappings: Record<string, {
+    dateColumn: string;
+    descriptionColumn: string;
+    amountColumn: string;
+    debitColumn: string;
+    creditColumn: string;
+    externalIdColumn: string;
+    balanceColumn: string;
+  }>;
+}
 
 @Component({
   selector: 'app-import-preview-page',
-  imports: [ReactiveFormsModule, RouterLink, CurrencyPipe, DatePipe],
+  imports: [ReactiveFormsModule, RouterLink, CurrencyPipe, DatePipe, CategoryCreateModal],
   templateUrl: './import-preview-page.html',
   styleUrl: './import-preview-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class ImportPreviewPage implements OnInit {
+export class ImportPreviewPage implements OnInit, OnDestroy {
   private readonly api = inject(FinanceApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -42,6 +64,20 @@ export class ImportPreviewPage implements OnInit {
   readonly replacement = signal<PositionReplacementPreviewDto | null>(null);
   readonly replacePositions = signal(false);
   readonly documentTypes = signal<Record<string, FinancialDocumentType>>({});
+  readonly categoryModalRow = signal<string | null>(null);
+  readonly omitRecordId = signal<string | null>(null);
+  readonly omitRecord = computed(() => {
+    const recordId = this.omitRecordId();
+    const preview = this.preview();
+    if (!recordId || !preview) {
+      return null;
+    }
+
+    return preview.documents.flatMap((document) => document.records).find((record) => record.id === recordId) ?? null;
+  });
+  readonly omitForm = this.fb.nonNullable.group({
+    reason: ['', [Validators.required, Validators.maxLength(400)]],
+  });
 
   async ngOnInit(): Promise<void> {
     const id = this.route.snapshot.paramMap.get('id');
@@ -62,7 +98,29 @@ export class ImportPreviewPage implements OnInit {
     this.institutions.set(institutions);
     this.categories.set(categories);
     this.applyPreview(preview);
+    this.restoreDraft(preview.id);
     await this.loadReplacement(preview.id);
+  }
+
+  ngOnDestroy(): void {
+    this.persistDraft();
+  }
+
+  openCategoryModal(recordId: string): void {
+    this.categoryModalRow.set(recordId);
+  }
+
+  closeCategoryModal(): void {
+    this.categoryModalRow.set(null);
+  }
+
+  async onCategoryCreated(category: CategoryDto): Promise<void> {
+    this.categories.update((current) => sortByLabel([...current, category], (item) => item.displayName));
+    const recordId = this.categoryModalRow();
+    this.categoryModalRow.set(null);
+    if (recordId) {
+      await this.assignCategory(recordId, category.id);
+    }
   }
 
   targetForm(documentId: string): FormGroup {
@@ -124,6 +182,7 @@ export class ImportPreviewPage implements OnInit {
           }),
         ),
       );
+      this.clearTargetDraft(document.id);
       this.error.set(null);
     } catch (err) {
       this.error.set(this.readError(err, 'Não foi possível associar a conta ou o cartão.'));
@@ -169,6 +228,7 @@ export class ImportPreviewPage implements OnInit {
           }),
         ),
       );
+      this.clearMappingDraft(document.id);
       this.error.set(null);
     } catch (err) {
       this.error.set(this.readError(err, 'Não foi possível aplicar o mapeamento das colunas.'));
@@ -179,6 +239,11 @@ export class ImportPreviewPage implements OnInit {
 
   onTargetFormChange(): void {
     this.formTick.update((value) => value + 1);
+    this.persistDraft();
+  }
+
+  onMappingFormChange(): void {
+    this.persistDraft();
   }
 
   onDocumentTypeChange(documentId: string): void {
@@ -190,6 +255,7 @@ export class ImportPreviewPage implements OnInit {
     }
     this.documentTypes.update((current) => ({ ...current, [documentId]: type }));
     this.formTick.update((value) => value + 1);
+    this.persistDraft();
   }
 
   accountsFor(document: ImportedDocumentDto): AccountDto[] {
@@ -260,29 +326,114 @@ export class ImportPreviewPage implements OnInit {
     return false;
   }
 
-  async toggle(recordId: string, includeOnConfirm: boolean): Promise<void> {
+  async toggle(event: Event, recordId: string, currentlyIncluded: boolean): Promise<void> {
     const preview = this.preview();
+    const input = event.target as HTMLInputElement;
     if (!preview || preview.status !== 'Preview') {
+      input.checked = currentlyIncluded;
       return;
     }
 
-    let omitReason: string | null = null;
-    if (!includeOnConfirm) {
-      const reason = window.prompt('Informe o motivo para omitir este lançamento da confirmação.');
-      if (!reason?.trim()) {
-        await this.reloadPreview(preview.id);
-        return;
-      }
+    if (currentlyIncluded) {
+      input.checked = true;
+      this.omitForm.reset({ reason: '' });
+      this.omitRecordId.set(recordId);
+      return;
+    }
 
-      omitReason = reason.trim();
+    await this.saveInclude(recordId, true, null);
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.omitRecordId()) {
+      this.cancelOmit();
+    }
+  }
+
+  cancelOmit(): void {
+    if (this.busy()) {
+      return;
+    }
+
+    this.omitRecordId.set(null);
+    this.omitForm.reset({ reason: '' });
+  }
+
+  async confirmOmit(): Promise<void> {
+    const recordId = this.omitRecordId();
+    const reason = this.omitForm.controls.reason.value.trim();
+    if (!recordId) {
+      return;
+    }
+
+    if (!reason) {
+      this.omitForm.controls.reason.setValue('');
+      this.omitForm.markAllAsTouched();
+      return;
+    }
+
+    const saved = await this.saveInclude(recordId, false, reason);
+    if (saved) {
+      this.omitRecordId.set(null);
+      this.omitForm.reset({ reason: '' });
+    }
+  }
+
+  private async saveInclude(recordId: string, includeOnConfirm: boolean, omitReason: string | null): Promise<boolean> {
+    const preview = this.preview();
+    if (!preview || preview.status !== 'Preview') {
+      return false;
     }
 
     this.busy.set(true);
     try {
       this.applyPreview(await firstValueFrom(this.api.updateImportRecord(preview.id, recordId, includeOnConfirm, false, omitReason)));
       this.error.set(null);
+      return true;
     } catch (err) {
       this.error.set(this.readError(err, 'Não foi possível atualizar o lançamento.'));
+      await this.reloadPreview(preview.id);
+      return false;
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  matchedManualLabel(record: ImportPreviewDto['documents'][number]['records'][number]): string {
+    return record.manualMatchCandidates.find((candidate) => candidate.id === record.matchedManualTransactionId)?.userNote
+      || 'a despesa manual';
+  }
+
+  async acceptManualMatch(recordId: string, manualTransactionId: string): Promise<void> {
+    const preview = this.preview();
+    if (!preview || preview.status !== 'Preview') {
+      return;
+    }
+
+    this.busy.set(true);
+    try {
+      this.applyPreview(await firstValueFrom(this.api.updateImportManualMatch(preview.id, recordId, true, manualTransactionId)));
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(this.readError(err, 'Não foi possível confirmar o vínculo com a despesa manual.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async rejectManualMatch(recordId: string): Promise<void> {
+    const preview = this.preview();
+    if (!preview || preview.status !== 'Preview') {
+      return;
+    }
+
+    this.busy.set(true);
+    try {
+      this.applyPreview(await firstValueFrom(this.api.updateImportManualMatch(preview.id, recordId, false)));
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(this.readError(err, 'Não foi possível recusar o vínculo com a despesa manual.'));
     } finally {
       this.busy.set(false);
     }
@@ -322,8 +473,54 @@ export class ImportPreviewPage implements OnInit {
     }
   }
 
-  categoryLabel(categoryId: string | null): string {
-    return this.categories().find((item) => item.id === categoryId)?.displayName ?? 'Pendente';
+  canAdjustInternationalAmount(
+    document: ImportedDocumentDto,
+    record: ImportPreviewDto['documents'][number]['records'][number],
+    status: ImportPreviewDto['status'],
+  ): boolean {
+    return status === 'Preview'
+      && document.documentType === 'CreditCardInvoice'
+      && record.status !== 'Invalid'
+      && record.status !== 'Skipped'
+      && !!record.inconsistency?.startsWith('Compra internacional:');
+  }
+
+  async adjustAmount(
+    record: ImportPreviewDto['documents'][number]['records'][number],
+    raw: string,
+  ): Promise<void> {
+    const preview = this.preview();
+    const amount = Number(raw);
+    if (!preview || preview.status !== 'Preview' || !Number.isFinite(amount) || amount <= 0 || amount === record.amount) {
+      return;
+    }
+
+    this.busy.set(true);
+    try {
+      this.applyPreview(await firstValueFrom(this.api.updateImportRecord(
+        preview.id,
+        record.id,
+        record.includeOnConfirm,
+        false,
+        record.omitReason,
+        amount,
+      )));
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(this.readError(err, 'Não foi possível ajustar o valor em reais.'));
+      await this.reloadPreview(preview.id);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  categoryRequired(kind: TransactionKind): boolean {
+    return needsCategory(kind);
+  }
+
+  categoryLabel(categoryId: string | null, kind?: TransactionKind): string {
+    return this.categories().find((item) => item.id === categoryId)?.displayName
+      ?? (kind && !needsCategory(kind) ? 'Sem categoria' : 'Pendente');
   }
 
   async confirm(): Promise<void> {
@@ -347,6 +544,7 @@ export class ImportPreviewPage implements OnInit {
       }
 
       this.applyPreview(await firstValueFrom(this.api.confirmImport(preview.id, this.replacePositions())));
+      this.clearDraft(preview.id);
       this.error.set(null);
     } catch (err) {
       this.error.set(this.readError(err, 'A confirmação foi bloqueada. Resolva destino, mapeamento, OCR, linhas inválidas, duplicidades ou divergência de saldo.'));
@@ -366,6 +564,7 @@ export class ImportPreviewPage implements OnInit {
     this.busy.set(true);
     try {
       this.applyPreview(await firstValueFrom(this.api.cancelImport(preview.id)));
+      this.clearDraft(preview.id);
       this.error.set(null);
     } catch (err) {
       this.error.set(this.readError(err, 'Não foi possível cancelar a prévia.'));
@@ -409,6 +608,106 @@ export class ImportPreviewPage implements OnInit {
     for (const document of preview.documents) {
       this.prepareTarget(document);
       this.prepareMapping(document);
+    }
+    this.restoreDraft(preview.id);
+  }
+
+  private draftKey(batchId: string): string {
+    return `ff-import-draft-${batchId}`;
+  }
+
+  private persistDraft(): void {
+    const preview = this.preview();
+    if (!preview || preview.status !== 'Preview') {
+      return;
+    }
+
+    const draft: ImportPreviewDraft = { targets: {}, mappings: {} };
+    for (const document of preview.documents) {
+      const target = this.targetForm(document.id).getRawValue() as ImportPreviewDraft['targets'][string];
+      draft.targets[document.id] = target;
+      if (document.csvHeaders.length > 0) {
+        draft.mappings[document.id] = this.mappingForm(document.id).getRawValue() as ImportPreviewDraft['mappings'][string];
+      }
+    }
+
+    sessionStorage.setItem(this.draftKey(preview.id), JSON.stringify(draft));
+  }
+
+  private restoreDraft(batchId: string): void {
+    const preview = this.preview();
+    if (!preview || preview.id !== batchId || preview.status !== 'Preview') {
+      return;
+    }
+
+    const raw = sessionStorage.getItem(this.draftKey(batchId));
+    if (!raw) {
+      return;
+    }
+
+    try {
+      const draft = JSON.parse(raw) as ImportPreviewDraft;
+      for (const document of preview.documents) {
+        const target = draft.targets?.[document.id];
+        if (target) {
+          this.targetForm(document.id).patchValue(target);
+          this.documentTypes.update((current) => ({ ...current, [document.id]: target.documentType }));
+        }
+
+        const mapping = draft.mappings?.[document.id];
+        if (mapping && document.csvHeaders.length > 0) {
+          this.mappingForm(document.id).patchValue(mapping);
+        }
+      }
+      this.formTick.update((value) => value + 1);
+    } catch {
+      sessionStorage.removeItem(this.draftKey(batchId));
+    }
+  }
+
+  private clearDraft(batchId: string): void {
+    sessionStorage.removeItem(this.draftKey(batchId));
+  }
+
+  private clearTargetDraft(documentId: string): void {
+    const preview = this.preview();
+    if (!preview) {
+      return;
+    }
+
+    this.persistDraft();
+    const raw = sessionStorage.getItem(this.draftKey(preview.id));
+    if (!raw) {
+      return;
+    }
+
+    try {
+      const draft = JSON.parse(raw) as ImportPreviewDraft;
+      delete draft.targets[documentId];
+      sessionStorage.setItem(this.draftKey(preview.id), JSON.stringify(draft));
+    } catch {
+      sessionStorage.removeItem(this.draftKey(preview.id));
+    }
+  }
+
+  private clearMappingDraft(documentId: string): void {
+    const preview = this.preview();
+    if (!preview) {
+      return;
+    }
+
+    this.persistDraft();
+    const raw = sessionStorage.getItem(this.draftKey(preview.id));
+    if (!raw) {
+      return;
+    }
+
+    try {
+      const draft = JSON.parse(raw) as ImportPreviewDraft;
+      delete draft.mappings[documentId];
+      sessionStorage.setItem(this.draftKey(preview.id), JSON.stringify(draft));
+    } catch {
+      sessionStorage.removeItem(this.draftKey(preview.id));
     }
   }
 

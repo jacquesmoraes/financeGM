@@ -5,11 +5,15 @@ import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
 import { CategoryDto, TransactionDto, TransactionKind } from '../../core/models';
+import { needsCategory, needsReview } from '../../core/review';
+import { sortByLabel } from '../../core/sort-pt-br';
+import { CategoryCreateModal } from '../../shared/category-create-modal';
 
 @Component({
   selector: 'app-pending-page',
-  imports: [CurrencyPipe, DatePipe, FormsModule],
+  imports: [CurrencyPipe, DatePipe, FormsModule, CategoryCreateModal],
   templateUrl: './pending-page.html',
+  styleUrl: './pending-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PendingPage implements OnInit {
@@ -21,6 +25,7 @@ export class PendingPage implements OnInit {
   readonly selected = signal<Record<string, string>>({});
   readonly selectedKind = signal<Record<string, TransactionKind>>({});
   readonly createRule = signal<Record<string, boolean>>({});
+  readonly categoryModalRow = signal<string | null>(null);
   readonly kinds: { value: TransactionKind; label: string }[] = [
     { value: 'Income', label: 'Receita' },
     { value: 'Expense', label: 'Despesa' },
@@ -44,16 +49,60 @@ export class PendingPage implements OnInit {
     return this.kinds.find((item) => item.value === kind)?.label ?? kind;
   }
 
-  setCategory(id: string, categoryId: string): void {
+  categoryRequired(item: TransactionDto): boolean {
+    return needsCategory(this.kindOf(item));
+  }
+
+  openCategoryModal(transactionId: string): void {
+    this.categoryModalRow.set(transactionId);
+  }
+
+  closeCategoryModal(): void {
+    this.categoryModalRow.set(null);
+  }
+
+  async onCategoryCreated(category: CategoryDto): Promise<void> {
+    this.categories.update((current) => sortByLabel([...current, category], (item) => item.displayName));
+    const transactionId = this.categoryModalRow();
+    this.categoryModalRow.set(null);
+    if (transactionId) {
+      await this.setCategory(transactionId, category.id);
+    }
+  }
+
+  async setCategory(id: string, categoryId: string): Promise<void> {
     this.selected.update((current) => ({ ...current, [id]: categoryId }));
+    const item = this.transactions().find((transaction) => transaction.id === id);
+    if (!item || !categoryId) {
+      return;
+    }
+
+    await this.confirm(item);
   }
 
-  setKind(id: string, kind: TransactionKind): void {
+  async setKind(id: string, kind: TransactionKind): Promise<void> {
     this.selectedKind.update((current) => ({ ...current, [id]: kind }));
+    const item = this.transactions().find((transaction) => transaction.id === id);
+    if (!item) {
+      return;
+    }
+
+    await this.saveKind(item);
   }
 
-  setCreateRule(id: string, value: boolean): void {
+  async setCreateRule(id: string, value: boolean): Promise<void> {
     this.createRule.update((current) => ({ ...current, [id]: value }));
+    if (!value) {
+      return;
+    }
+
+    const item = this.transactions().find((transaction) => transaction.id === id);
+    const categoryId = this.selected()[id] || item?.categoryId;
+    if (!item || !categoryId) {
+      return;
+    }
+
+    await this.confirm(item);
   }
 
   async saveKind(item: TransactionDto): Promise<void> {
@@ -71,7 +120,7 @@ export class PendingPage implements OnInit {
 
   async confirm(item: TransactionDto): Promise<void> {
     const categoryId = this.selected()[item.id] || item.categoryId;
-    if (!categoryId) {
+    if (this.categoryRequired(item) && !categoryId) {
       this.error.set('Escolha uma categoria antes de confirmar.');
       return;
     }
@@ -81,7 +130,11 @@ export class PendingPage implements OnInit {
       if (this.kindOf(item) !== item.kind) {
         await firstValueFrom(this.api.assignTransactionKind(item.id, this.kindOf(item)));
       }
-      await firstValueFrom(this.api.assignTransactionCategory(item.id, categoryId, !!this.createRule()[item.id]));
+      if (categoryId) {
+        await firstValueFrom(this.api.assignTransactionCategory(item.id, categoryId, !!this.createRule()[item.id]));
+      } else if (!this.categoryRequired(item) && this.kindOf(item) === 'Income' && item.reviewStatus === 'Pending') {
+        await firstValueFrom(this.api.assignTransactionKind(item.id, 'Income'));
+      }
       await this.reload();
       this.error.set(null);
     } catch (err) {
@@ -93,10 +146,10 @@ export class PendingPage implements OnInit {
 
   private async reload(): Promise<void> {
     const [transactions, categories] = await Promise.all([
-      firstValueFrom(this.api.transactions({ pendingOnly: true })),
+      firstValueFrom(this.api.transactions()),
       firstValueFrom(this.api.categories()),
     ]);
-    this.transactions.set(transactions);
+    this.transactions.set(transactions.filter(needsReview));
     this.categories.set(categories.filter((item) => item.isActive));
   }
 }

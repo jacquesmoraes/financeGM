@@ -1,4 +1,4 @@
-<section class="page">
+<section class="page settings-page">
   <header class="page-header">
     <div>
       <h1>Configurações</h1>
@@ -10,8 +10,8 @@
     <p class="error">{{ error() }}</p>
   }
 
-  <div class="grid-2">
-    <article class="card stack">
+  <div class="settings-grid">
+    <article class="card settings-card">
       <h2>Membros</h2>
       <div class="list">
         @for (member of members(); track member.userId) {
@@ -26,7 +26,7 @@
       </div>
 
       @if (auth.currentWorkspace()?.role === 'Owner') {
-        <form class="stack" [formGroup]="inviteForm" (ngSubmit)="invite()">
+        <form class="inline-form" [formGroup]="inviteForm" (ngSubmit)="invite()">
           <label>Convidar por e-mail
             <input formControlName="email" type="email">
           </label>
@@ -40,7 +40,7 @@
       }
     </article>
 
-    <article class="card stack">
+    <article class="card settings-card">
       <h2>Instituições</h2>
       <div class="list">
         @for (institution of institutions(); track institution.id) {
@@ -50,20 +50,22 @@
           </div>
         }
       </div>
-      <form class="stack" [formGroup]="institutionForm" (ngSubmit)="saveInstitution()">
+      <form class="form-grid" [formGroup]="institutionForm" (ngSubmit)="saveInstitution()">
         <label>Nome
           <input formControlName="name">
         </label>
         <label>Código
           <input formControlName="code">
         </label>
+        <div class="form-actions">
           <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar instituição</button>
+        </div>
       </form>
     </article>
   </div>
 
-  <div class="grid-2">
-    <article class="card stack">
+  <div class="settings-grid">
+    <article class="card settings-card">
       <h2>Contas</h2>
       @if (accounts().length === 0) {
         <p class="muted">Nenhuma conta cadastrada. Inclua a conta conjunta do Banco do Brasil e a conta XP.</p>
@@ -79,7 +81,7 @@
           </div>
         }
       </div>
-      <form class="stack" [formGroup]="accountForm" (ngSubmit)="saveAccount()">
+      <form class="form-grid" [formGroup]="accountForm" (ngSubmit)="saveAccount()">
         <label>Instituição
           <select formControlName="institutionId">
             @for (institution of institutions(); track institution.id) {
@@ -112,17 +114,13 @@
             </select>
           </label>
         }
-        <label>Início da vigência
-          <input type="month" formControlName="validFromMonth">
-        </label>
-        <label>Fim da vigência
-          <input type="month" formControlName="validToMonth">
-        </label>
-        <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar conta</button>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar conta</button>
+        </div>
       </form>
     </article>
 
-    <article class="card stack">
+    <article class="card settings-card">
       <h2>Cartões</h2>
       @if (cards().length === 0) {
         <p class="muted">Nenhum cartão cadastrado. O cartão pode existir sem conta corrente na mesma instituição.</p>
@@ -139,14 +137,14 @@
                 <div class="muted">Sem dia de fechamento</div>
               }
             </div>
-            <div class="stack">
+            <div class="row-actions">
               <span class="pill">{{ card.lastFourDigits ? '•••• ' + card.lastFourDigits : 'Sem final' }}</span>
               <button class="btn btn-ghost" type="button" (click)="editCard(card)">Editar</button>
             </div>
           </div>
         }
       </div>
-      <form class="stack" [formGroup]="cardForm" (ngSubmit)="saveCard()">
+      <form class="form-grid" [formGroup]="cardForm" (ngSubmit)="saveCard()">
         <label>Instituição
           <select formControlName="institutionId">
             @for (institution of institutions(); track institution.id) {
@@ -170,33 +168,29 @@
         <label>Limite
           <input formControlName="creditLimit" type="number" min="0" step="0.01">
         </label>
-        <div class="grid-2">
-          <label>Dia de fechamento
-            <input formControlName="closingDay" type="number" min="1" max="28">
-          </label>
-          <label>Dia de vencimento
-            <input formControlName="dueDay" type="number" min="1" max="28">
-          </label>
+        <label>Dia de fechamento
+          <input formControlName="closingDay" type="number" min="1" max="28">
+        </label>
+        <label>Dia de vencimento
+          <input formControlName="dueDay" type="number" min="1" max="28">
+        </label>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit" [disabled]="saving()">{{ editingCardId() ? 'Salvar cartão' : 'Adicionar cartão' }}</button>
+          @if (editingCardId()) {
+            <button class="btn btn-ghost" type="button" (click)="cancelCardEdit()">Cancelar edição</button>
+          }
         </div>
-        <label>Início da vigência
-          <input type="month" formControlName="validFromMonth">
-        </label>
-        <label>Fim da vigência
-          <input type="month" formControlName="validToMonth">
-        </label>
-        <button class="btn btn-primary" type="submit" [disabled]="saving()">{{ editingCardId() ? 'Salvar cartão' : 'Adicionar cartão' }}</button>
-        @if (editingCardId()) {
-          <button class="btn btn-ghost" type="button" (click)="cancelCardEdit()">Cancelar edição</button>
-        }
       </form>
     </article>
   </div>
 
   @if (auth.currentWorkspace()?.role === 'Owner') {
-    <article class="card stack">
+    <article class="card settings-card">
       <h2>Backup</h2>
-      <p class="muted">O backup cobre a instalação inteira: banco, usuários e documentos originais de todos os workspaces. Os arquivos ficam no armazenamento da API e não entram no Git. A restauração valida o pacote em um ambiente isolado antes de substituir os dados atuais. Faça a restauração sem o outro usuário operando o sistema. Se houver mais de um workspace, a administração global dos backups exige um administrador da instalação.</p>
-      <button class="btn btn-primary" type="button" (click)="createBackup()" [disabled]="saving()">Criar backup</button>
+      <p class="muted">O backup cobre a instalação inteira. A restauração substitui os dados atuais e deve ser feita sem o outro usuário operando o sistema.</p>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="button" (click)="createBackup()" [disabled]="saving()">Criar backup</button>
+      </div>
 
       @if (backups().length === 0) {
         <p class="muted">Nenhum backup criado ainda.</p>
@@ -208,7 +202,7 @@
               <strong>{{ backup.fileName }}</strong>
               <div class="muted">{{ formatBackupDate(backup.createdAt) }} · {{ formatBackupSize(backup.sizeBytes) }} · {{ backup.documentCount }} documento(s)</div>
             </div>
-            <div class="stack">
+            <div class="row-actions">
               <button class="btn btn-ghost" type="button" (click)="downloadBackup(backup.fileName)">Baixar</button>
               <button class="btn btn-ghost" type="button" (click)="deleteBackup(backup.fileName)" [disabled]="saving()">Apagar</button>
             </div>
@@ -216,15 +210,21 @@
         }
       </div>
 
-      <form class="stack" (submit)="$event.preventDefault(); restoreBackup()">
-        <label>Restaurar a partir de um arquivo
-          <input type="file" accept=".zip,application/zip" (change)="onRestoreFile($event)">
-        </label>
-        <label>
+      <form class="restore-form" (submit)="$event.preventDefault(); restoreBackup()">
+        <div class="file-picker">
+          <label class="btn btn-ghost file-btn">
+            Escolher arquivo
+            <input class="file-input" type="file" accept=".zip,application/zip" (change)="onRestoreFile($event)">
+          </label>
+          <span class="muted">{{ restoreFileName() }}</span>
+        </div>
+        <label class="check">
           <input type="checkbox" [checked]="restoreConfirm()" (change)="restoreConfirm.set($any($event.target).checked)">
           Confirmo que os dados atuais serão substituídos pelo backup.
         </label>
-        <button class="btn btn-primary" type="submit" [disabled]="saving()">Restaurar backup</button>
+        <div class="form-actions">
+          <button class="btn btn-ghost" type="submit" [disabled]="saving()">Restaurar backup</button>
+        </div>
       </form>
     </article>
   }

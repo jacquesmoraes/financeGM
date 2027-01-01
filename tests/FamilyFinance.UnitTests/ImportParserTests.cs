@@ -284,6 +284,154 @@ public sealed class ImportParserTests
     }
 
     [Fact]
+    public async Task Bb_invoice_ofx_converts_foreign_purchase_and_keeps_national_amount()
+    {
+        var ofx = BbInvoiceOfx(
+            ledger: "-116.91",
+            extra: """
+            <STMTTRN>
+            <TRNTYPE>PAYMENT
+            <DTPOSTED>20260907
+            <TRNAMT>-20.00
+            <FITID>USD1
+            <MEMO>LOJA EXTERIOR
+            <CURRENCY><CURRATE>5.3207</CURRATE><CURSYM>USD</CURSYM></CURRENCY>
+            </STMTTRN>
+            """);
+
+        var result = await ParseOfxAsync(ofx, "fatura.ofx");
+        var national = Assert.Single(result.Transactions, x => x.ExternalId == "NAC1");
+        var foreign = Assert.Single(result.Transactions, x => x.ExternalId == "USD1");
+        Assert.Equal(-10.50m, national.SignedAmount);
+        Assert.Null(national.Note);
+        Assert.Equal(-106.41m, foreign.SignedAmount);
+        Assert.Equal("BRL", foreign.Currency);
+        Assert.StartsWith("Compra internacional:", foreign.Note);
+        Assert.Contains("20,00 USD", foreign.Note);
+        Assert.Equal(-116.91m, result.Balances?.ClosingBalance);
+    }
+
+    [Fact]
+    public async Task Bb_invoice_ofx_keeps_foreign_amount_when_rate_is_missing()
+    {
+        var ofx = BbInvoiceOfx(
+            ledger: "-30.50",
+            extra: """
+            <STMTTRN>
+            <TRNTYPE>PAYMENT
+            <DTPOSTED>20260907
+            <TRNAMT>-20.00
+            <FITID>USD1
+            <MEMO>LOJA EXTERIOR
+            <CURRENCY><CURSYM>USD</CURSYM></CURRENCY>
+            </STMTTRN>
+            """);
+
+        var result = await ParseOfxAsync(ofx, "fatura.ofx");
+        var foreign = Assert.Single(result.Transactions, x => x.ExternalId == "USD1");
+        Assert.Equal(-20.00m, foreign.SignedAmount);
+        Assert.Contains("cotação OFX ausente", foreign.Note);
+    }
+
+    [Fact]
+    public async Task Bb_checking_ofx_does_not_convert_foreign_currency_block()
+    {
+        const string ofx = """
+            OFXHEADER:100
+            <OFX>
+            <SIGNONMSGSRSV1><SONRS><FI><ORG>Banco do Brasil</ORG></FI></SONRS></SIGNONMSGSRSV1>
+            <BANKMSGSRSV1>
+            <STMTTRNRS>
+            <STMTRS>
+            <CURDEF>BRL
+            <BANKACCTFROM><BANKID>001<ACCTID>12345</BANKACCTFROM>
+            <BANKTRANLIST>
+            <STMTTRN>
+            <TRNTYPE>DEBIT
+            <DTPOSTED>20260115
+            <TRNAMT>-20.00
+            <FITID>USD1
+            <MEMO>LOJA EXTERIOR
+            <CURRENCY><CURRATE>5.3207</CURRATE><CURSYM>USD</CURSYM></CURRENCY>
+            </STMTTRN>
+            </BANKTRANLIST>
+            </STMTRS>
+            </STMTTRNRS>
+            </BANKMSGSRSV1>
+            </OFX>
+            """;
+
+        var result = await ParseOfxAsync(ofx, "extrato.ofx");
+        Assert.Equal(-20.00m, Assert.Single(result.Transactions).SignedAmount);
+        Assert.Null(result.Transactions[0].Note);
+    }
+
+    [Fact]
+    public async Task Inter_invoice_ofx_does_not_apply_bb_foreign_conversion()
+    {
+        var ofx = BbInvoiceOfx(
+            ledger: "-30.50",
+            extra: """
+            <STMTTRN>
+            <TRNTYPE>PAYMENT
+            <DTPOSTED>20260907
+            <TRNAMT>-20.00
+            <FITID>USD1
+            <MEMO>LOJA EXTERIOR
+            <CURRENCY><CURRATE>5.3207</CURRATE><CURSYM>USD</CURSYM></CURRENCY>
+            </STMTTRN>
+            """).Replace("Banco do Brasil", "Banco Inter").Replace("<BANKID>001", "<BANKID>077");
+
+        var result = await ParseOfxAsync(ofx, "fatura.ofx");
+        Assert.Equal(-20.00m, Assert.Single(result.Transactions, x => x.ExternalId == "USD1").SignedAmount);
+    }
+
+    private static async Task<FamilyFinance.Application.Import.ParseResult> ParseOfxAsync(string ofx, string fileName)
+    {
+        var parser = new GenericOfxParser();
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ofx));
+        return await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, fileName, FamilyFinance.Core.Enums.DocumentFormat.Ofx, null),
+            CancellationToken.None);
+    }
+
+    private static string BbInvoiceOfx(string ledger, string extra) => $"""
+        OFXHEADER:100
+        <OFX>
+        <SIGNONMSGSRSV1><SONRS><FI><ORG>Banco do Brasil</ORG><FID>1</FID></FI></SONRS></SIGNONMSGSRSV1>
+        <CREDITCARDMSGSRSV1>
+        <CCSTMTTRNRS>
+        <CCSTMTRS>
+        <CURDEF>BRL
+        <CCACCTFROM><ACCTID>999</ACCTID></CCACCTFROM>
+        <BANKTRANLIST>
+        <STMTTRN>
+        <TRNTYPE>CREDIT
+        <DTPOSTED>20260901
+        <TRNAMT>100.00
+        <FITID>PAY1
+        <MEMO>PGTO. CASH AG
+        </STMTTRN>
+        <STMTTRN>
+        <TRNTYPE>PAYMENT
+        <DTPOSTED>20260902
+        <TRNAMT>-10.50
+        <FITID>NAC1
+        <MEMO>PADARIA
+        </STMTTRN>
+        {extra}
+        </BANKTRANLIST>
+        <LEDGERBAL>
+        <BALAMT>{ledger}
+        <DTASOF>20261005
+        </LEDGERBAL>
+        </CCSTMTRS>
+        </CCSTMTTRNRS>
+        </CREDITCARDMSGSRSV1>
+        </OFX>
+        """;
+
+    [Fact]
     public void Balance_check_detects_divergence_and_skips_when_balances_are_missing()
     {
         var matched = DocumentBalanceCheck.Evaluate(100m, 89.50m, [-10.50m]);
@@ -570,6 +718,9 @@ public sealed class ImportParserTests
         page.AddText("TAXA 1,99%", 12, new UglyToad.PdfPig.Core.PdfPoint(400, 700), font);
         page.AddText("16/01 Pagamento 200,00 -", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 680), font);
         page.AddText("Total da fatura em Real 10,50", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 640), font);
+        page.AddText("Saldo anterior R$ 200,00", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 600), font);
+        page.AddText("Creditos/Pagamentos R$ 200,00", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 580), font);
+        page.AddText("Compras/Debitos R$ 10,50", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 560), font);
         var bytes = builder.Build();
 
         var parser = new BradescoAmexInvoicePdfParser(new PdfPigTextExtractor());
@@ -584,6 +735,42 @@ public sealed class ImportParserTests
         Assert.Equal(new DateOnly(2026, 1, 15), result.Transactions[0].Date);
         Assert.Equal("Padaria", result.Transactions[0].Description);
         Assert.Equal(10.50m, result.Balances?.ClosingBalance);
+        Assert.Equal(200.00m, result.Balances?.OpeningBalance);
+    }
+
+    [Fact]
+    public async Task Bradesco_amex_pdf_parser_reads_credit_mark_on_the_following_line()
+    {
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+        var page = builder.AddPage(PageSize.A4);
+        page.AddText("Banco Bradesco American Express", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 800), font);
+        page.AddText("Vencimento 10/01/2026", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 780), font);
+        page.AddText("Lancamentos", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 740), font);
+        page.AddText("Historico de Lancamentos", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 720), font);
+        page.AddText("03/01 Pagamento 200,00 -", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 700), font);
+        page.AddText("15/01 Padaria 10,50", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 680), font);
+        page.AddText("16/01 Farmacia 11,90", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 660), font);
+        page.AddText("-", 12, new UglyToad.PdfPig.Core.PdfPoint(347, 656), font);
+        page.AddText("Total da fatura em Real 10,50", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 620), font);
+        page.AddText("Saldo anterior R$ 200,00", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 600), font);
+        page.AddText("Creditos/Pagamentos R$ 211,90", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 580), font);
+        page.AddText("Compras/Debitos R$ 22,40", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 560), font);
+        var bytes = builder.Build();
+
+        var parser = new BradescoAmexInvoicePdfParser(new PdfPigTextExtractor());
+        await using var stream = new MemoryStream(bytes);
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "fatura-amex.pdf", FamilyFinance.Core.Enums.DocumentFormat.Pdf, null),
+            CancellationToken.None);
+
+        Assert.Equal(3, result.Transactions.Count);
+        Assert.Equal(200.00m, result.Transactions[0].SignedAmount);
+        Assert.Equal(-10.50m, result.Transactions[1].SignedAmount);
+        Assert.Equal(11.90m, result.Transactions[2].SignedAmount);
+        Assert.Equal("Farmacia", result.Transactions[2].Description);
+        Assert.Equal(10.50m, result.Balances?.ClosingBalance);
+        Assert.Equal(200.00m, result.Balances?.OpeningBalance);
     }
 
     [Fact]
@@ -802,6 +989,26 @@ public sealed class ImportParserTests
     }
 
     [Fact]
+    public async Task Xp_position_xlsx_parser_reads_historical_header_date_and_totals()
+    {
+        await using var stream = CreateXpHistoricalPositionWorkbook();
+        var parser = new XpPositionXlsxParser();
+        var result = await parser.ParseAsync(
+            new FamilyFinance.Application.Import.ParseRequest(stream, "posicao-historica.xlsx", FamilyFinance.Core.Enums.DocumentFormat.Xlsx, null),
+            CancellationToken.None);
+
+        Assert.Equal(new DateOnly(2026, 10, 31), result.Transactions[0].Date);
+        Assert.All(result.Transactions, x => Assert.Equal(new DateOnly(2026, 10, 31), x.Date));
+        Assert.Equal(2, result.Transactions.Count);
+        Assert.Equal(150.00m, result.Balances?.ClosingBalance);
+        Assert.Equal(20.00m, result.Balances?.AvailableBalance);
+        Assert.Equal(new DateOnly(2026, 10, 31), result.Balances?.ClosingBalanceDate);
+        Assert.DoesNotContain(result.Warnings, warning => warning.Contains("data da posição", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(result.RejectedLines ?? []);
+        Assert.Contains("31/10/2026", result.ExtractedTextPreview);
+    }
+
+    [Fact]
     public async Task Generic_xlsx_parser_reads_excel_dates_and_numeric_amounts()
     {
         using var workbook = new ClosedXML.Excel.XLWorkbook();
@@ -896,6 +1103,59 @@ public sealed class ImportParserTests
         sheet.Cell(15, 5).Value = "10,00";
         sheet.Cell(15, 6).Value = "10,00";
         sheet.Cell(15, 7).Value = "5";
+
+        var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+        return stream;
+    }
+
+    private static MemoryStream CreateXpHistoricalPositionWorkbook()
+    {
+        using var workbook = new ClosedXML.Excel.XLWorkbook();
+        var sheet = workbook.AddWorksheet("Sua carteira");
+        sheet.Range("A1:E1").Merge();
+        sheet.Range("F1:G1").Merge();
+        sheet.Cell(1, 6).Value = "Conta: 000 | Data da consulta: 01/01/2027 | Data da Posição Histórica: 31/10/2026";
+        sheet.Cell(3, 1).Value = "Posicao historica sintetica";
+        sheet.Cell(3, 2).Value = "Total investido histórico";
+        sheet.Cell(3, 3).Value = "Saldo Disponível histórico";
+        sheet.Cell(3, 4).Value = "Saldo projetado histórico";
+        sheet.Cell(3, 6).Value = "Código do Assessor";
+        sheet.Cell(3, 7).Value = "Nome do assessor";
+        sheet.Cell(4, 2).Value = "150,00";
+        sheet.Cell(4, 3).Value = "20,00";
+        sheet.Cell(4, 4).Value = "170,00";
+        sheet.Range("A6:F6").Merge();
+        sheet.Cell(6, 1).Value = "Ações";
+        sheet.Cell(6, 7).Value = "50,00";
+        sheet.Cell(8, 1).Value = "5% | Renda Variável Brasil";
+        sheet.Cell(8, 2).Value = "Saldo";
+        sheet.Cell(8, 3).Value = "% Alocação";
+        sheet.Cell(8, 4).Value = "Rentabilidade";
+        sheet.Cell(8, 5).Value = "Preço médio";
+        sheet.Cell(8, 6).Value = "Último preço (R$)";
+        sheet.Cell(8, 7).Value = "Qtd. total";
+        sheet.Cell(9, 1).Value = "ABCD3";
+        sheet.Cell(9, 2).Value = "50,00";
+        sheet.Cell(9, 3).Value = "33,3%";
+        sheet.Cell(9, 4).Value = "1,0%";
+        sheet.Cell(9, 5).Value = "10,00";
+        sheet.Cell(9, 6).Value = "10,00";
+        sheet.Cell(9, 7).Value = "5";
+        sheet.Range("A11:F11").Merge();
+        sheet.Cell(11, 1).Value = "Fundos de Investimentos";
+        sheet.Cell(11, 7).Value = "100,00";
+        sheet.Cell(13, 1).Value = "10% | Renda Fixa";
+        sheet.Cell(13, 4).Value = "Saldo";
+        sheet.Cell(13, 5).Value = "% Alocação";
+        sheet.Cell(13, 6).Value = "Valor aplicado";
+        sheet.Cell(13, 7).Value = "Saldo líquido";
+        sheet.Cell(14, 1).Value = "Fundo Sintetico RF";
+        sheet.Cell(14, 4).Value = "100,00";
+        sheet.Cell(14, 5).Value = "66,7%";
+        sheet.Cell(14, 6).Value = "90,00";
+        sheet.Cell(14, 7).Value = "95,00";
 
         var stream = new MemoryStream();
         workbook.SaveAs(stream);

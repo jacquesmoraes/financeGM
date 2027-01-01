@@ -19,6 +19,43 @@ public sealed class CategorizationService
         _provider = provider;
     }
 
+    public async Task ApplyKindToMatchingRulesAsync(Transaction transaction, CancellationToken cancellationToken)
+    {
+        var kind = ResolvedKind(transaction.Kind);
+        if (kind is null)
+        {
+            return;
+        }
+
+        var learningKey = DescriptionNormalizer.StableKey(InstallmentParser.Stem(transaction.NormalizedDescription));
+        if (!DescriptionNormalizer.IsUsableLearningKey(learningKey))
+        {
+            return;
+        }
+
+        var rules = await _db.CategorizationRules.Where(x => x.IsActive && x.KindOverride == null).ToListAsync(cancellationToken);
+        foreach (var rule in rules)
+        {
+            if (!RuleMatches(rule, transaction))
+            {
+                continue;
+            }
+
+            rule.KindOverride = kind;
+            rule.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+    }
+
+    public Task InferMissingKindOverridesForListingAsync(CancellationToken cancellationToken)
+        => ResolveStoredKindsAsync(cancellationToken);
+
+    public async Task ResolveStoredKindsAsync(CancellationToken cancellationToken)
+    {
+        await InferMissingKindOverridesAsync(cancellationToken);
+        await ApplyStoredKindOverridesAsync(cancellationToken);
+        await RepairInvoiceCreditKindsAsync(cancellationToken);
+    }
+
     public async Task ApplyToBatchAsync(ImportBatch batch, CancellationToken cancellationToken)
     {
         var context = await LoadContextAsync(cancellationToken);
@@ -76,6 +113,7 @@ public sealed class CategorizationService
 
         if (transactions.Count > 0)
         {
+            await SyncLinkedImportRecordsAsync(transactions, cancellationToken);
             await _db.SaveChangesAsync(cancellationToken);
         }
     }
@@ -100,19 +138,21 @@ public sealed class CategorizationService
         transaction.CategorizationSource = CategorizationSource.Manual;
         transaction.ReviewStatus = transaction.Kind == TransactionKind.Other ? ReviewStatus.Pending : ReviewStatus.Confirmed;
         transaction.UpdatedAt = DateTimeOffset.UtcNow;
+        await SyncLinkedImportRecordsAsync([transaction], cancellationToken);
 
-        var normalized = InstallmentParser.Stem(transaction.NormalizedDescription);
-        if (!FamilyFinance.Core.Import.FinancialNatureRules.IsGenericLearningText(normalized))
+        var learningKey = DescriptionNormalizer.StableKey(InstallmentParser.Stem(transaction.NormalizedDescription));
+        if (DescriptionNormalizer.IsUsableLearningKey(learningKey))
         {
-            var merchant = await _db.Merchants.FirstOrDefaultAsync(x => x.NormalizedName == normalized, cancellationToken);
+            var merchants = await _db.Merchants.ToListAsync(cancellationToken);
+            var merchant = merchants.FirstOrDefault(x => DescriptionNormalizer.StableKey(x.NormalizedName) == learningKey);
             if (merchant is null)
             {
                 _db.Merchants.Add(new Merchant
                 {
                     Id = Guid.NewGuid(),
                     WorkspaceId = transaction.WorkspaceId,
-                    Name = transaction.OriginalDescription,
-                    NormalizedName = normalized,
+                    Name = learningKey,
+                    NormalizedName = learningKey,
                     CategoryId = categoryId,
                     Origin = MerchantOrigin.Manual,
                     CreatedAt = DateTimeOffset.UtcNow,
@@ -121,6 +161,8 @@ public sealed class CategorizationService
             }
             else
             {
+                merchant.Name = learningKey;
+                merchant.NormalizedName = learningKey;
                 merchant.CategoryId = categoryId;
                 merchant.Origin = MerchantOrigin.Manual;
                 merchant.SourceRuleId = null;
@@ -128,22 +170,38 @@ public sealed class CategorizationService
             }
         }
 
-        if (createRule && !FinancialNatureRules.IsGenericLearningText(normalized))
+        if (createRule && DescriptionNormalizer.IsUsableLearningKey(learningKey))
         {
-            _db.CategorizationRules.Add(new CategorizationRule
+            var rules = await _db.CategorizationRules.ToListAsync(cancellationToken);
+            var existing = rules.FirstOrDefault(rule =>
+                rule.IsActive
+                && rule.CategoryId == categoryId
+                && rule.AccountId == transaction.AccountId
+                && rule.CreditCardId == transaction.CreditCardId
+                && DescriptionNormalizer.StableKey(rule.Pattern) == learningKey);
+            if (existing is null)
             {
-                Id = Guid.NewGuid(),
-                WorkspaceId = transaction.WorkspaceId,
-                CategoryId = categoryId,
-                Pattern = transaction.OriginalDescription,
-                MatchType = RuleMatchType.Contains,
-                Priority = 100,
-                IsActive = true,
-                AccountId = transaction.AccountId,
-                CreditCardId = transaction.CreditCardId,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            });
+                _db.CategorizationRules.Add(new CategorizationRule
+                {
+                    Id = Guid.NewGuid(),
+                    WorkspaceId = transaction.WorkspaceId,
+                    CategoryId = categoryId,
+                    Pattern = learningKey,
+                    MatchType = RuleMatchType.Contains,
+                    Priority = 100,
+                    IsActive = true,
+                    AccountId = transaction.AccountId,
+                    CreditCardId = transaction.CreditCardId,
+                    KindOverride = ResolvedKind(transaction.Kind),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                });
+            }
+            else if (existing.KindOverride is null)
+            {
+                existing.KindOverride = ResolvedKind(transaction.Kind);
+                existing.UpdatedAt = DateTimeOffset.UtcNow;
+            }
         }
     }
 
@@ -185,6 +243,7 @@ public sealed class CategorizationService
                 ? ReviewStatus.Pending
                 : ReviewStatus.Confirmed;
             transaction.UpdatedAt = DateTimeOffset.UtcNow;
+            await SyncLinkedImportRecordsAsync([transaction], cancellationToken);
         }
     }
 
@@ -237,13 +296,14 @@ public sealed class CategorizationService
     {
         var accountKinds = await _db.Accounts.ToDictionaryAsync(x => x.Id, x => x.Kind, cancellationToken);
         var activeCategoryIds = await _db.Categories.Where(x => x.IsActive).Select(x => x.Id).ToListAsync(cancellationToken);
+        await ResolveStoredKindsAsync(cancellationToken);
         var rules = await _db.CategorizationRules.Where(x => x.IsActive && activeCategoryIds.Contains(x.CategoryId)).ToListAsync(cancellationToken);
         var merchants = await _db.Merchants.Where(x => activeCategoryIds.Contains(x.CategoryId)).ToListAsync(cancellationToken);
         var learned = await _db.Transactions
             .Where(x => !x.IsReversed && x.CategoryId != null && x.CategorizationSource == CategorizationSource.Manual && activeCategoryIds.Contains(x.CategoryId.Value))
             .Select(x => new LearnedDescriptionSpec(x.NormalizedDescription, x.CategoryId!.Value))
             .ToListAsync(cancellationToken);
-        learned = learned.Where(x => !FinancialNatureRules.IsGenericLearningText(InstallmentParser.Stem(x.NormalizedDescription))).ToList();
+        learned = learned.Where(x => DescriptionNormalizer.IsUsableLearningKey(x.NormalizedDescription)).ToList();
 
         return new CategorizationContext(
             rules.Select(ToSpec).ToList(),
@@ -251,6 +311,185 @@ public sealed class CategorizationService
             learned,
             accountKinds);
     }
+
+    private async Task InferMissingKindOverridesAsync(CancellationToken cancellationToken)
+    {
+        var rules = await _db.CategorizationRules.Where(x => x.IsActive && x.KindOverride == null).ToListAsync(cancellationToken);
+        if (rules.Count == 0)
+        {
+            return;
+        }
+
+        var transactions = await _db.Transactions.Where(x => !x.IsReversed && x.Kind != TransactionKind.Other).ToListAsync(cancellationToken);
+        var changed = false;
+        foreach (var rule in rules)
+        {
+            var spec = ToSpec(rule);
+            var kinds = transactions
+                .Where(transaction =>
+                    CategorizationEngine.Categorize(
+                        new CategorizationInput(
+                            transaction.OriginalDescription,
+                            transaction.NormalizedDescription,
+                            transaction.Kind,
+                            FinancialDocumentType.Unknown,
+                            null,
+                            transaction.AccountId,
+                            transaction.CreditCardId),
+                        [spec],
+                        [],
+                        []).RuleId == rule.Id)
+                .Select(transaction => transaction.Kind)
+                .Distinct()
+                .ToList();
+            if (kinds.Count != 1)
+            {
+                continue;
+            }
+
+            rule.KindOverride = kinds[0];
+            rule.UpdatedAt = DateTimeOffset.UtcNow;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private async Task RepairInvoiceCreditKindsAsync(CancellationToken cancellationToken)
+    {
+        var closedMonths = await ClosedMonthsAsync(cancellationToken);
+        var transactions = await _db.Transactions
+            .Where(x => !x.IsReversed && !x.ManualKind && x.CreditCardId != null && x.Kind == TransactionKind.Other)
+            .ToListAsync(cancellationToken);
+        var changed = false;
+        foreach (var transaction in transactions)
+        {
+            if (closedMonths.Contains(transaction.CompetenceMonth))
+            {
+                continue;
+            }
+
+            var text = InstallmentParser.Stem(string.IsNullOrWhiteSpace(transaction.NormalizedDescription)
+                ? transaction.OriginalDescription
+                : transaction.NormalizedDescription);
+            if (transaction.OriginalKind != TransactionKind.InvoicePayment
+                || !FinancialNatureRules.LooksLikeInvoiceCreditPayment(text))
+            {
+                continue;
+            }
+
+            transaction.Kind = TransactionKind.InvoicePayment;
+            transaction.ReviewStatus = CategorizationEngine.EffectiveNeedsCategoryReview(
+                transaction.Kind,
+                transaction.CategoryId,
+                false)
+                ? ReviewStatus.Pending
+                : ReviewStatus.Confirmed;
+            transaction.UpdatedAt = DateTimeOffset.UtcNow;
+            await SyncLinkedImportRecordsAsync([transaction], cancellationToken);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private async Task ApplyStoredKindOverridesAsync(CancellationToken cancellationToken)
+    {
+        var rules = await _db.CategorizationRules.Where(x => x.IsActive && x.KindOverride != null).ToListAsync(cancellationToken);
+        if (rules.Count == 0)
+        {
+            return;
+        }
+
+        var closedMonths = await ClosedMonthsAsync(cancellationToken);
+        var transactions = await _db.Transactions.Where(x => !x.IsReversed && !x.ManualKind).ToListAsync(cancellationToken);
+        var changed = false;
+        foreach (var transaction in transactions)
+        {
+            if (closedMonths.Contains(transaction.CompetenceMonth))
+            {
+                continue;
+            }
+
+            var match = rules
+                .Where(rule => RuleMatches(rule, transaction))
+                .OrderByDescending(rule => rule.Priority)
+                .ThenBy(rule => rule.Pattern)
+                .FirstOrDefault();
+            if (match?.KindOverride is not TransactionKind kind || transaction.Kind == kind)
+            {
+                continue;
+            }
+
+            transaction.Kind = kind;
+            transaction.ReviewStatus = CategorizationEngine.EffectiveNeedsCategoryReview(kind, transaction.CategoryId, false)
+                ? ReviewStatus.Pending
+                : ReviewStatus.Confirmed;
+            transaction.UpdatedAt = DateTimeOffset.UtcNow;
+            await SyncLinkedImportRecordsAsync([transaction], cancellationToken);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    public async Task SyncLinkedImportRecordsAsync(
+        IEnumerable<Transaction> transactions,
+        CancellationToken cancellationToken)
+    {
+        var linked = transactions.Where(x => x.ImportRecordId is not null).ToList();
+        if (linked.Count == 0)
+        {
+            return;
+        }
+
+        var ids = linked.Select(x => x.ImportRecordId!.Value).Distinct().ToList();
+        var records = await _db.ImportRecords
+            .Where(x => ids.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+        foreach (var transaction in linked)
+        {
+            if (!records.TryGetValue(transaction.ImportRecordId!.Value, out var record))
+            {
+                continue;
+            }
+
+            record.Kind = transaction.Kind;
+            record.CategoryId = transaction.CategoryId;
+            record.CategoryConfidence = transaction.CategoryConfidence;
+            record.CategorizationSource = transaction.CategorizationSource;
+            record.NeedsCategoryReview = CategorizationEngine.EffectiveNeedsCategoryReview(
+                transaction.Kind,
+                transaction.CategoryId,
+                transaction.ReviewStatus == ReviewStatus.Pending);
+        }
+    }
+
+    private static bool RuleMatches(CategorizationRule rule, Transaction transaction)
+        => CategorizationEngine.Categorize(
+            new CategorizationInput(
+                transaction.OriginalDescription,
+                transaction.NormalizedDescription,
+                transaction.Kind,
+                FinancialDocumentType.Unknown,
+                null,
+                transaction.AccountId,
+                transaction.CreditCardId),
+            [ToSpec(rule)],
+            [],
+            []).RuleId == rule.Id;
+
+    private static TransactionKind? ResolvedKind(TransactionKind kind)
+        => kind == TransactionKind.Other ? null : kind;
 
     private static CategorizationRuleSpec ToSpec(CategorizationRule rule)
         => new(

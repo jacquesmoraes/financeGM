@@ -18,18 +18,20 @@ echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, Tool
       echarts
       [options]="options()"
       [autoResize]="true"
+      [style.height.px]="height()"
       (chartClick)="chartClick.emit($event)"
     ></div>
   `,
   styles: `
     .chart {
       width: 100%;
-      height: 280px;
+      height: 260px;
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ChartPanel {
   readonly options = input.required<EChartsCoreOption>();
+  readonly height = input(260);
   readonly chartClick = output<unknown>();
 }

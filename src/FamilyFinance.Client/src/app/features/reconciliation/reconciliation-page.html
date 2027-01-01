@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Conciliação</h1>
-      <p class="muted">Pagamentos de fatura e transferências internas são sugeridos. Nada é confirmado automaticamente. Pares ambíguos ficam para revisão manual.</p>
+      <p class="muted">O sistema sugere pares de pagamento de fatura e transferência interna. Confirme só o que estiver certo.</p>
     </div>
     <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="suggest()">Buscar sugestões</button>
   </header>
@@ -11,43 +11,28 @@
     <p class="error">{{ error() }}</p>
   }
 
-  <article class="card">
-    <h2>Vínculo manual</h2>
-    <p class="muted">Use quando o valor for parcial ou houver mais de um candidato. Informe o valor conciliado se ele for menor que os lançamentos.</p>
-    <div class="filters">
-      <label>Saída
-        <select [ngModel]="leftId()" (ngModelChange)="leftId.set($event)">
-          <option value="">Selecione</option>
-          @for (item of transactions(); track item.id) {
-            <option [value]="item.id">{{ transactionLabel(item) }}</option>
-          }
-        </select>
-      </label>
-      <label>Entrada
-        <select [ngModel]="rightId()" (ngModelChange)="rightId.set($event)">
-          <option value="">Selecione</option>
-          @for (item of transactions(); track item.id) {
-            <option [value]="item.id">{{ transactionLabel(item) }}</option>
-          }
-        </select>
-      </label>
-      <label>Tipo
-        <select [ngModel]="manualKind()" (ngModelChange)="manualKind.set($event)">
-          <option value="InternalTransfer">Transferência interna</option>
-          <option value="InvoicePayment">Pagamento de fatura</option>
-        </select>
-      </label>
-      <label>Valor
-        <input type="number" min="0.01" step="0.01" [ngModel]="manualAmount()" (ngModelChange)="manualAmount.set($event)">
-      </label>
-      <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="linkManual()">Vincular</button>
-    </div>
-  </article>
+  @if (unreconciled().length > 0) {
+    <article class="card stack">
+      <h2>Sem conciliação</h2>
+      <p class="muted">Estes lançamentos ainda não têm o outro lado confirmado. Se o par não aparecer nas sugestões, confira a natureza em Movimentações ou vincule manualmente.</p>
+      <div class="list">
+        @for (item of unreconciled(); track item.id) {
+          <div class="list-item">
+            <div>
+              <strong>{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.originalDescription }}</strong>
+              <div class="muted">{{ item.accountName || item.creditCardName || 'Origem não identificada' }} · {{ item.kind === 'InvoicePayment' ? 'Pagamento de fatura' : 'Transferência' }}</div>
+            </div>
+            <span>{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
+          </div>
+        }
+      </div>
+    </article>
+  }
 
-  @if (items().length === 0) {
+  @if (visibleItems().length === 0) {
     <article class="card empty-state">
       <h2>Nenhuma conciliação</h2>
-      <p class="muted">Confirme importações de conta e cartão para o sistema sugerir os pares.</p>
+      <p class="muted">Importe a conta e a fatura, depois busque as sugestões.</p>
     </article>
   } @else {
     <article class="card table-wrap">
@@ -63,7 +48,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (item of items(); track item.id) {
+          @for (item of visibleItems(); track item.id) {
             <tr>
               <td>{{ kindLabel(item.kind) }}</td>
               <td>
@@ -91,6 +76,47 @@
           }
         </tbody>
       </table>
+    </article>
+  }
+
+  <p>
+    <button class="btn btn-ghost" type="button" (click)="toggleManual()">
+      {{ manualOpen() ? 'Ocultar vínculo manual' : 'Vincular manualmente' }}
+    </button>
+  </p>
+
+  @if (manualOpen()) {
+    <article class="card">
+      <h2>Vínculo manual</h2>
+      <p class="muted">Use só se a sugestão não aparecer. Escolha a saída e a entrada correspondentes.</p>
+      <div class="filters">
+        <label>Saída
+          <select [ngModel]="leftId()" (ngModelChange)="leftId.set($event)">
+            <option value="">Selecione</option>
+            @for (item of transactions(); track item.id) {
+              <option [value]="item.id">{{ transactionLabel(item) }}</option>
+            }
+          </select>
+        </label>
+        <label>Entrada
+          <select [ngModel]="rightId()" (ngModelChange)="rightId.set($event)">
+            <option value="">Selecione</option>
+            @for (item of transactions(); track item.id) {
+              <option [value]="item.id">{{ transactionLabel(item) }}</option>
+            }
+          </select>
+        </label>
+        <label>Tipo
+          <select [ngModel]="manualKind()" (ngModelChange)="manualKind.set($event)">
+            <option value="InternalTransfer">Transferência interna</option>
+            <option value="InvoicePayment">Pagamento de fatura</option>
+          </select>
+        </label>
+        <label>Valor
+          <input type="number" min="0.01" step="0.01" [ngModel]="manualAmount()" (ngModelChange)="manualAmount.set($event)">
+        </label>
+        <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="linkManual()">Vincular</button>
+      </div>
     </article>
   }
 </section>

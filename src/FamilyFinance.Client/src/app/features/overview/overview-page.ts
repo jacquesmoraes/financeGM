@@ -5,8 +5,20 @@ import { Router, RouterLink } from '@angular/router';
 import { EChartsCoreOption } from 'echarts/core';
 import { firstValueFrom } from 'rxjs';
 import { FinanceApiService } from '../../core/finance-api.service';
-import { AccountDto, CategoryDto, CreditCardDto, DashboardDto, GoalOverviewDto, InstitutionDto, MemberDto, NetWorthOverviewDto } from '../../core/models';
+import {
+  AccountDto,
+  CardOverviewDto,
+  CategoryDto,
+  CreditCardDto,
+  DashboardDto,
+  GoalOverviewDto,
+  InstitutionDto,
+  MemberDto,
+  NetWorthOverviewDto,
+  TransactionDto,
+} from '../../core/models';
 import { netWorthAsOf } from '../../core/period-guards';
+import { needsReview } from '../../core/review';
 import { ThemeService } from '../../core/theme.service';
 import { ChartPanel } from '../shared/chart-panel';
 import { chartPalette, monthLabel } from '../shared/chart-theme';
@@ -27,6 +39,8 @@ export class OverviewPage implements OnInit {
   readonly dashboard = signal<DashboardDto | null>(null);
   readonly netWorth = signal<NetWorthOverviewDto | null>(null);
   readonly goals = signal<GoalOverviewDto | null>(null);
+  readonly recent = signal<TransactionDto[]>([]);
+  readonly cardSummaries = signal<CardOverviewDto[]>([]);
   readonly members = signal<MemberDto[]>([]);
   readonly institutions = signal<InstitutionDto[]>([]);
   readonly accounts = signal<AccountDto[]>([]);
@@ -34,6 +48,8 @@ export class OverviewPage implements OnInit {
   readonly categories = signal<CategoryDto[]>([]);
   readonly error = signal<string | null>(null);
   readonly loading = signal(false);
+  readonly filtersOpen = signal(false);
+  readonly reviewCount = signal(0);
 
   readonly form = this.fb.nonNullable.group({
     year: [new Date().getFullYear()],
@@ -69,15 +85,16 @@ export class OverviewPage implements OnInit {
     const data = this.dashboard()?.monthly ?? [];
     const palette = chartPalette();
     return {
-      color: [palette.accent, palette.warning],
+      color: [palette.positive, palette.danger],
       tooltip: { trigger: 'axis' },
-      legend: { data: ['Receitas', 'Despesas'], textStyle: { color: palette.muted } },
-      grid: { left: 48, right: 16, top: 36, bottom: 28 },
+      legend: { data: ['Receitas', 'Despesas'], textStyle: { color: palette.muted }, itemWidth: 10, itemHeight: 10 },
+      grid: { left: 44, right: 12, top: 32, bottom: 24 },
       xAxis: {
         type: 'category',
         data: data.map((item) => monthLabel(item.year, item.month)),
         axisLabel: { color: palette.muted },
         axisLine: { lineStyle: { color: palette.line } },
+        axisTick: { show: false },
       },
       yAxis: {
         type: 'value',
@@ -85,48 +102,37 @@ export class OverviewPage implements OnInit {
         splitLine: { lineStyle: { color: palette.line } },
       },
       series: [
-        { name: 'Receitas', type: 'line', areaStyle: { opacity: 0.12 }, data: data.map((item) => item.income) },
-        { name: 'Despesas', type: 'bar', data: data.map((item) => item.expenses) },
+        { name: 'Receitas', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2 }, data: data.map((item) => item.income) },
+        { name: 'Despesas', type: 'bar', barWidth: 14, itemStyle: { borderRadius: [4, 4, 0, 0] }, data: data.map((item) => item.expenses) },
       ],
-    };
-  });
-
-  readonly goalsChart = computed<EChartsCoreOption>(() => {
-    this.theme.theme();
-    const data = (this.goals()?.goals ?? []).filter((item) => item.isActive && item.progressPercent !== null);
-    const palette = chartPalette();
-    return {
-      color: [palette.accent],
-      tooltip: { trigger: 'axis' },
-      grid: { left: 48, right: 16, top: 24, bottom: 48 },
-      xAxis: {
-        type: 'category',
-        data: data.map((item) => item.name),
-        axisLabel: { color: palette.muted, rotate: 20 },
-      },
-      yAxis: {
-        type: 'value',
-        max: 100,
-        axisLabel: { color: palette.muted },
-        splitLine: { lineStyle: { color: palette.line } },
-      },
-      series: [{ name: 'Progresso', type: 'bar', data: data.map((item) => item.progressPercent) }],
     };
   });
 
   readonly categoryChart = computed<EChartsCoreOption>(() => {
     this.theme.theme();
-    const data = this.dashboard()?.expensesByCategory ?? [];
+    const data = [...(this.dashboard()?.expensesByCategory ?? [])].sort((a, b) => b.amount - a.amount).slice(0, 8);
     const palette = chartPalette();
     return {
-      tooltip: { trigger: 'item' },
-      legend: { bottom: 0, textStyle: { color: palette.muted } },
+      tooltip: { trigger: 'axis' },
+      grid: { left: 108, right: 16, top: 8, bottom: 8 },
+      xAxis: {
+        type: 'value',
+        axisLabel: { color: palette.muted },
+        splitLine: { lineStyle: { color: palette.line } },
+      },
+      yAxis: {
+        type: 'category',
+        data: data.map((item) => item.name).reverse(),
+        axisLabel: { color: palette.muted },
+        axisLine: { show: false },
+        axisTick: { show: false },
+      },
       series: [
         {
-          type: 'pie',
-          radius: ['46%', '70%'],
-          data: data.map((item) => ({ name: item.name, value: item.amount, categoryId: item.categoryId })),
-          label: { color: palette.text },
+          type: 'bar',
+          barWidth: 12,
+          itemStyle: { color: palette.accent, borderRadius: [0, 4, 4, 0] },
+          data: data.map((item) => ({ value: item.amount, categoryId: item.categoryId })).reverse(),
         },
       ],
     };
@@ -156,12 +162,39 @@ export class OverviewPage implements OnInit {
       this.netWorth.set(await firstValueFrom(this.api.netWorth(netWorthAsOf(dashboard.to))));
       const form = this.form.getRawValue();
       this.goals.set(await firstValueFrom(this.api.goals(Number(form.year), Number(form.month))));
+      const params = this.movementParams();
+      const recent = await firstValueFrom(this.api.transactions({
+        from: params.from ?? undefined,
+        to: params.to ?? undefined,
+        competenceMonth: params.competenceMonth ?? undefined,
+        accountId: params.accountId ?? undefined,
+        creditCardId: params.creditCardId ?? undefined,
+        institutionId: params.institutionId ?? undefined,
+        holderUserId: params.holderUserId ?? undefined,
+        categoryId: params.categoryId ?? undefined,
+      }));
+      this.reviewCount.set(recent.filter(needsReview).length);
+      this.recent.set(recent.slice(0, 8));
+      this.cardSummaries.set(await firstValueFrom(this.api.cardOverviews()));
       this.error.set(null);
     } catch {
       this.error.set('Não foi possível carregar os indicadores.');
     } finally {
       this.loading.set(false);
     }
+  }
+
+  toggleFilters(): void {
+    this.filtersOpen.update((open) => !open);
+  }
+
+  changeLabel(value: number | null): string {
+    if (value === null) {
+      return 'Sem comparação';
+    }
+
+    const sign = value > 0 ? '+' : '';
+    return `${sign}${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% vs período anterior`;
   }
 
   openMovements(cashFlow?: string, categoryId?: string | null): void {
@@ -206,6 +239,18 @@ export class OverviewPage implements OnInit {
       return 'Saldo atual declarado';
     }
     return 'Saldo indisponível';
+  }
+
+  signedAmount(item: TransactionDto): number {
+    return (item.direction === 'Outflow' ? -1 : 1) * item.amount;
+  }
+
+  meterWidth(progressPercent: number | null): number {
+    if (progressPercent === null || progressPercent <= 0) {
+      return 0;
+    }
+
+    return Math.min(progressPercent, 100);
   }
 
   private movementParams(cashFlow?: string, categoryId?: string | null, competenceMonth?: string) {

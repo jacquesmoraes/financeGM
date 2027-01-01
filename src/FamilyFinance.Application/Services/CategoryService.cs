@@ -1,3 +1,4 @@
+using System.Globalization;
 using FamilyFinance.Application.Abstractions;
 using FamilyFinance.Application.Common;
 using FamilyFinance.Application.Contracts;
@@ -37,8 +38,12 @@ public sealed class CategoryService
     public async Task<IReadOnlyList<CategoryDto>> ListCategoriesAsync(CancellationToken cancellationToken)
     {
         EnsureWorkspace();
-        var categories = await _db.Categories.OrderBy(x => x.Name).ToListAsync(cancellationToken);
-        return categories.Select(item => ToDto(item, categories)).ToList();
+        var categories = await _db.Categories.ToListAsync(cancellationToken);
+        var culture = CultureInfo.GetCultureInfo("pt-BR");
+        return categories
+            .Select(item => ToDto(item, categories))
+            .OrderBy(item => item.DisplayName, StringComparer.Create(culture, ignoreCase: true))
+            .ToList();
     }
 
     public async Task<CategoryDto> CreateCategoryAsync(UpsertCategoryRequest request, CancellationToken cancellationToken)
@@ -89,6 +94,7 @@ public sealed class CategoryService
     public async Task<IReadOnlyList<CategorizationRuleDto>> ListRulesAsync(CancellationToken cancellationToken)
     {
         EnsureWorkspace();
+        await _categorization.InferMissingKindOverridesForListingAsync(cancellationToken);
         var rules = await _db.CategorizationRules.Include(x => x.Category).OrderByDescending(x => x.Priority).ThenBy(x => x.Pattern).ToListAsync(cancellationToken);
         return rules.Select(ToRuleDto).ToList();
     }
@@ -164,13 +170,14 @@ public sealed class CategoryService
 
     private async Task UpsertMerchantAsync(CategorizationRule rule, CancellationToken cancellationToken)
     {
-        var normalized = DescriptionNormalizer.Normalize(rule.Pattern);
-        if (FamilyFinance.Core.Import.FinancialNatureRules.IsGenericLearningText(normalized) || !rule.IsActive)
+        var normalized = DescriptionNormalizer.StableKey(rule.Pattern);
+        if (!DescriptionNormalizer.IsUsableLearningKey(normalized) || !rule.IsActive)
         {
             return;
         }
 
-        var merchant = await _db.Merchants.FirstOrDefaultAsync(x => x.NormalizedName == normalized, cancellationToken);
+        var merchants = await _db.Merchants.ToListAsync(cancellationToken);
+        var merchant = merchants.FirstOrDefault(x => DescriptionNormalizer.StableKey(x.NormalizedName) == normalized);
         if (merchant is null)
         {
             _db.Merchants.Add(new Merchant
@@ -211,8 +218,9 @@ public sealed class CategoryService
         if (!rule.IsActive)
         {
             _db.Merchants.RemoveRange(merchants);
-            var normalized = DescriptionNormalizer.Normalize(rule.Pattern);
-            var leftover = await _db.Merchants.FirstOrDefaultAsync(x => x.NormalizedName == normalized, cancellationToken);
+            var normalized = DescriptionNormalizer.StableKey(rule.Pattern);
+            var leftoverMerchants = await _db.Merchants.ToListAsync(cancellationToken);
+            var leftover = leftoverMerchants.FirstOrDefault(x => DescriptionNormalizer.StableKey(x.NormalizedName) == normalized);
             if (leftover is not null && merchants.Any(x => x.Id == leftover.Id))
             {
                 leftover = null;
@@ -224,11 +232,12 @@ public sealed class CategoryService
             }
             else if (leftover is not null)
             {
-                var independentlyLearned = await _db.Transactions.AnyAsync(
-                    x => !x.IsReversed
-                        && x.CategorizationSource == CategorizationSource.Manual
-                        && x.NormalizedDescription == leftover.NormalizedName,
-                    cancellationToken);
+                var leftoverKey = DescriptionNormalizer.StableKey(leftover.NormalizedName);
+                var manualDescriptions = await _db.Transactions
+                    .Where(x => !x.IsReversed && x.CategorizationSource == CategorizationSource.Manual)
+                    .Select(x => x.NormalizedDescription)
+                    .ToListAsync(cancellationToken);
+                var independentlyLearned = manualDescriptions.Any(description => DescriptionNormalizer.StableKey(description) == leftoverKey);
                 if (!independentlyLearned)
                 {
                     _db.Merchants.Remove(leftover);
@@ -248,7 +257,7 @@ public sealed class CategoryService
         {
             merchant.CategoryId = rule.CategoryId;
             merchant.Name = rule.Pattern;
-            merchant.NormalizedName = DescriptionNormalizer.Normalize(rule.Pattern);
+            merchant.NormalizedName = DescriptionNormalizer.StableKey(rule.Pattern);
             merchant.InstitutionId = rule.InstitutionId;
             merchant.AccountId = rule.AccountId;
             merchant.CreditCardId = rule.CreditCardId;

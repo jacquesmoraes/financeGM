@@ -1,8 +1,9 @@
 <section class="page">
   <header class="page-header">
     <div>
-      <h1>Pendências de revisão</h1>
-      <p class="muted">Corrija a natureza e a categoria. A descrição original do documento permanece visível.</p>
+      <h1>Pendências</h1>
+      <p class="muted">Aqui entram os lançamentos sem categoria ou com natureza ainda duvidosa. Receita, pagamento de fatura, transferência e investimento podem ficar sem categoria.</p>
+      <p class="muted">Marque Criar regra antes de escolher a categoria. Isso grava a parte estável da descrição, a natureza e a categoria, para as próximas importações parecidas já saírem da pendência.</p>
     </div>
   </header>
 
@@ -13,7 +14,7 @@
   @if (transactions().length === 0) {
     <article class="card empty-state">
       <h2>Nenhuma pendência</h2>
-      <p class="muted">Quando a natureza ou a categoria não puder ser confirmada, o lançamento aparece nesta lista.</p>
+      <p class="muted">Quando faltar categoria ou a natureza ainda estiver duvidosa, o lançamento aparece nesta lista.</p>
     </article>
   } @else {
     <article class="card table-wrap">
@@ -32,36 +33,40 @@
         <tbody>
           @for (item of transactions(); track item.id) {
             <tr>
-              <td>{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
-              <td>
+              <td class="date">{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
+              <td class="description">
                 {{ item.originalDescription }}
                 <div class="muted">Documento: {{ kindLabel(item.originalKind) }}</div>
               </td>
-              <td>{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+              <td class="amount">{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
               <td>
-                <select [ngModel]="kindOf(item)" (ngModelChange)="setKind(item.id, $event)">
+                <select [ngModel]="kindOf(item)" [disabled]="saving()" (ngModelChange)="setKind(item.id, $event)">
                   @for (kind of kinds; track kind.value) {
                     <option [value]="kind.value">{{ kind.label }}</option>
                   }
                 </select>
               </td>
               <td>
-                <select [ngModel]="selected()[item.id] || item.categoryId || ''" (ngModelChange)="setCategory(item.id, $event)">
-                  <option value="">Selecione</option>
-                  @for (category of categories(); track category.id) {
-                    <option [value]="category.id">{{ category.displayName }}</option>
-                  }
-                </select>
+                <div class="category-cell">
+                  <select [ngModel]="selected()[item.id] || item.categoryId || ''" [disabled]="saving()" (ngModelChange)="setCategory(item.id, $event)">
+                    <option value="">{{ categoryRequired(item) ? 'Selecione' : 'Sem categoria' }}</option>
+                    @for (category of categories(); track category.id) {
+                      <option [value]="category.id">{{ category.displayName }}</option>
+                    }
+                  </select>
+                  <button class="btn-icon" type="button" [disabled]="saving()" aria-label="Nova categoria" (click)="openCategoryModal(item.id)">+</button>
+                </div>
               </td>
               <td>
-                <label>
+                <label class="rule-check">
                   <input type="checkbox" [ngModel]="!!createRule()[item.id]" (ngModelChange)="setCreateRule(item.id, $event)">
                   Criar regra
                 </label>
               </td>
               <td>
-                <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="saveKind(item)">Salvar natureza</button>
-                <button class="btn btn-primary" type="button" [disabled]="saving()" (click)="confirm(item)">Confirmar</button>
+                <div class="row-actions">
+                  <button class="btn btn-primary" type="button" [disabled]="saving()" (click)="confirm(item)">Confirmar</button>
+                </div>
               </td>
             </tr>
           }
@@ -69,4 +74,10 @@
       </table>
     </article>
   }
+
+  <app-category-create-modal
+    [open]="!!categoryModalRow()"
+    [categories]="categories()"
+    (closed)="closeCategoryModal()"
+    (created)="onCategoryCreated($event)" />
 </section>

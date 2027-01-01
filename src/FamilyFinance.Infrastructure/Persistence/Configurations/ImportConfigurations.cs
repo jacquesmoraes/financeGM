@@ -77,7 +77,12 @@ public sealed class ImportRecordConfiguration : IEntityTypeConfiguration<ImportR
             .HasConversion<string>()
             .HasMaxLength(32)
             .HasDefaultValue(DuplicateReviewDecision.None);
+        builder.Property(x => x.ManualMatchDecision)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(ManualMatchDecision.None);
         builder.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
+        builder.HasIndex(x => x.MatchedManualTransactionId);
         builder.Property(x => x.CategoryConfidence).HasPrecision(5, 4);
         builder.Property(x => x.CategorizationSource).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.AssetClass).HasMaxLength(120);
@@ -110,6 +115,9 @@ public sealed class TransactionConfiguration : IEntityTypeConfiguration<Transact
         builder.Property(x => x.CategoryConfidence).HasPrecision(5, 4);
         builder.Property(x => x.CategorizationSource).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.IsReversed).HasDefaultValue(false);
+        builder.Property(x => x.IsManual).HasDefaultValue(false);
+        builder.Property(x => x.UserNote).HasMaxLength(500);
+        builder.Property(x => x.AwaitingStatement).HasDefaultValue(false);
         builder.HasIndex(x => new { x.WorkspaceId, x.IsReversed });
         builder.HasIndex(x => new { x.WorkspaceId, x.TransactionDate });
         builder.HasIndex(x => new { x.WorkspaceId, x.Fingerprint });

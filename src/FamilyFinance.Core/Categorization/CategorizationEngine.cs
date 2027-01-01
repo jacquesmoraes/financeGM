@@ -71,22 +71,22 @@ public static class CategorizationEngine
             return Result(rule.CategoryId, confidence, CategorizationSource.UserRule, rule.KindOverride ?? kind, rule.Id);
         }
 
-        if (!FinancialNatureRules.IsGenericLearningText(normalized))
+        var stable = DescriptionNormalizer.StableKey(normalized);
+        if (DescriptionNormalizer.IsUsableLearningKey(stable))
         {
             var merchant = merchants.FirstOrDefault(item =>
             {
-                var merchantName = InstallmentParser.Stem(item.NormalizedName);
-                return !string.IsNullOrWhiteSpace(merchantName)
-                    && !FinancialNatureRules.IsGenericLearningText(merchantName)
+                var merchantName = DescriptionNormalizer.StableKey(item.NormalizedName);
+                return DescriptionNormalizer.IsUsableLearningKey(merchantName)
                     && ScopeMatches(item.InstitutionId, item.AccountId, item.CreditCardId, input)
-                    && normalized.Contains(merchantName, StringComparison.Ordinal);
+                    && stable.Contains(merchantName, StringComparison.Ordinal);
             });
             if (merchant is not null)
             {
                 return Result(merchant.CategoryId, 0.92m, CategorizationSource.Merchant, kind, null);
             }
 
-            var learnedHit = learned.FirstOrDefault(item => InstallmentParser.Stem(item.NormalizedDescription) == normalized);
+            var learnedHit = learned.FirstOrDefault(item => DescriptionNormalizer.StableKey(item.NormalizedDescription) == stable);
             if (learnedHit is not null)
             {
                 return Result(learnedHit.CategoryId, 0.88m, CategorizationSource.ExactDescription, kind, null);
@@ -96,13 +96,14 @@ public static class CategorizationEngine
             var bestScore = 0m;
             foreach (var item in merchants)
             {
+                var merchantName = DescriptionNormalizer.StableKey(item.NormalizedName);
                 if (!ScopeMatches(item.InstitutionId, item.AccountId, item.CreditCardId, input)
-                    || FinancialNatureRules.IsGenericLearningText(InstallmentParser.Stem(item.NormalizedName)))
+                    || !DescriptionNormalizer.IsUsableLearningKey(merchantName))
                 {
                     continue;
                 }
 
-                var score = FuzzyMatcher.Score(normalized, InstallmentParser.Stem(item.NormalizedName));
+                var score = FuzzyMatcher.Score(stable, merchantName);
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -184,8 +185,31 @@ public static class CategorizationEngine
         Guid? ruleId)
         => new(categoryId, confidence, source, kind, kind == TransactionKind.Other || confidence < ReviewThreshold, ruleId);
 
-    private static bool NeedsUncategorizedReview(TransactionKind kind)
-        => kind is TransactionKind.Expense or TransactionKind.Income or TransactionKind.Fee or TransactionKind.Refund or TransactionKind.Other;
+    public static bool RequiresCategory(TransactionKind kind)
+        => kind is TransactionKind.Expense or TransactionKind.Fee or TransactionKind.Refund;
+
+    public static bool NeedsUncategorizedReview(TransactionKind kind)
+        => kind == TransactionKind.Other || RequiresCategory(kind);
+
+    public static bool EffectiveNeedsCategoryReview(TransactionKind kind, Guid? categoryId, bool storedNeedsReview)
+    {
+        if (kind == TransactionKind.Other)
+        {
+            return true;
+        }
+
+        if (!RequiresCategory(kind) && categoryId is null)
+        {
+            return false;
+        }
+
+        if (RequiresCategory(kind) && categoryId is null)
+        {
+            return true;
+        }
+
+        return storedNeedsReview;
+    }
 
     private static bool ScopeMatches(Guid? institutionId, Guid? accountId, Guid? cardId, CategorizationInput input)
     {
@@ -215,15 +239,35 @@ public static class CategorizationEngine
             return false;
         }
 
-        return rule.MatchType switch
+        if (MatchesPattern(rule.MatchType, rule.Pattern, pattern, normalized))
         {
-            RuleMatchType.Exact => normalized == pattern,
-            RuleMatchType.StartsWith => normalized.StartsWith(pattern, StringComparison.Ordinal),
-            RuleMatchType.Contains => normalized.Contains(pattern, StringComparison.Ordinal),
-            RuleMatchType.Regex => SafeRegex(rule.Pattern, normalized),
+            return true;
+        }
+
+        if (rule.MatchType is RuleMatchType.Regex)
+        {
+            return false;
+        }
+
+        var stablePattern = DescriptionNormalizer.StableKey(pattern);
+        var stableInput = DescriptionNormalizer.StableKey(normalized);
+        if (!DescriptionNormalizer.IsUsableLearningKey(stablePattern) || stableInput.Length == 0)
+        {
+            return false;
+        }
+
+        return MatchesPattern(rule.MatchType, stablePattern, stablePattern, stableInput);
+    }
+
+    private static bool MatchesPattern(RuleMatchType matchType, string rawPattern, string pattern, string value)
+        => matchType switch
+        {
+            RuleMatchType.Exact => value == pattern,
+            RuleMatchType.StartsWith => value.StartsWith(pattern, StringComparison.Ordinal),
+            RuleMatchType.Contains => value.Contains(pattern, StringComparison.Ordinal),
+            RuleMatchType.Regex => SafeRegex(rawPattern, value),
             _ => false
         };
-    }
 
     private static bool SafeRegex(string pattern, string normalized)
     {

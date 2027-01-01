@@ -4,6 +4,9 @@ using FamilyFinance.Application.Abstractions;
 using FamilyFinance.Application.Common;
 using FamilyFinance.Application.Contracts;
 using FamilyFinance.Application.Import;
+using FamilyFinance.Core.Cards;
+using FamilyFinance.Core.Categorization;
+using FamilyFinance.Core.Closing;
 using FamilyFinance.Core.Entities;
 using FamilyFinance.Core.Enums;
 using FamilyFinance.Core.Import;
@@ -82,7 +85,18 @@ public sealed class ImportService
     {
         EnsureWorkspace();
         var batch = await LoadBatchAsync(id, cancellationToken);
-        return ToPreview(batch);
+        if (batch.Status == ImportBatchStatus.Preview)
+        {
+            await CategorizeBatchAsync(batch, cancellationToken);
+            foreach (var document in batch.Documents.Where(x => x.DocumentType == FinancialDocumentType.CreditCardInvoice))
+            {
+                ApplyInvoiceTotalCheck(document);
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        return await ToPreviewAsync(batch, cancellationToken);
     }
 
     public async Task<ImportPreviewDto> UploadAsync(
@@ -176,9 +190,11 @@ public sealed class ImportService
         document.DocumentType = request.DocumentType;
         document.RequiresManualSelection = false;
         await ReparseAsync(document, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
         document.InstitutionId ??= request.InstitutionId ?? await ResolveDestinationInstitutionIdAsync(request.AccountId, request.CreditCardId, cancellationToken);
         await ApplyTargetToRecordsAsync(document, cancellationToken);
         await FlagDuplicatesAsync(document.ImportBatch, cancellationToken);
+        await SuggestManualMatchesAsync(document.ImportBatch, cancellationToken);
         await CategorizeBatchAsync(document.ImportBatch, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         return await GetAsync(batchId, cancellationToken);
@@ -198,6 +214,7 @@ public sealed class ImportService
         await ReparseAsync(document, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await FlagDuplicatesAsync(document.ImportBatch, cancellationToken);
+        await SuggestManualMatchesAsync(document.ImportBatch, cancellationToken);
         await CategorizeBatchAsync(document.ImportBatch, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         return await GetAsync(batchId, cancellationToken);
@@ -245,6 +262,84 @@ public sealed class ImportService
                     ? DuplicateReviewDecision.AcceptedLegitimate
                     : DuplicateReviewDecision.RejectedAsDuplicate;
             }
+
+            if (request.Amount is decimal amount)
+            {
+                if (document.DocumentType != FinancialDocumentType.CreditCardInvoice
+                    || !InternationalInvoiceNote.Matches(record.Inconsistency))
+                {
+                    throw new ValidationAppException(new Dictionary<string, string[]>
+                    {
+                        ["amount"] = ["Só é possível ajustar o valor em reais de compra internacional."]
+                    });
+                }
+
+                var rounded = InvoiceCoverage.Round(Math.Abs(amount));
+                if (rounded <= 0)
+                {
+                    throw new ValidationAppException(new Dictionary<string, string[]>
+                    {
+                        ["amount"] = ["Informe um valor em reais maior que zero."]
+                    });
+                }
+
+                record.Amount = rounded;
+            }
+        }
+
+        if (document.DocumentType == FinancialDocumentType.CreditCardInvoice)
+        {
+            RefreshFingerprints(document);
+            ApplyInvoiceTotalCheck(document);
+        }
+
+        await FlagDuplicatesAsync(document.ImportBatch, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        return await GetAsync(batchId, cancellationToken);
+    }
+
+    public async Task<ImportPreviewDto> UpdateManualMatchAsync(
+        Guid batchId,
+        Guid recordId,
+        UpdateImportManualMatchRequest request,
+        CancellationToken cancellationToken)
+    {
+        EnsureWorkspace();
+        var record = await _db.ImportRecords.FirstOrDefaultAsync(x => x.Id == recordId, cancellationToken)
+            ?? throw new NotFoundException("Registro não encontrado.");
+        var document = await LoadDocumentAsync(batchId, record.ImportedDocumentId, cancellationToken);
+        EnsurePreview(document.ImportBatch);
+
+        var manuals = await LoadAwaitingManualsAsync(cancellationToken);
+        var candidates = FindManualCandidates(record, manuals);
+        if (request.Accept)
+        {
+            if (request.ManualTransactionId is not Guid manualId || candidates.All(x => x.Id != manualId))
+            {
+                throw new ValidationAppException(new Dictionary<string, string[]>
+                {
+                    ["manualTransactionId"] = ["Escolha a despesa manual correspondente."]
+                });
+            }
+
+            var alreadyLinked = document.ImportBatch.Documents.SelectMany(x => x.Records)
+                .Any(x => x.Id != record.Id
+                    && x.ManualMatchDecision == ManualMatchDecision.Accepted
+                    && x.MatchedManualTransactionId == manualId);
+            if (alreadyLinked)
+            {
+                throw new ConflictException("Essa despesa manual já foi vinculada a outra linha desta prévia.");
+            }
+
+            record.MatchedManualTransactionId = manualId;
+            record.ManualMatchDecision = ManualMatchDecision.Accepted;
+            record.IncludeOnConfirm = true;
+            record.OmitReason = null;
+        }
+        else
+        {
+            record.MatchedManualTransactionId = null;
+            record.ManualMatchDecision = ManualMatchDecision.Rejected;
         }
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -278,6 +373,8 @@ public sealed class ImportService
     {
         var batch = await LoadBatchAsync(batchId, cancellationToken);
         EnsurePreview(batch);
+        await CategorizeBatchAsync(batch, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
         await _investments.EnsureReplacementAllowedAsync(batch, replacePositions, cancellationToken);
 
         await _monthlyCloses.EnsureBatchMonthsOpenAsync(batch.Id, includeReconciliationCounterparts: false, cancellationToken);
@@ -328,12 +425,24 @@ public sealed class ImportService
             .Select(x => x.Id)
             .ToHashSet();
         await FlagDuplicatesAsync(batch, cancellationToken);
+        await SuggestManualMatchesAsync(batch, cancellationToken);
         var newlyFlagged = batch.Documents.SelectMany(x => x.Records)
             .Any(x => previouslyIncluded.Contains(x.Id) && x.Status == ImportRecordStatus.DuplicateSuspect && !x.IncludeOnConfirm);
         if (newlyFlagged)
         {
             await _db.SaveChangesAsync(cancellationToken);
             return await GetAsync(batch.Id, cancellationToken);
+        }
+
+        var unresolvedMatches = batch.Documents.SelectMany(x => x.Records)
+            .Where(x => x.IncludeOnConfirm && x.Status is ImportRecordStatus.Ready or ImportRecordStatus.DuplicateSuspect)
+            .ToList();
+        var manuals = await LoadAwaitingManualsAsync(cancellationToken);
+        if (unresolvedMatches.Any(record =>
+                record.ManualMatchDecision == ManualMatchDecision.None
+                && FindManualCandidates(record, manuals).Count > 0))
+        {
+            throw new ConflictException("Há linha com possível despesa manual. Confirme se é o mesmo lançamento ou se é outro.");
         }
 
         foreach (var document in batch.Documents)
@@ -362,10 +471,40 @@ public sealed class ImportService
         var now = DateTimeOffset.UtcNow;
         var accountOwners = await _db.Accounts.ToDictionaryAsync(x => x.Id, x => x.OwnerUserId, cancellationToken);
         var cardHolders = await _db.CreditCards.ToDictionaryAsync(x => x.Id, x => x.HolderUserId, cancellationToken);
+        var acceptedManualIds = includable
+            .Where(x => x.ManualMatchDecision == ManualMatchDecision.Accepted && x.MatchedManualTransactionId is not null)
+            .Select(x => x.MatchedManualTransactionId!.Value)
+            .ToList();
+        if (acceptedManualIds.Count != acceptedManualIds.Distinct().Count())
+        {
+            throw new ConflictException("A mesma despesa manual não pode ser vinculada a mais de uma linha.");
+        }
+
+        var acceptedManuals = acceptedManualIds.Count == 0
+            ? new Dictionary<Guid, Transaction>()
+            : await _db.Transactions
+                .Where(x => acceptedManualIds.Contains(x.Id) && !x.IsReversed)
+                .ToDictionaryAsync(x => x.Id, cancellationToken);
+
         foreach (var record in includable)
         {
             if (positionDocumentIds.Contains(record.ImportedDocumentId))
             {
+                record.Status = ImportRecordStatus.Confirmed;
+                continue;
+            }
+
+            if (record.ManualMatchDecision == ManualMatchDecision.Accepted)
+            {
+                if (record.MatchedManualTransactionId is not Guid manualId
+                    || !acceptedManuals.TryGetValue(manualId, out var manual)
+                    || !manual.IsManual
+                    || !manual.AwaitingStatement)
+                {
+                    throw new ConflictException($"A despesa manual de {record.OriginalDescription} não está mais disponível para vínculo.");
+                }
+
+                ApplyManualMatch(manual, record, batch.Id, now);
                 record.Status = ImportRecordStatus.Confirmed;
                 continue;
             }
@@ -404,7 +543,7 @@ public sealed class ImportService
                 ImportRecordId = record.Id,
                 SourcePage = record.SourcePage,
                 ImportBatchId = batch.Id,
-                ReviewStatus = record.NeedsCategoryReview ? ReviewStatus.Pending : ReviewStatus.Confirmed,
+                ReviewStatus = RecordNeedsCategoryReview(record) ? ReviewStatus.Pending : ReviewStatus.Confirmed,
                 CategoryId = record.CategoryId,
                 CategoryConfidence = record.CategoryConfidence,
                 CategorizationSource = record.CategorizationSource,
@@ -480,8 +619,17 @@ public sealed class ImportService
 
         var now = DateTimeOffset.UtcNow;
         var transactions = await _db.Transactions.Where(x => x.ImportBatchId == batch.Id && !x.IsReversed).ToListAsync(cancellationToken);
+        var cardClosingDays = await _db.CreditCards.ToDictionaryAsync(x => x.Id, x => x.ClosingDay, cancellationToken);
+        var affectedIds = new List<Guid>();
         foreach (var transaction in transactions)
         {
+            affectedIds.Add(transaction.Id);
+            if (transaction.IsManual)
+            {
+                RestoreManualAfterReverse(transaction, cardClosingDays, now);
+                continue;
+            }
+
             transaction.IsReversed = true;
             transaction.ReversedAt = now;
             transaction.UpdatedAt = now;
@@ -492,7 +640,7 @@ public sealed class ImportService
         batch.UpdatedAt = now;
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("import.reversed", nameof(ImportBatch), batch.Id, cancellationToken);
-        await _reconciliation.InvalidateForTransactionsAsync(transactions.Select(x => x.Id).ToList(), cancellationToken);
+        await _reconciliation.InvalidateForTransactionsAsync(affectedIds, cancellationToken);
         await _invoices.RebuildAsync(cancellationToken);
         await _contributions.RefreshAsync(cancellationToken);
         await _investments.ReverseBatchAsync(batch.Id, cancellationToken);
@@ -568,6 +716,7 @@ public sealed class ImportService
         await ClearIncompatibleUploadDestinationAsync(document, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         await FlagDuplicatesAsync(batch, cancellationToken);
+        await SuggestManualMatchesAsync(batch, cancellationToken);
         await CategorizeBatchAsync(batch, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
     }
@@ -665,6 +814,11 @@ public sealed class ImportService
         }
 
         var previous = await _db.ImportRecords.Where(x => x.ImportedDocumentId == document.Id).ToListAsync(cancellationToken);
+        foreach (var record in previous)
+        {
+            document.Records.Remove(record);
+        }
+
         _db.ImportRecords.RemoveRange(previous);
 
         if (result.RequiresCsvMapping)
@@ -687,6 +841,7 @@ public sealed class ImportService
             _db.ImportRecords.Add(record);
         }
 
+        RestoreInternationalAmounts(document, previous);
         ApplyDeclaredBalances(document, result);
 
         if (result.Transactions.Count == 0 && result.Warnings.Count > 0 && document.Format != DocumentFormat.Pdf)
@@ -734,6 +889,7 @@ public sealed class ImportService
             NetAmount = parsed.NetAmount,
             AllocationPercent = parsed.AllocationPercent,
             Status = ImportRecordStatus.Ready,
+            Inconsistency = parsed.Note,
             IncludeOnConfirm = true,
             Fingerprint = TransactionFingerprint.Create(
                 document.WorkspaceId,
@@ -753,9 +909,9 @@ public sealed class ImportService
 
     private async Task FlagDuplicatesAsync(ImportBatch batch, CancellationToken cancellationToken)
     {
-        var records = await _db.ImportRecords.Where(x => x.ImportedDocument.ImportBatchId == batch.Id).ToListAsync(cancellationToken);
+        var records = await LoadCurrentRecordsAsync(batch, cancellationToken);
         var existing = await _db.Transactions
-            .Where(x => !x.IsReversed)
+            .Where(x => !x.IsReversed && !(x.IsManual && x.AwaitingStatement))
             .Select(x => x.Fingerprint)
             .ToListAsync(cancellationToken);
         var existingSet = existing.ToHashSet();
@@ -765,16 +921,20 @@ public sealed class ImportService
         {
             var keepIncluded = record.Status == ImportRecordStatus.DuplicateSuspect && record.IncludeOnConfirm;
             var candidates = CandidateFingerprints(record);
+            var international = InternationalInvoiceNote.Extract(record.Inconsistency);
             var duplicate = candidates.Any(existingSet.Contains)
                 || pending.Any(other => other.Id != record.Id && CandidateFingerprints(other).Intersect(candidates).Any())
                 || await HasLooseDuplicateAsync(record, cancellationToken)
-                || pending.Any(other => other.Id != record.Id && IsLooseMatch(record, other));
+                || await HasExternalIdDuplicateAsync(record, cancellationToken)
+                || pending.Any(other => other.Id != record.Id && IsLooseMatch(record, other))
+                || pending.Any(other => other.Id != record.Id && SameExternalId(record, other));
 
             if (duplicate)
             {
+                const string duplicateNote = "Possível duplicidade. Marque incluir somente se o lançamento for legítimo.";
                 record.Status = ImportRecordStatus.DuplicateSuspect;
                 record.IncludeOnConfirm = keepIncluded;
-                record.Inconsistency = "Possível duplicidade. Marque incluir somente se o lançamento for legítimo.";
+                record.Inconsistency = InternationalInvoiceNote.Combine(international, duplicateNote);
                 record.DuplicateReviewDecision = keepIncluded
                     ? DuplicateReviewDecision.AcceptedLegitimate
                     : DuplicateReviewDecision.None;
@@ -782,7 +942,7 @@ public sealed class ImportService
             else
             {
                 record.Status = ImportRecordStatus.Ready;
-                record.Inconsistency = null;
+                record.Inconsistency = international;
                 record.DuplicateReviewDecision = DuplicateReviewDecision.None;
             }
         }
@@ -805,6 +965,17 @@ public sealed class ImportService
                 throw new ConflictException(
                     $"{document.OriginalFileName}: a omissão de {record.OriginalDescription} impede a confirmação definitiva. Inclua o lançamento ou mantenha a prévia pendente.");
             }
+        }
+
+        if (document.DocumentType == FinancialDocumentType.CreditCardInvoice)
+        {
+            ApplyInvoiceTotalCheck(document);
+            if (document.BalanceValidationStatus == BalanceValidationStatus.Divergent)
+            {
+                throw new ConflictException($"{document.OriginalFileName}: o total da fatura não fecha com a composição do documento.");
+            }
+
+            return;
         }
 
         if (document.OpeningBalance is null || document.ClosingBalance is null)
@@ -855,7 +1026,8 @@ public sealed class ImportService
             return true;
         }
 
-        return await HasLooseDuplicateAsync(record, cancellationToken);
+        return await HasLooseDuplicateAsync(record, cancellationToken)
+            || await HasExternalIdDuplicateAsync(record, cancellationToken);
     }
 
     private static decimal SignedAmount(ImportRecord record) =>
@@ -872,6 +1044,7 @@ public sealed class ImportService
 
         var query = _db.Transactions.Where(x =>
             !x.IsReversed
+            && !(x.IsManual && x.AwaitingStatement)
             && x.TransactionDate == record.TransactionDate
             && x.Amount == record.Amount
             && x.NormalizedDescription == record.NormalizedDescription
@@ -888,18 +1061,86 @@ public sealed class ImportService
         return await query.AnyAsync(cancellationToken);
     }
 
+    private async Task<bool> HasExternalIdDuplicateAsync(ImportRecord record, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(record.ExternalId))
+        {
+            return false;
+        }
+
+        return await _db.Transactions.AnyAsync(x =>
+            !x.IsReversed
+            && !(x.IsManual && x.AwaitingStatement)
+            && x.ExternalId == record.ExternalId
+            && x.AccountId == record.AccountId
+            && x.CreditCardId == record.CreditCardId, cancellationToken);
+    }
+
+    private static bool SameExternalId(ImportRecord left, ImportRecord right) =>
+        !string.IsNullOrWhiteSpace(left.ExternalId)
+        && string.Equals(left.ExternalId, right.ExternalId, StringComparison.Ordinal)
+        && left.AccountId == right.AccountId
+        && left.CreditCardId == right.CreditCardId;
+
     private async Task ApplyTargetToRecordsAsync(ImportedDocument document, CancellationToken cancellationToken)
     {
-        var records = await _db.ImportRecords.Where(x => x.ImportedDocumentId == document.Id).ToListAsync(cancellationToken);
+        var records = document.Records.Count > 0
+            ? document.Records.ToList()
+            : await _db.ImportRecords.Where(x => x.ImportedDocumentId == document.Id).ToListAsync(cancellationToken);
         foreach (var record in records)
         {
             record.AccountId = document.AccountId;
             record.CreditCardId = document.CreditCardId;
         }
 
-        document.Records = records;
+        if (document.Records.Count == 0)
+        {
+            document.Records = records;
+        }
+
         await _invoices.ApplyCardRulesAsync(document, cancellationToken);
         RefreshFingerprints(document);
+    }
+
+    private static void RestoreInternationalAmounts(ImportedDocument document, IReadOnlyList<ImportRecord> previous)
+    {
+        var adjusted = previous
+            .Where(record => InternationalInvoiceNote.Matches(record.Inconsistency)
+                && record.Amount is decimal
+                && !string.IsNullOrWhiteSpace(record.ExternalId))
+            .GroupBy(record => record.ExternalId!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First().Amount!.Value, StringComparer.OrdinalIgnoreCase);
+
+        if (adjusted.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var record in document.Records)
+        {
+            if (!InternationalInvoiceNote.Matches(record.Inconsistency)
+                || string.IsNullOrWhiteSpace(record.ExternalId)
+                || !adjusted.TryGetValue(record.ExternalId, out var amount)
+                || record.Amount == amount)
+            {
+                continue;
+            }
+
+            record.Amount = amount;
+        }
+    }
+
+    private async Task<List<ImportRecord>> LoadCurrentRecordsAsync(ImportBatch batch, CancellationToken cancellationToken)
+    {
+        var loaded = batch.Documents.SelectMany(document => document.Records).ToList();
+        if (loaded.Count > 0)
+        {
+            return loaded;
+        }
+
+        return await _db.ImportRecords
+            .Where(x => x.ImportedDocument.ImportBatchId == batch.Id)
+            .ToListAsync(cancellationToken);
     }
 
     private async Task EnsureTargetAsync(Guid? accountId, Guid? creditCardId, Guid? institutionId, CancellationToken cancellationToken)
@@ -1280,7 +1521,42 @@ public sealed class ImportService
             CountInconsistencies(batch));
     }
 
-    private static ImportPreviewDto ToPreview(ImportBatch batch)
+    private async Task<ImportPreviewDto> ToPreviewAsync(ImportBatch batch, CancellationToken cancellationToken)
+    {
+        var manuals = await LoadAwaitingManualsAsync(cancellationToken);
+        var categoryIds = manuals.Where(x => x.CategoryId.HasValue).Select(x => x.CategoryId!.Value).Distinct().ToList();
+        var categories = categoryIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await _db.Categories.Where(x => categoryIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
+        var confirmed = batch.Status == ImportBatchStatus.Confirmed
+            ? await LoadConfirmedTransactionsAsync(batch, cancellationToken)
+            : new Dictionary<Guid, Transaction>();
+        return ToPreview(batch, manuals, categories, confirmed);
+    }
+
+    private async Task<Dictionary<Guid, Transaction>> LoadConfirmedTransactionsAsync(
+        ImportBatch batch,
+        CancellationToken cancellationToken)
+    {
+        var recordIds = batch.Documents.SelectMany(x => x.Records).Select(x => x.Id).ToList();
+        if (recordIds.Count == 0)
+        {
+            return [];
+        }
+
+        var transactions = await _db.Transactions
+            .Where(x => !x.IsReversed && x.ImportRecordId != null && recordIds.Contains(x.ImportRecordId.Value))
+            .ToListAsync(cancellationToken);
+        return transactions
+            .GroupBy(x => x.ImportRecordId!.Value)
+            .ToDictionary(group => group.Key, group => group.First());
+    }
+
+    private static ImportPreviewDto ToPreview(
+        ImportBatch batch,
+        IReadOnlyList<Transaction> manuals,
+        IReadOnlyDictionary<Guid, string> categories,
+        IReadOnlyDictionary<Guid, Transaction> confirmed)
     {
         var records = batch.Documents.SelectMany(x => x.Records).ToList();
         var included = records.Where(x => x.IncludeOnConfirm && x.Amount is not null).ToList();
@@ -1288,15 +1564,15 @@ public sealed class ImportService
             records.Count,
             records.Count(x => x.Status == ImportRecordStatus.Ready),
             records.Count(x => x.Status == ImportRecordStatus.DuplicateSuspect),
-            records.Count(x => x.CategoryId is not null && !x.NeedsCategoryReview),
-            records.Count(x => x.NeedsCategoryReview),
-            included.Where(x => x.Kind == TransactionKind.Income).Sum(x => x.Amount ?? 0),
-            included.Where(x => x.Kind is TransactionKind.Expense or TransactionKind.Fee).Sum(x => x.Amount ?? 0),
-            included.Where(x => x.Kind is TransactionKind.Transfer or TransactionKind.InvoicePayment).Sum(x => x.Amount ?? 0),
+            records.Count(x => DisplayCategoryId(x, confirmed) is not null && !RecordNeedsCategoryReview(x, confirmed)),
+            records.Count(x => RecordNeedsCategoryReview(x, confirmed)),
+            included.Where(x => DisplayKind(x, confirmed) == TransactionKind.Income).Sum(x => x.Amount ?? 0),
+            included.Where(x => DisplayKind(x, confirmed) is TransactionKind.Expense or TransactionKind.Fee).Sum(x => x.Amount ?? 0),
+            included.Where(x => DisplayKind(x, confirmed) is TransactionKind.Transfer or TransactionKind.InvoicePayment).Sum(x => x.Amount ?? 0),
             CountInconsistencies(batch),
             batch.Documents.Count(x => x.RequiresManualSelection),
-            included.Where(x => x.Kind is TransactionKind.Other or TransactionKind.Refund).Sum(x => x.Amount ?? 0),
-            included.Where(x => x.Kind == TransactionKind.InvoicePayment).Sum(x => x.Amount ?? 0));
+            included.Where(x => DisplayKind(x, confirmed) is TransactionKind.Other or TransactionKind.Refund).Sum(x => x.Amount ?? 0),
+            included.Where(x => DisplayKind(x, confirmed) == TransactionKind.InvoicePayment).Sum(x => x.Amount ?? 0));
 
         return new ImportPreviewDto(
             batch.Id,
@@ -1305,10 +1581,14 @@ public sealed class ImportService
             batch.ConfirmedAt,
             batch.ReversedAt,
             summary,
-            batch.Documents.Select(ToDocument).ToList());
+            batch.Documents.Select(document => ToDocument(document, manuals, categories, confirmed)).ToList());
     }
 
-    private static ImportedDocumentDto ToDocument(ImportedDocument document)
+    private static ImportedDocumentDto ToDocument(
+        ImportedDocument document,
+        IReadOnlyList<Transaction> manuals,
+        IReadOnlyDictionary<Guid, string> categories,
+        IReadOnlyDictionary<Guid, Transaction> confirmed)
     {
         var headers = string.IsNullOrWhiteSpace(document.DetectedCsvHeaders)
             ? []
@@ -1356,17 +1636,27 @@ public sealed class ImportService
                 record.OriginalDescription,
                 record.Amount,
                 record.Currency,
-                record.Kind,
+                DisplayKind(record, confirmed),
                 record.Direction,
                 record.Status,
                 record.Inconsistency,
                 record.IncludeOnConfirm,
                 record.OmitReason,
                 record.DuplicateReviewDecision,
-                record.CategoryId,
-                record.CategoryConfidence,
-                record.CategorizationSource,
-                record.NeedsCategoryReview)).ToList());
+                DisplayCategoryId(record, confirmed),
+                DisplayCategoryConfidence(record, confirmed),
+                DisplayCategorizationSource(record, confirmed),
+                RecordNeedsCategoryReview(record, confirmed),
+                record.MatchedManualTransactionId,
+                record.ManualMatchDecision,
+                FindManualCandidates(record, manuals)
+                    .Select(candidate => new ManualMatchCandidateDto(
+                        candidate.Id,
+                        candidate.TransactionDate,
+                        candidate.Amount,
+                        candidate.UserNote ?? candidate.OriginalDescription,
+                        candidate.CategoryId is Guid categoryId && categories.TryGetValue(categoryId, out var categoryName) ? categoryName : null))
+                    .ToList())).ToList());
     }
 
     private static void ApplyDeclaredBalances(ImportedDocument document, ParseResult result)
@@ -1378,6 +1668,21 @@ public sealed class ImportService
         document.CoverageStartDate = result.Balances?.CoverageStartDate;
         document.CoverageEndDate = result.Balances?.CoverageEndDate;
 
+        if (document.DocumentType == FinancialDocumentType.CreditCardInvoice)
+        {
+            ApplyInvoiceTotalCheck(document);
+            if (document.BalanceValidationStatus == BalanceValidationStatus.DeclaredOnly)
+            {
+                const string note = "O total da fatura foi declarado, mas ainda não foi conferido com a composição completa do documento.";
+                if (string.IsNullOrWhiteSpace(document.Notes) || !document.Notes.Contains(note, StringComparison.Ordinal))
+                {
+                    document.Notes = string.Join(" ", new[] { document.Notes, note }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                }
+            }
+
+            return;
+        }
+
         var check = DocumentBalanceCheck.Evaluate(
             document.OpeningBalance,
             document.ClosingBalance,
@@ -1386,15 +1691,44 @@ public sealed class ImportService
         document.ExpectedClosingBalance = check.ExpectedClosingBalance;
         document.BalanceDivergence = check.Divergence;
         document.BalanceValidationStatus = check.Status;
-        if (document.DocumentType == FinancialDocumentType.CreditCardInvoice
-            && check.Status == BalanceValidationStatus.DeclaredOnly)
+    }
+
+    private static void ApplyInvoiceTotalCheck(ImportedDocument document, IReadOnlyList<ParsedTransaction>? parsed = null)
+    {
+        var lines = parsed is not null
+            ? parsed.Select(x => (x.Kind, x.SignedAmount >= 0 ? CashDirection.Inflow : CashDirection.Outflow, Math.Abs(x.SignedAmount)))
+            : document.Records
+                .Where(x => x.Amount is not null && x.IncludeOnConfirm)
+                .Select(x => (x.Kind, x.Direction, x.Amount!.Value));
+        var charges = InvoiceCoverage.Charges(lines);
+        var credits = InvoiceCoverage.Credits(lines);
+        document.MovementNet = InvoiceCoverage.Round(credits - charges);
+        if (document.ClosingBalance is null)
         {
-            const string note = "O total da fatura foi declarado, mas ainda não foi conferido com a composição completa do documento.";
-            if (string.IsNullOrWhiteSpace(document.Notes) || !document.Notes.Contains(note, StringComparison.Ordinal))
-            {
-                document.Notes = string.Join(" ", new[] { document.Notes, note }.Where(x => !string.IsNullOrWhiteSpace(x)));
-            }
+            document.BalanceValidationStatus = BalanceValidationStatus.NotProvided;
+            document.ExpectedClosingBalance = null;
+            document.BalanceDivergence = null;
+            return;
         }
+
+        var declared = Math.Abs(document.ClosingBalance.Value);
+        if (document.OpeningBalance is decimal previous)
+        {
+            var expected = InvoiceCoverage.Round(previous - credits + charges);
+            var divergence = InvoiceCoverage.Round(declared - expected);
+            document.ExpectedClosingBalance = expected;
+            document.BalanceDivergence = divergence;
+            document.BalanceValidationStatus = divergence == 0
+                ? BalanceValidationStatus.Matched
+                : BalanceValidationStatus.Divergent;
+            return;
+        }
+
+        document.ExpectedClosingBalance = charges;
+        document.BalanceDivergence = InvoiceCoverage.Round(declared - charges);
+        document.BalanceValidationStatus = declared == charges
+            ? BalanceValidationStatus.Matched
+            : BalanceValidationStatus.Divergent;
     }
 
     private static void ClearDeclaredBalances(ImportedDocument document)
@@ -1414,6 +1748,159 @@ public sealed class ImportService
     private static int CountInconsistencies(ImportBatch batch) =>
         batch.Documents.SelectMany(x => x.Records).Count(x => x.Status is ImportRecordStatus.Invalid or ImportRecordStatus.NeedsMapping)
         + batch.Documents.Count(x => x.RequiresOcr || x.RequiresCsvMapping || x.BalanceValidationStatus == BalanceValidationStatus.Divergent);
+
+    private async Task SuggestManualMatchesAsync(ImportBatch batch, CancellationToken cancellationToken)
+    {
+        var records = await LoadCurrentRecordsAsync(batch, cancellationToken);
+        var manuals = await LoadAwaitingManualsAsync(cancellationToken);
+        foreach (var record in records.Where(x => x.Status is ImportRecordStatus.Ready or ImportRecordStatus.DuplicateSuspect))
+        {
+            var candidates = FindManualCandidates(record, manuals);
+            if (candidates.Count == 0)
+            {
+                record.MatchedManualTransactionId = null;
+                record.ManualMatchDecision = ManualMatchDecision.None;
+                continue;
+            }
+
+            if (record.ManualMatchDecision == ManualMatchDecision.Accepted
+                && (record.MatchedManualTransactionId is not Guid acceptedId || candidates.All(x => x.Id != acceptedId)))
+            {
+                record.MatchedManualTransactionId = null;
+                record.ManualMatchDecision = ManualMatchDecision.None;
+            }
+
+            if (record.ManualMatchDecision == ManualMatchDecision.None)
+            {
+                const string suggestion = "Possível despesa manual. Confirme se é este lançamento ou se é outro.";
+                record.Inconsistency = string.IsNullOrWhiteSpace(record.Inconsistency)
+                    || record.Inconsistency.Contains(suggestion, StringComparison.Ordinal)
+                    ? suggestion
+                    : $"{record.Inconsistency} {suggestion}";
+            }
+        }
+    }
+
+    private async Task<List<Transaction>> LoadAwaitingManualsAsync(CancellationToken cancellationToken) =>
+        await _db.Transactions
+            .Where(x => !x.IsReversed && x.IsManual && x.AwaitingStatement && x.Kind == TransactionKind.Expense)
+            .ToListAsync(cancellationToken);
+
+    private static List<Transaction> FindManualCandidates(ImportRecord record, IReadOnlyList<Transaction> manuals)
+    {
+        if (record.TransactionDate is null
+            || record.Amount is null
+            || record.Kind != TransactionKind.Expense
+            || record.Direction != CashDirection.Outflow
+            || (record.AccountId is null && record.CreditCardId is null))
+        {
+            return [];
+        }
+
+        return manuals
+            .Where(manual =>
+                manual.Amount == record.Amount
+                && manual.AccountId == record.AccountId
+                && manual.CreditCardId == record.CreditCardId
+                && Math.Abs(manual.TransactionDate.DayNumber - record.TransactionDate.Value.DayNumber) <= 3)
+            .OrderBy(manual => Math.Abs(manual.TransactionDate.DayNumber - record.TransactionDate!.Value.DayNumber))
+            .ThenBy(manual => manual.UserNote)
+            .ToList();
+    }
+
+    private static void ApplyManualMatch(Transaction manual, ImportRecord record, Guid batchId, DateTimeOffset now)
+    {
+        var keepCategory = manual.CategoryId is not null;
+        manual.ExternalId = record.ExternalId;
+        manual.TransactionDate = record.TransactionDate!.Value;
+        manual.PostedDate = record.PostedDate;
+        manual.CompetenceMonth = record.CompetenceMonth;
+        manual.OriginalDescription = record.OriginalDescription;
+        manual.NormalizedDescription = record.NormalizedDescription;
+        manual.Amount = record.Amount!.Value;
+        manual.Currency = record.Currency;
+        manual.Kind = record.Kind;
+        manual.OriginalKind = record.OriginalKind == default ? record.Kind : record.OriginalKind;
+        manual.Direction = record.Direction;
+        manual.InstallmentNumber = record.InstallmentNumber;
+        manual.InstallmentTotal = record.InstallmentTotal;
+        manual.ImportedDocumentId = record.ImportedDocumentId;
+        manual.ImportRecordId = record.Id;
+        manual.SourcePage = record.SourcePage;
+        manual.ImportBatchId = batchId;
+        manual.Fingerprint = record.Fingerprint;
+        manual.AwaitingStatement = false;
+        if (!keepCategory)
+        {
+            manual.CategoryId = record.CategoryId;
+            manual.CategoryConfidence = record.CategoryConfidence;
+            manual.CategorizationSource = record.CategorizationSource;
+            manual.ReviewStatus = RecordNeedsCategoryReview(record) ? ReviewStatus.Pending : ReviewStatus.Confirmed;
+        }
+
+        manual.UpdatedAt = now;
+    }
+
+    private static void RestoreManualAfterReverse(
+        Transaction transaction,
+        IReadOnlyDictionary<Guid, int?> cardClosingDays,
+        DateTimeOffset now)
+    {
+        var note = string.IsNullOrWhiteSpace(transaction.UserNote) ? transaction.OriginalDescription : transaction.UserNote;
+        transaction.UserNote = note;
+        transaction.OriginalDescription = note;
+        transaction.NormalizedDescription = DescriptionNormalizer.Normalize(note);
+        transaction.ExternalId = null;
+        transaction.PostedDate = null;
+        transaction.ImportedDocumentId = null;
+        transaction.ImportRecordId = null;
+        transaction.SourcePage = null;
+        transaction.ImportBatchId = null;
+        transaction.InstallmentNumber = null;
+        transaction.InstallmentTotal = null;
+        transaction.AwaitingStatement = true;
+        transaction.Kind = TransactionKind.Expense;
+        transaction.OriginalKind = TransactionKind.Expense;
+        transaction.ManualKind = true;
+        transaction.Direction = CashDirection.Outflow;
+        transaction.CompetenceMonth = transaction.CreditCardId is Guid cardId && cardClosingDays.TryGetValue(cardId, out var closingDay)
+            ? InvoiceCompetence.ForPurchase(transaction.TransactionDate, closingDay).ToString()
+            : CompetenceMonth.From(transaction.TransactionDate).ToString();
+        transaction.Fingerprint = TransactionService.ManualFingerprint(transaction);
+        transaction.UpdatedAt = now;
+    }
+
+    private static bool RecordNeedsCategoryReview(ImportRecord record)
+        => RecordNeedsCategoryReview(record, new Dictionary<Guid, Transaction>());
+
+    private static bool RecordNeedsCategoryReview(
+        ImportRecord record,
+        IReadOnlyDictionary<Guid, Transaction> confirmed)
+    {
+        if (confirmed.TryGetValue(record.Id, out var transaction))
+        {
+            return CategorizationEngine.EffectiveNeedsCategoryReview(
+                transaction.Kind,
+                transaction.CategoryId,
+                transaction.ReviewStatus == ReviewStatus.Pending);
+        }
+
+        return CategorizationEngine.EffectiveNeedsCategoryReview(record.Kind, record.CategoryId, record.NeedsCategoryReview);
+    }
+
+    private static TransactionKind DisplayKind(ImportRecord record, IReadOnlyDictionary<Guid, Transaction> confirmed)
+        => confirmed.TryGetValue(record.Id, out var transaction) ? transaction.Kind : record.Kind;
+
+    private static Guid? DisplayCategoryId(ImportRecord record, IReadOnlyDictionary<Guid, Transaction> confirmed)
+        => confirmed.TryGetValue(record.Id, out var transaction) ? transaction.CategoryId : record.CategoryId;
+
+    private static decimal? DisplayCategoryConfidence(ImportRecord record, IReadOnlyDictionary<Guid, Transaction> confirmed)
+        => confirmed.TryGetValue(record.Id, out var transaction) ? transaction.CategoryConfidence : record.CategoryConfidence;
+
+    private static CategorizationSource DisplayCategorizationSource(
+        ImportRecord record,
+        IReadOnlyDictionary<Guid, Transaction> confirmed)
+        => confirmed.TryGetValue(record.Id, out var transaction) ? transaction.CategorizationSource : record.CategorizationSource;
 
     private void EnsureWorkspace()
     {

@@ -133,6 +133,19 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
         }
 
         var total = FindInvoiceTotal(textLines);
+        var previousBalance = FindSummaryAmount(extraction.Text, "SALDO ANTERIOR");
+        var credits = FindSummaryAmount(extraction.Text, "CREDITOS PAGAMENTOS")
+            ?? FindSummaryAmount(extraction.Text, "CREDITOS/PAGAMENTOS");
+        var charges = FindSummaryAmount(extraction.Text, "COMPRAS DEBITOS")
+            ?? FindSummaryAmount(extraction.Text, "COMPRAS/DEBITOS");
+        if (previousBalance is decimal previous
+            && credits is decimal paid
+            && charges is decimal current
+            && total is decimal declared
+            && decimal.Round(previous - paid + current, 2, MidpointRounding.AwayFromZero) != decimal.Round(declared, 2, MidpointRounding.AwayFromZero))
+        {
+            warnings.Add("O resumo da fatura não fecha com o total declarado.");
+        }
 
         return Task.FromResult(new ParseResult(
             FinancialDocumentType.CreditCardInvoice,
@@ -145,7 +158,7 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
             null,
             preview,
             rejected,
-            total is null ? null : new DeclaredBalances(null, total, referenceDate, null)));
+            total is null ? null : new DeclaredBalances(previousBalance, total, referenceDate, null)));
     }
 
     private static IReadOnlyList<PdfLine> ReadEntryColumnLines(Stream content)
@@ -163,8 +176,9 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
                 .Where(word => word.BoundingBox.Left < EntryColumnMaxX)
                 .GroupBy(word => Math.Round(word.BoundingBox.Bottom, 0))
                 .OrderByDescending(group => group.Key)
-                .Select(group => string.Join(" ", group.OrderBy(word => word.BoundingBox.Left).Select(word => word.Text)));
-            lines.AddRange(pageLines.Select(text => new PdfLine(page.Number, text)));
+                .Select(group => string.Join(" ", group.OrderBy(word => word.BoundingBox.Left).Select(word => word.Text)))
+                .ToList();
+            lines.AddRange(AttachWrappedCreditMarks(page.Number, pageLines));
         }
 
         if (content.CanSeek)
@@ -174,6 +188,35 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
 
         return lines;
     }
+
+    private static IEnumerable<PdfLine> AttachWrappedCreditMarks(int page, IReadOnlyList<string> pageLines)
+    {
+        var merged = new List<string>(pageLines.Count);
+        foreach (var text in pageLines)
+        {
+            if (IsCreditMark(text)
+                && merged.Count > 0
+                && CanReceiveCreditMark(merged[^1]))
+            {
+                merged[^1] = $"{merged[^1].TrimEnd()} -";
+                continue;
+            }
+
+            merged.Add(text);
+        }
+
+        return merged.Select(text => new PdfLine(page, text));
+    }
+
+    private static bool IsCreditMark(string text) =>
+        text.Trim() is "-" or "–" or "—";
+
+    private static bool CanReceiveCreditMark(string line) =>
+        EntryRegex().IsMatch(line)
+        && AmountRegex().IsMatch(line)
+        && !line.TrimEnd().EndsWith('-')
+        && !line.TrimEnd().EndsWith('–')
+        && !line.TrimEnd().EndsWith('—');
 
     private static bool LooksLikeEntry(string line) =>
         EntryRegex().IsMatch(line) || AmountRegex().IsMatch(line);
@@ -274,6 +317,20 @@ public sealed partial class BradescoAmexInvoicePdfParser : IDocumentParser
         }
 
         return null;
+    }
+
+    private static decimal? FindSummaryAmount(string text, string label)
+    {
+        var normalized = DescriptionNormalizer.Normalize(text.Replace("/", " ", StringComparison.Ordinal));
+        var index = normalized.IndexOf(label, StringComparison.Ordinal);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var slice = normalized[index..Math.Min(normalized.Length, index + 80)];
+        var match = AmountRegex().Match(slice.Replace("R$", " ", StringComparison.OrdinalIgnoreCase));
+        return match.Success && BrazilianMoneyParser.TryParse(match.Value, out var amount) ? amount : null;
     }
 
     private static decimal? FindInvoiceTotal(IReadOnlyList<string> lines)

@@ -9,7 +9,8 @@ public sealed record MonthlyCloseReadiness(
     int PendingDuplicateCount,
     int UnreconciledCount,
     int TransactionCount,
-    int CategorizedCount);
+    int CategorizedCount,
+    int CategorizableCount = 0);
 
 public static class MonthlyCloseRules
 {
@@ -29,7 +30,9 @@ public static class MonthlyCloseRules
         Percent(readiness.ImportedExpectedDocumentCount, readiness.ExpectedDocumentCount);
 
     public static decimal CategorizedPercent(MonthlyCloseReadiness readiness) =>
-        Percent(readiness.CategorizedCount, readiness.TransactionCount);
+        readiness.CategorizableCount > 0
+            ? Percent(readiness.CategorizedCount, readiness.CategorizableCount)
+            : readiness.TransactionCount <= 0 ? 0 : 100;
 
     public static string? BlockReason(MonthlyCloseReadiness readiness)
     {

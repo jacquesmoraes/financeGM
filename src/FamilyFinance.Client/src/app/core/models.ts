@@ -101,6 +101,7 @@ export type DocumentFormat = 'Pdf' | 'Ofx' | 'Csv' | 'Xlsx';
 export type FinancialDocumentType = 'Unknown' | 'BankStatement' | 'CreditCardInvoice' | 'InvestmentMovements' | 'InvestmentPosition';
 export type ImportBatchStatus = 'Preview' | 'Confirmed' | 'Cancelled' | 'Reversed';
 export type ImportRecordStatus = 'Ready' | 'DuplicateSuspect' | 'Invalid' | 'NeedsMapping' | 'Confirmed' | 'Skipped';
+export type ManualMatchDecision = 'None' | 'Accepted' | 'Rejected';
 export type TransactionKind = 'Income' | 'Expense' | 'Transfer' | 'InvoicePayment' | 'Investment' | 'Refund' | 'Fee' | 'Other';
 export type CashDirection = 'Inflow' | 'Outflow';
 export type ReviewStatus = 'Pending' | 'Confirmed';
@@ -238,6 +239,17 @@ export interface ImportRecordDto {
   categoryConfidence: number | null;
   categorizationSource: CategorizationSource;
   needsCategoryReview: boolean;
+  matchedManualTransactionId: string | null;
+  manualMatchDecision: ManualMatchDecision;
+  manualMatchCandidates: ManualMatchCandidateDto[];
+}
+
+export interface ManualMatchCandidateDto {
+  id: string;
+  transactionDate: string;
+  amount: number;
+  userNote: string;
+  categoryName: string | null;
 }
 
 export interface ImportedDocumentDto {
@@ -304,6 +316,18 @@ export interface TransactionDto {
   importedDocumentId: string | null;
   originalFileName: string | null;
   originalKind: TransactionKind;
+  isManual: boolean;
+  userNote: string | null;
+  awaitingStatement: boolean;
+}
+
+export interface CreateManualExpenseRequest {
+  transactionDate: string;
+  amount: number;
+  accountId: string | null;
+  creditCardId: string | null;
+  description: string;
+  categoryId: string | null;
 }
 
 export interface PeriodComparisonDto {
@@ -476,6 +500,15 @@ export interface ExpectedDocumentDto {
 
 export type CoverageConfirmationKind = 'PeriodConfirmed' | 'NoMovement' | 'InvoiceTotalException';
 
+export interface UnreconciledItemDto {
+  transactionId: string;
+  transactionDate: string;
+  description: string;
+  amount: number;
+  kind: TransactionKind;
+  originName: string | null;
+}
+
 export interface DataQualityDto {
   categorizedPercent: number;
   documentCoveragePercent: number;
@@ -500,6 +533,7 @@ export interface MonthlyCloseDto {
   pendingInstitutions: string[];
   quality: DataQualityDto;
   notes: string[];
+  unreconciledItems: UnreconciledItemDto[];
 }
 
 export interface UnavailableSectionDto {

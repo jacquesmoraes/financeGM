@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Cartões de crédito</h1>
-      <p class="muted">Faturas, competência e parcelas usam só lançamentos confirmados. Parcelas projetadas não entram como despesa realizada. O limite disponível é uma estimativa do FinanceGM, não o saldo oficial do banco.</p>
+      <p class="muted">{{ cards().length === 1 ? '1 cartão' : cards().length + ' cartões' }}. O limite disponível é uma estimativa do FinanceGM, não o saldo oficial do banco.</p>
     </div>
     <a class="btn btn-primary" routerLink="/configuracoes">Gerenciar cartões</a>
   </header>
@@ -14,56 +14,92 @@
   @if (cards().length === 0) {
     <article class="card empty-state">
       <h2>Nenhum cartão cadastrado</h2>
-      <p class="muted">Cadastre os cartões e informe o dia de fechamento para separar a competência da fatura. Não há valores fictícios nesta tela.</p>
+      <p class="muted">Cadastre os cartões e informe o dia de fechamento para separar a competência da fatura.</p>
     </article>
   } @else {
-    <div class="grid-2">
-      @for (item of cards(); track item.card.id) {
-        <article class="card stack">
-          <p class="pill">{{ item.card.institutionName }}</p>
-          <h2>{{ item.card.name }}</h2>
-          <p class="muted">Titular: {{ item.card.holderDisplayName }}</p>
-          @if (item.card.lastFourDigits) {
-            <p>Final {{ item.card.lastFourDigits }}</p>
-          }
-          @if (item.card.closingDay) {
-            <p>Fecha no dia {{ item.card.closingDay }}@if (item.card.dueDay) { · vence no dia {{ item.card.dueDay }}}</p>
-          } @else {
-            <p class="muted">Edite o cartão nas configurações e informe o dia de fechamento para definir a competência da fatura.</p>
-          }
-          <p class="muted">Referência {{ item.referenceDate | date:'dd/MM/yyyy' }}</p>
-          @if (item.contractedLimit !== null) {
-            <p>Limite contratado informado: {{ item.contractedLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-          }
-          @if (item.estimatedUsedLimit !== null) {
-            <p>Limite usado estimado: {{ item.estimatedUsedLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-          }
-          @if (item.availableLimit !== null) {
-            <p>Limite disponível estimado: {{ item.availableLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-            <p class="muted">Estimativa do FinanceGM na data de referência. Não é o limite declarado pela instituição.</p>
-          }
-          @if (item.declaredAvailableLimit === null) {
-            <p class="muted">Limite disponível declarado pela instituição: indisponível.</p>
-          }
-          @if (item.currentInvoice; as invoice) {
-            <p>Fatura {{ invoice.competenceMonth }} · {{ statusLabel(invoice.status) }}</p>
-            <h2>{{ invoice.totalAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-            @if (invoice.declaredTotal !== null) {
-              <p class="muted">Total declarado {{ invoice.declaredTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · calculado {{ invoice.totalAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+    <div class="cards-grid">
+      @for (item of cards(); track item.card.id; let i = $index) {
+        <article class="card card-panel">
+          <div class="plastic" [class.plastic-alt]="i % 2 === 1">
+            <div class="plastic-top">
+              <span class="plastic-mark">GM</span>
+              <span class="plastic-kind">Crédito</span>
+            </div>
+            <div class="plastic-chip" aria-hidden="true"></div>
+            <p class="plastic-number">{{ maskedNumber(item.card) }}</p>
+            <div class="plastic-bottom">
+              <div>
+                <span>Titular</span>
+                <strong>{{ item.card.holderDisplayName }}</strong>
+              </div>
+              <div class="plastic-brand">
+                <span>{{ item.card.institutionName }}</span>
+                <strong>{{ item.card.name }}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-stats">
+            <div>
+              <span>Fatura atual</span>
+              @if (item.currentInvoice; as invoice) {
+                <strong>{{ invoice.openAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+              } @else {
+                <strong>—</strong>
+              }
+            </div>
+            <div>
+              <span>Limite disponível</span>
+              @if (item.availableLimit !== null) {
+                <strong>{{ item.availableLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+              } @else {
+                <strong>—</strong>
+              }
+            </div>
+          </div>
+
+          <div class="usage">
+            <div class="usage-head">
+              <span>Utilização do limite</span>
+              <span>
+                {{ utilizationLabel(item) }}
+                @if (item.contractedLimit !== null) {
+                  de {{ item.contractedLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+                }
+              </span>
+            </div>
+            <div class="usage-track" role="progressbar" [attr.aria-valuemin]="0" [attr.aria-valuemax]="100" [attr.aria-valuenow]="utilizationWidth(item)" [attr.aria-label]="'Utilização do limite de ' + item.card.name">
+              <div class="usage-fill" [class.usage-high]="utilizationWidth(item) >= 80" [style.width.%]="utilizationWidth(item)"></div>
+            </div>
+            @if (item.estimatedUsedLimit !== null) {
+              <p class="muted">Usado estimado {{ item.estimatedUsedLimit | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}.</p>
+            } @else {
+              <p class="muted">Informe o limite contratado nas configurações para ver a utilização.</p>
             }
-            <p>Em aberto {{ invoice.openAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · pago {{ invoice.paidAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-            @if (invoice.dueDate) {
-              <p class="muted">Vencimento {{ invoice.dueDate | date:'dd/MM/yyyy' }}</p>
+          </div>
+
+          <div class="card-meta">
+            @if (item.card.closingDay) {
+              <p>Fecha no dia {{ item.card.closingDay }}@if (item.card.dueDay) { · vence no dia {{ item.card.dueDay }}}</p>
+            } @else {
+              <p class="muted">Informe o dia de fechamento nas configurações para definir a competência da fatura.</p>
             }
-            <button class="btn btn-ghost" type="button" (click)="openInvoice(invoice.id)">Abrir fatura atual</button>
-          } @else if (item.currentInvoiceMissing) {
-            <p class="muted">Não há fatura confirmada para a competência atual deste cartão.</p>
-          } @else {
-            <p class="muted">Nenhuma fatura confirmada para este cartão.</p>
-          }
-          @if (item.futureCommitment > 0) {
-            <p>Comprometimento futuro: {{ item.futureCommitment | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-          }
+            @if (item.currentInvoice; as invoice) {
+              <p>{{ invoice.competenceMonth }} · {{ statusLabel(invoice.status) }} · total {{ invoice.totalAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+              @if (invoice.dueDate) {
+                <p class="muted">Vencimento {{ invoice.dueDate | date:'dd/MM/yyyy' }}</p>
+              }
+              <button class="btn btn-ghost" type="button" (click)="openInvoice(invoice.id)">Abrir fatura atual</button>
+            } @else if (item.currentInvoiceMissing) {
+              <p class="muted">Não há fatura confirmada para a competência atual deste cartão.</p>
+            } @else {
+              <p class="muted">Nenhuma fatura confirmada para este cartão.</p>
+            }
+            @if (item.futureCommitment > 0) {
+              <p>Comprometimento futuro: {{ item.futureCommitment | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            }
+          </div>
+
           @if (item.previousInvoices.length > 0) {
             <div class="list">
               @for (invoice of item.previousInvoices; track invoice.id) {
@@ -74,6 +110,7 @@
               }
             </div>
           }
+
           @if (item.futureInstallments.length > 0) {
             <h3>Parcelas futuras</h3>
             <div class="list">

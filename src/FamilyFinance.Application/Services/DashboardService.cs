@@ -157,15 +157,15 @@ public sealed class DashboardService
         var cards = await _db.CreditCards.ToListAsync(cancellationToken);
         var categories = await _db.Categories.ToListAsync(cancellationToken);
 
-        var current = await LoadCompetenceSlicesAsync(month, filter, accounts, cards, cancellationToken);
-        var previous = await LoadCompetenceSlicesAsync(previousKey, filter, accounts, cards, cancellationToken);
+        var current = await LoadCompetenceSlicesAsync(month, filter, accounts, cards, categories, cancellationToken);
+        var previous = await LoadCompetenceSlicesAsync(previousKey, filter, accounts, cards, categories, cancellationToken);
         var total = FinancialTotals.Expenses(current);
         var previousTotal = FinancialTotals.Expenses(previous);
         var previousPeriod = new PeriodRange(previousMonth, previousMonth.AddMonths(1).AddDays(-1));
         var previousCoverage = await HasCoverageAsync(previousPeriod, filter, cancellationToken);
-        var pending = await CountCompetencePendingAsync(month, filter, accounts, cards, cancellationToken);
+        var pending = await CountCompetencePendingAsync(month, filter, accounts, cards, categories, cancellationToken);
         var missingDocuments = await CountMissingDocumentsAsync(month, filter, cancellationToken);
-        var unknownNature = await CountCompetenceUnknownAsync(month, filter, accounts, cards, cancellationToken);
+        var unknownNature = await CountCompetenceUnknownAsync(month, filter, accounts, cards, categories, cancellationToken);
         var partial = pending > 0 || missingDocuments > 0 || unknownNature > 0;
         var items = await _transactions.ListAsync(
             new TransactionFilter(
@@ -232,7 +232,8 @@ public sealed class DashboardService
                 filter.InstitutionId,
                 filter.HolderUserId),
             accounts,
-            cards);
+            cards,
+            await _db.Categories.ToListAsync(cancellationToken));
         var transactions = await query.Where(x => x.AccountId != null && !x.IsReversed).ToListAsync(cancellationToken);
         var loadedIds = transactions.Select(x => x.Id).ToHashSet();
         var links = await _db.TransactionReconciliations
@@ -295,7 +296,7 @@ public sealed class DashboardService
                 filter.CategoryId,
                 filter.InstitutionId,
                 filter.HolderUserId);
-        var query = TransactionQuery.Apply(_db.Transactions, queryFilter, accounts, cards);
+        var query = TransactionQuery.Apply(_db.Transactions, queryFilter, accounts, cards, await _db.Categories.ToListAsync(cancellationToken));
         var items = await query.ToListAsync(cancellationToken);
         return items.Select(TransactionQuery.ToSlice).ToList();
     }
@@ -311,7 +312,8 @@ public sealed class DashboardService
             _db.Transactions,
             new TransactionFilter(period.From, period.To, filter.AccountId, filter.CreditCardId, null, null, filter.CategoryId, filter.InstitutionId, filter.HolderUserId),
             accounts,
-            cards);
+            cards,
+            await _db.Categories.ToListAsync(cancellationToken));
         var items = await query.ToListAsync(cancellationToken);
         return items.Select(TransactionQuery.ToSlice).ToList();
     }
@@ -321,13 +323,15 @@ public sealed class DashboardService
         DashboardFilter filter,
         IReadOnlyList<FinancialAccount> accounts,
         IReadOnlyList<CreditCard> cards,
+        IReadOnlyList<Category> categories,
         CancellationToken cancellationToken)
     {
         var query = TransactionQuery.Apply(
             _db.Transactions,
             new TransactionFilter(null, null, filter.AccountId, filter.CreditCardId, null, null, filter.CategoryId, filter.InstitutionId, filter.HolderUserId, null, competenceMonth, "Expense"),
             accounts,
-            cards);
+            cards,
+            categories);
         var items = await query.ToListAsync(cancellationToken);
         return items.Select(TransactionQuery.ToSlice).ToList();
     }
@@ -343,7 +347,7 @@ public sealed class DashboardService
         var queryFilter = useCompetence
             ? new TransactionFilter(null, null, filter.AccountId, filter.CreditCardId, null, true, filter.CategoryId, filter.InstitutionId, filter.HolderUserId, null, null, null, period.FromCompetence, period.ToCompetence)
             : new TransactionFilter(period.From, period.To, filter.AccountId, filter.CreditCardId, null, true, filter.CategoryId, filter.InstitutionId, filter.HolderUserId);
-        var query = TransactionQuery.Apply(_db.Transactions, queryFilter, accounts, cards);
+        var query = TransactionQuery.Apply(_db.Transactions, queryFilter, accounts, cards, await _db.Categories.ToListAsync(cancellationToken));
         return await query.CountAsync(cancellationToken);
     }
 
@@ -352,13 +356,15 @@ public sealed class DashboardService
         DashboardFilter filter,
         IReadOnlyList<FinancialAccount> accounts,
         IReadOnlyList<CreditCard> cards,
+        IReadOnlyList<Category> categories,
         CancellationToken cancellationToken)
     {
         var query = TransactionQuery.Apply(
             _db.Transactions,
             new TransactionFilter(null, null, filter.AccountId, filter.CreditCardId, TransactionKind.Other, null, filter.CategoryId, filter.InstitutionId, filter.HolderUserId, null, competenceMonth),
             accounts,
-            cards);
+            cards,
+            categories);
         return await query.CountAsync(cancellationToken);
     }
 
@@ -367,13 +373,15 @@ public sealed class DashboardService
         DashboardFilter filter,
         IReadOnlyList<FinancialAccount> accounts,
         IReadOnlyList<CreditCard> cards,
+        IReadOnlyList<Category> categories,
         CancellationToken cancellationToken)
     {
         var query = TransactionQuery.Apply(
             _db.Transactions,
             new TransactionFilter(null, null, filter.AccountId, filter.CreditCardId, null, true, filter.CategoryId, filter.InstitutionId, filter.HolderUserId, null, competenceMonth),
             accounts,
-            cards);
+            cards,
+            categories);
         return await query.CountAsync(cancellationToken);
     }
 

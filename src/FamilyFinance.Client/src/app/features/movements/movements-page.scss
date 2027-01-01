@@ -1,3 +1,36 @@
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.manual-form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.manual-form h2,
+.manual-form p {
+  margin: 0;
+}
+
+.manual-fields {
+  display: grid;
+  grid-template-columns: minmax(9.5rem, 0.85fr) minmax(7.5rem, 0.7fr) minmax(12rem, 1.8fr);
+  gap: 0.9rem 1rem;
+  align-items: start;
+}
+
+.manual-fields label,
+.manual-fields input,
+.manual-fields select {
+  min-width: 0;
+}
+
+.manual-fields .span-2 {
+  grid-column: span 2;
+}
+
 .filters {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -37,8 +70,47 @@ td select {
   min-width: 12rem;
 }
 
+.kind-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 9.5rem;
+}
+
+.kind-cell span {
+  flex: 1 1 auto;
+}
+
+.kind-cell .btn {
+  flex: 0 0 auto;
+  padding: 0.28rem 0.55rem;
+  font-size: 0.8rem;
+}
+
 @media (max-width: 900px) {
   .filters {
     grid-template-columns: 1fr;
+  }
+
+  .manual-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .manual-fields .span-2,
+  .manual-fields .origem,
+  .manual-fields .categoria {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .manual-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .manual-fields .span-2,
+  .manual-fields .origem,
+  .manual-fields .categoria {
+    grid-column: auto;
   }
 }

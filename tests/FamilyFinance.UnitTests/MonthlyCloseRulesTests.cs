@@ -21,4 +21,11 @@ public sealed class MonthlyCloseRulesTests
         Assert.Null(MonthlyCloseRules.BlockReason(readiness));
         Assert.Equal(100.0m, MonthlyCloseRules.CategorizedPercent(readiness));
     }
+
+    [Fact]
+    public void Categorized_percent_ignores_transactions_that_do_not_need_a_category()
+    {
+        var readiness = new MonthlyCloseReadiness(2, 2, 0, 0, 0, 0, 0, 10, 8, 8);
+        Assert.Equal(100.0m, MonthlyCloseRules.CategorizedPercent(readiness));
+    }
 }

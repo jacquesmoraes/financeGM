@@ -11,7 +11,8 @@ internal static class TransactionQuery
         IQueryable<Transaction> query,
         TransactionFilter filter,
         IReadOnlyList<FinancialAccount> accounts,
-        IReadOnlyList<CreditCard> cards)
+        IReadOnlyList<CreditCard> cards,
+        IReadOnlyList<Category>? categories = null)
     {
         query = query.Where(x => !x.IsReversed);
 
@@ -62,7 +63,13 @@ internal static class TransactionQuery
 
         if (filter.CategoryId is Guid categoryId)
         {
-            query = query.Where(x => x.CategoryId == categoryId);
+            var categoryIds = new List<Guid> { categoryId };
+            if (categories is not null)
+            {
+                categoryIds.AddRange(categories.Where(x => x.ParentId == categoryId).Select(x => x.Id));
+            }
+
+            query = query.Where(x => x.CategoryId != null && categoryIds.Contains(x.CategoryId.Value));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Search))

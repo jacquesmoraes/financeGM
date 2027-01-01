@@ -103,6 +103,7 @@ public sealed class MonthlyCloseTests : IClassFixture<ApiFactory>, IAsyncLifetim
 
         var ready = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
         Assert.True(ready!.CanClose);
+        Assert.Equal(100.0m, ready.Quality.CategorizedPercent);
         Assert.All(ready.ExpectedDocuments, x => Assert.True(x.Imported));
 
         var closed = await client.PostAsync("/api/monthly-close/2026-01/close", null);
@@ -147,6 +148,81 @@ public sealed class MonthlyCloseTests : IClassFixture<ApiFactory>, IAsyncLifetim
 
         var covered = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
         Assert.Contains(covered!.ExpectedDocuments, x => x.AccountId == account.Id && x.Imported);
+    }
+
+    [Fact]
+    public async Task Close_quality_ignores_cancelled_imports_and_informational_invoice_notes()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var members = await client.GetFromJsonAsync<List<MemberDto>>("/api/members", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var cardResponse = await client.PostAsJsonAsync("/api/credit-cards", new UpsertCreditCardRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            members![0].UserId,
+            "Cartao BB sintetico",
+            null,
+            null,
+            null,
+            null), JsonOptions);
+        cardResponse.EnsureSuccessStatusCode();
+        var card = await cardResponse.Content.ReadFromJsonAsync<CreditCardDto>(JsonOptions);
+
+        var cancelled = await ImportAsync(client, "cancelada.csv", """
+            data;descricao;valor
+            10/01/2026;Padaria;-10,50
+            """, accountId: account!.Id);
+        (await client.PostAsync($"/api/imports/{cancelled}/cancel", null)).EnsureSuccessStatusCode();
+
+        using var content = new MultipartFormDataContent();
+        var ofx = """
+            OFXHEADER:100
+            <OFX>
+            <SIGNONMSGSRSV1><SONRS><FI><ORG>Banco do Brasil</ORG><FID>1</FID></FI></SONRS></SIGNONMSGSRSV1>
+            <CREDITCARDMSGSRSV1>
+            <CCSTMTTRNRS>
+            <CCSTMTRS>
+            <CURDEF>BRL
+            <CCACCTFROM><ACCTID>999</ACCTID></CCACCTFROM>
+            <BANKTRANLIST>
+            <STMTTRN>
+            <TRNTYPE>PAYMENT
+            <DTPOSTED>20260107
+            <TRNAMT>-20.00
+            <FITID>USD1
+            <MEMO>LOJA EXTERIOR
+            <CURRENCY><CURRATE>5.3207</CURRATE><CURSYM>USD</CURSYM></CURRENCY>
+            </STMTTRN>
+            </BANKTRANLIST>
+            <LEDGERBAL>
+            <BALAMT>-106.41
+            <DTASOF>20260110
+            </LEDGERBAL>
+            </CCSTMTRS>
+            </CCSTMTTRNRS>
+            </CREDITCARDMSGSRSV1>
+            </OFX>
+            """;
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(ofx));
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/x-ofx");
+        content.Add(file, "files", "fatura-bb.ofx");
+        content.Add(new StringContent(card!.Id.ToString()), "creditCardId");
+        content.Add(new StringContent(nameof(FinancialDocumentType.CreditCardInvoice)), "documentType");
+        var upload = await client.PostAsync("/api/imports", content);
+        upload.EnsureSuccessStatusCode();
+        var preview = await upload.Content.ReadFromJsonAsync<ImportPreviewDto>(JsonOptions);
+        (await client.PostAsync($"/api/imports/{preview!.Id}/confirm", null)).EnsureSuccessStatusCode();
+        await ConfirmCategoriesAsync(client);
+
+        var close = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
+        Assert.Equal(0, close!.Quality.DivergenceCount);
+        Assert.Equal(100.0m, close.Quality.CategorizedPercent);
     }
 
     [Fact]

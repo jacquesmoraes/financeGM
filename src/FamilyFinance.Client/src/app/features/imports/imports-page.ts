@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -25,6 +25,16 @@ export class ImportsPage implements OnInit {
   readonly selectedFiles = signal<File[]>([]);
   readonly error = signal<string | null>(null);
   readonly uploading = signal(false);
+  readonly fileSummary = computed(() => {
+    const files = this.selectedFiles();
+    if (files.length === 0) {
+      return 'Nenhum arquivo escolhido';
+    }
+    if (files.length === 1) {
+      return files[0].name;
+    }
+    return `${files.length} arquivos: ${files.map((file) => file.name).join(', ')}`;
+  });
 
   readonly form = this.fb.nonNullable.group({
     target: [''],

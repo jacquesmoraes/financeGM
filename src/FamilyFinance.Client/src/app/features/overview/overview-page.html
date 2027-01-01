@@ -1,80 +1,80 @@
-<section class="page">
+<section class="page overview">
   <header class="page-header">
     <div>
       <h1>Visão geral</h1>
-      <p class="muted">Os indicadores usam só lançamentos confirmados. A competência, o caixa e a data da compra ficam separados.</p>
+      <p class="muted">Indicadores com lançamentos confirmados do período selecionado.</p>
     </div>
-  </header>
-
-  <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
-    <label>Ano
-      <select formControlName="year">
-        @for (year of years; track year) {
-          <option [ngValue]="year">{{ year }}</option>
-        }
-      </select>
-    </label>
-    <label>Mês
-      <select formControlName="month">
+    <form class="period-bar" [formGroup]="form" (ngSubmit)="reload()">
+      <select formControlName="month" aria-label="Mês">
         @for (month of months; track month.value) {
           <option [ngValue]="month.value">{{ month.label }}</option>
         }
       </select>
-    </label>
-    <label>Visão
-      <select formControlName="view">
+      <select formControlName="year" aria-label="Ano">
+        @for (year of years; track year) {
+          <option [ngValue]="year">{{ year }}</option>
+        }
+      </select>
+      <select formControlName="view" aria-label="Visão">
         <option value="Competence">Competência</option>
-        <option value="Cash">Caixa / data do lançamento</option>
+        <option value="Cash">Caixa</option>
       </select>
-    </label>
-    <label>De
-      <input type="date" formControlName="from">
-    </label>
-    <label>Até
-      <input type="date" formControlName="to">
-    </label>
-    <label>Titular
-      <select formControlName="holderUserId">
-        <option value="">Todos</option>
-        @for (member of members(); track member.userId) {
-          <option [value]="member.userId">{{ member.displayName }}</option>
-        }
-      </select>
-    </label>
-    <label>Instituição
-      <select formControlName="institutionId">
-        <option value="">Todas</option>
-        @for (institution of institutions(); track institution.id) {
-          <option [value]="institution.id">{{ institution.name }}</option>
-        }
-      </select>
-    </label>
-    <label>Conta
-      <select formControlName="accountId">
-        <option value="">Todas</option>
-        @for (account of accounts(); track account.id) {
-          <option [value]="account.id">{{ account.name }}</option>
-        }
-      </select>
-    </label>
-    <label>Cartão
-      <select formControlName="creditCardId">
-        <option value="">Todos</option>
-        @for (card of cards(); track card.id) {
-          <option [value]="card.id">{{ card.name }}</option>
-        }
-      </select>
-    </label>
-    <label>Categoria
-      <select formControlName="categoryId">
-        <option value="">Todas</option>
-        @for (category of categories(); track category.id) {
-          <option [value]="category.id">{{ category.displayName }}</option>
-        }
-      </select>
-    </label>
-    <button class="btn btn-primary" type="submit" [disabled]="loading()">Aplicar filtros</button>
-  </form>
+      <button class="btn btn-ghost" type="button" (click)="toggleFilters()">Filtros</button>
+      <button class="btn btn-primary" type="submit" [disabled]="loading()">Aplicar</button>
+    </form>
+  </header>
+
+  @if (filtersOpen()) {
+    <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
+      <label>De
+        <input type="date" formControlName="from">
+      </label>
+      <label>Até
+        <input type="date" formControlName="to">
+      </label>
+      <label>Titular
+        <select formControlName="holderUserId">
+          <option value="">Todos</option>
+          @for (member of members(); track member.userId) {
+            <option [value]="member.userId">{{ member.displayName }}</option>
+          }
+        </select>
+      </label>
+      <label>Instituição
+        <select formControlName="institutionId">
+          <option value="">Todas</option>
+          @for (institution of institutions(); track institution.id) {
+            <option [value]="institution.id">{{ institution.name }}</option>
+          }
+        </select>
+      </label>
+      <label>Conta
+        <select formControlName="accountId">
+          <option value="">Todas</option>
+          @for (account of accounts(); track account.id) {
+            <option [value]="account.id">{{ account.name }}</option>
+          }
+        </select>
+      </label>
+      <label>Cartão
+        <select formControlName="creditCardId">
+          <option value="">Todos</option>
+          @for (card of cards(); track card.id) {
+            <option [value]="card.id">{{ card.name }}</option>
+          }
+        </select>
+      </label>
+      <label>Categoria
+        <select formControlName="categoryId">
+          <option value="">Todas</option>
+          @for (category of categories(); track category.id) {
+            <option [value]="category.id">{{ category.displayName }}</option>
+          }
+        </select>
+      </label>
+      <button class="btn btn-primary" type="submit" [disabled]="loading()">Aplicar filtros</button>
+    </form>
+  }
 
   @if (error()) {
     <p class="error">{{ error() }}</p>
@@ -83,158 +83,58 @@
   @if (dashboard(); as data) {
     @if (!data.hasTransactions) {
       <article class="card empty-state">
-        <h2>Sem movimentações importadas</h2>
-        <p class="muted">Envie um OFX, CSV, XLSX ou PDF de fatura, revise a prévia e confirme. Nenhum valor fictício é exibido.</p>
+        <h2>Sem lançamentos neste período</h2>
+        <p class="muted">Importe um extrato ou escolha outro mês para ver os indicadores.</p>
         <a class="btn btn-primary" routerLink="/importacoes">Importar extrato</a>
       </article>
-      <a class="card indicator" routerLink="/patrimonio">
-        <p class="muted">Patrimônio líquido</p>
-        @if (netWorth()?.hasData) {
-          <h2>{{ netWorth()!.netWorth | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-          <p class="muted">Ativos {{ netWorth()!.totalAssets | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · passivos {{ netWorth()!.totalLiabilities | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-          <p class="muted">Referência {{ netWorth()!.asOf | date:'dd/MM/yyyy' }}</p>
-        } @else {
-          <h2>—</h2>
-          <p class="muted">Aparece quando houver bem, passivo, saldo bancário ou posição de investimentos.</p>
-        }
-      </a>
-      <a class="card indicator" routerLink="/metas">
-        <p class="muted">Metas financeiras</p>
-        @if (goals()?.hasGoals) {
-          <h2>{{ goals()!.completedCount }} / {{ goals()!.activeCount }}</h2>
-          <p class="muted">Concluídas neste acompanhamento</p>
-        } @else {
-          <h2>—</h2>
-          <p class="muted">Aparece depois que as metas do ano forem cadastradas.</p>
-        }
-      </a>
     } @else {
-      <article class="card">
-        <p class="muted">{{ data.periodLabel }}</p>
+      <div class="status-line">
+        <span>{{ data.periodLabel }}</span>
         @if (data.indicatorsPartial) {
-          <p class="pill">Indicadores parciais neste período</p>
+          <span class="pill pill-warn">Indicadores parciais</span>
         }
-        @for (note of data.indicatorNotes; track note) {
-          <p class="muted">{{ note }}</p>
-        }
-      </article>
-      <div class="grid-3">
-        <button class="card indicator" type="button" (click)="openMovements('Income')">
-          <p class="muted">{{ data.view === 'Competence' ? 'Receitas da competência' : 'Receitas pela data do lançamento' }}</p>
-          <h2>{{ data.income | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-          @if (data.previous.incomeChangePercent !== null) {
-            <span class="pill">{{ data.previous.incomeChangePercent | number:'1.1-1' }}% vs período anterior</span>
-          } @else if (data.previous.note) {
-            <p class="muted">{{ data.previous.note }}</p>
-          }
-        </button>
-        <button class="card indicator" type="button" (click)="openMovements('Expense')">
-          <p class="muted">{{ data.view === 'Competence' ? 'Despesas da competência' : 'Despesas pela data do lançamento' }}</p>
-          <h2>{{ data.expenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-          @if (data.previous.expenseChangePercent !== null) {
-            <span class="pill">{{ data.previous.expenseChangePercent | number:'1.1-1' }}% vs período anterior</span>
-          } @else if (data.previous.note) {
-            <p class="muted">{{ data.previous.note }}</p>
-          }
-        </button>
-        <article class="card">
-          <p class="muted">{{ data.view === 'Competence' ? 'Resultado por competência' : 'Resultado pela data do lançamento' }}</p>
-          <h2>{{ data.result | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-        </article>
-        <article class="card">
-          <p class="muted">Movimentação de caixa das contas</p>
-          <h2>{{ data.cashMovement | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-          <p class="muted">Entradas {{ data.cashInflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · saídas {{ data.cashOutflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-        </article>
-        <button class="card indicator" type="button" (click)="openMovements('Contribution')">
-          <p class="muted">Aportes líquidos externos</p>
-          <h2>{{ data.contributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-          <p class="muted">Brutos {{ data.grossContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · resgates {{ data.externalRedemptions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-          @if (data.contributionsPartial) {
-            <p class="pill">Indicador parcial: {{ data.contributionPendingCount }} pendência(s) para revisão</p>
-          }
-        </button>
-        <article class="card">
-          <p class="muted">{{ balanceKindLabel(data.balanceKind) }}</p>
-          @if (data.declaredClosingBalance !== null) {
-            <h2>{{ data.declaredClosingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-            <p class="muted">Saldo final declarado em {{ data.accountsWithBalance }} conta(s)@if (data.balanceReferenceDate) {, referência {{ data.balanceReferenceDate | date:'dd/MM/yyyy' }}}</p>
-          } @else {
-            <h2>—</h2>
-            <p class="muted">Aparece quando um extrato confirmado informar o saldo da conta com data até o fim do período.</p>
-          }
-          @if (data.bankAvailableBalance !== null) {
-            <p class="muted">Saldo disponível informado pelo banco: {{ data.bankAvailableBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} em {{ data.accountsWithAvailableBalance }} conta(s).</p>
-          }
-        </article>
-        <a class="card indicator" routerLink="/patrimonio">
-          <p class="muted">Patrimônio líquido</p>
-          @if (netWorth()?.hasData) {
-            <h2>{{ netWorth()!.netWorth | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-            <p class="muted">Ativos {{ netWorth()!.totalAssets | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · passivos {{ netWorth()!.totalLiabilities | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
-            <p class="muted">Referência {{ netWorth()!.asOf | date:'dd/MM/yyyy' }}</p>
-          } @else {
-            <h2>—</h2>
-            <p class="muted">Aparece quando houver bem, passivo, saldo bancário ou posição de investimentos.</p>
-          }
-        </a>
-        <a class="card indicator" routerLink="/metas">
-          <p class="muted">Metas financeiras</p>
-          @if (goals()?.hasGoals) {
-            <h2>{{ goals()!.completedCount }} / {{ goals()!.activeCount }}</h2>
-            <p class="muted">Concluídas neste acompanhamento</p>
-          } @else {
-            <h2>—</h2>
-            <p class="muted">Aparece depois que as metas do ano forem cadastradas.</p>
-          }
-        </a>
-        <button class="card indicator" type="button" (click)="openMovements('CardExpense')">
-          <p class="muted">Despesas de cartão</p>
-          <h2>{{ data.cardExpenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-        </button>
-        <a class="card indicator" routerLink="/cartoes">
-          <p class="muted">Total das faturas</p>
-          @if (data.invoiceTotalApplies) {
-            <h2>{{ data.invoiceTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-            <p class="muted">Soma das faturas da competência filtrada.</p>
-          } @else {
-            <h2>—</h2>
-            <p class="muted">Este indicador segue a competência da fatura e não o intervalo de datas da compra.</p>
-          }
-        </a>
-        <a class="card indicator" routerLink="/cartoes">
-          <p class="muted">Comprometimento futuro</p>
-          <h2>{{ data.futureCommitment | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
-          <p class="muted">Posição atual das parcelas projetadas. Independente do período escolhido.</p>
-        </a>
       </div>
 
-      @if (data.pendingReviewCount > 0 || data.unknownNatureCount > 0) {
-        <article class="card empty-state">
-          <h2>{{ data.pendingReviewCount }} lançamento(s) para revisar</h2>
-          @if (data.unknownNatureCount > 0) {
-            <p class="muted">{{ data.unknownNatureCount }} lançamento(s) com natureza ainda desconhecida. Eles não entram como receita ou despesa.</p>
-          }
-          @if (data.missingDocumentCount > 0) {
-            <p class="muted">{{ data.missingDocumentCount }} documento(s) esperado(s) ainda não importado(s) nesta competência.</p>
-          }
-          <a class="btn btn-primary" routerLink="/pendencias">Abrir pendências</a>
+      <div class="grid-4">
+        <button class="card kpi" type="button" (click)="openMovements('Income')">
+          <p class="muted">Receitas</p>
+          <strong class="money">{{ data.income | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+          <span [class.positive]="(data.previous.incomeChangePercent ?? 0) > 0" [class.negative]="(data.previous.incomeChangePercent ?? 0) < 0">
+            {{ data.previous.incomeChangePercent !== null ? changeLabel(data.previous.incomeChangePercent) : 'Sem comparação' }}
+          </span>
+        </button>
+        <button class="card kpi" type="button" (click)="openMovements('Expense')">
+          <p class="muted">Despesas</p>
+          <strong class="money">{{ data.expenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+          <span [class.negative]="(data.previous.expenseChangePercent ?? 0) > 0" [class.positive]="(data.previous.expenseChangePercent ?? 0) < 0">
+            {{ data.previous.expenseChangePercent !== null ? changeLabel(data.previous.expenseChangePercent) : 'Sem comparação' }}
+          </span>
+        </button>
+        <article class="card kpi">
+          <p class="muted">Resultado</p>
+          <strong class="money" [class.positive]="data.result > 0" [class.negative]="data.result < 0">{{ data.result | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+          <span class="muted">{{ data.view === 'Competence' ? 'Competência' : 'Data do lançamento' }}</span>
         </article>
-      } @else if (data.missingDocumentCount > 0) {
-        <article class="card empty-state">
-          <h2>{{ data.missingDocumentCount }} documento(s) esperado(s) ainda não importado(s)</h2>
-          <p class="muted">Os indicadores desta competência permanecem parciais até a cobertura documental.</p>
-        </article>
-      }
+        <button class="card kpi" type="button" (click)="openMovements('Contribution')">
+          <p class="muted">Aportes</p>
+          <strong class="money">{{ data.contributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+          <span class="muted">Brutos {{ data.grossContributions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · resgates {{ data.externalRedemptions | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
+        </button>
+      </div>
 
       <div class="grid-2">
         <article class="card">
-          <h2>Receitas e despesas</h2>
-          <p class="muted">{{ data.view === 'Competence' ? 'O gráfico usa a mesma competência dos indicadores.' : 'O gráfico usa a data original do lançamento.' }} Clique em um mês para abrir os lançamentos correspondentes.</p>
+          <div class="card-head">
+            <h2>Evolução mensal</h2>
+            <span class="muted">Receitas e despesas</span>
+          </div>
           <app-chart-panel [options]="monthlyChart()" (chartClick)="onMonthlyClick($event)" />
         </article>
         <article class="card">
-          <h2>Despesas por categoria</h2>
+          <div class="card-head">
+            <h2>Despesas por categoria</h2>
+            <a routerLink="/despesas">Ver despesas</a>
+          </div>
           @if (data.expensesByCategory.length === 0) {
             <p class="muted">Não há despesas categorizáveis neste período.</p>
           } @else {
@@ -243,14 +143,146 @@
         </article>
       </div>
 
+      <div class="grid-3">
+        <article class="card">
+          <div class="card-head">
+            <h2>Metas</h2>
+            <a routerLink="/metas">Abrir</a>
+          </div>
+          @if (goals()?.hasGoals) {
+            <div class="goal-list">
+              @for (goal of goals()!.goals; track goal.id) {
+                @if (goal.isActive) {
+                  <div class="goal-row">
+                    <div>
+                      <strong>{{ goal.name }}</strong>
+                      <p class="muted">{{ goal.progressNote }}</p>
+                    </div>
+                    <span class="money">{{ goal.progressPercent !== null ? (goal.progressPercent | number:'1.0-0') + '%' : '—' }}</span>
+                    <div class="meter"><span [style.width.%]="meterWidth(goal.progressPercent)"></span></div>
+                  </div>
+                }
+              }
+            </div>
+          } @else {
+            <p class="muted">Cadastre as metas do ano para acompanhar o progresso.</p>
+          }
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>Cartões</h2>
+            <a routerLink="/cartoes">Abrir</a>
+          </div>
+          <p class="muted">Faturas da competência</p>
+          <strong class="money kpi-inline">
+            @if (data.invoiceTotalApplies) {
+              {{ data.invoiceTotal | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+            } @else {
+              —
+            }
+          </strong>
+          <p class="muted">Comprometimento futuro {{ data.futureCommitment | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          <p class="muted">Despesas de cartão {{ data.cardExpenses | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          @if (cardSummaries().length > 0) {
+            <div class="list">
+              @for (item of cardSummaries(); track item.card.id) {
+                <div class="list-item">
+                  <span>{{ item.card.name }}@if (item.card.lastFourDigits) { · {{ item.card.lastFourDigits }}}</span>
+                  <strong class="money">{{ item.currentInvoice ? (item.currentInvoice.totalAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR') : '—' }}</strong>
+                </div>
+              }
+            </div>
+          }
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>Patrimônio e saldo</h2>
+            <a routerLink="/patrimonio">Abrir</a>
+          </div>
+          @if (netWorth()?.hasData) {
+            <strong class="money kpi-inline">{{ netWorth()!.netWorth | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+            <p class="muted">Ativos {{ netWorth()!.totalAssets | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · passivos {{ netWorth()!.totalLiabilities | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          } @else {
+            <strong class="money kpi-inline">—</strong>
+            <p class="muted">Aparece quando houver bem, passivo, saldo ou posição.</p>
+          }
+          <p class="muted">{{ balanceKindLabel(data.balanceKind) }}</p>
+          @if (data.declaredClosingBalance !== null) {
+            <p class="money">{{ data.declaredClosingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          } @else {
+            <p>—</p>
+          }
+          <p class="muted">Caixa {{ data.cashMovement | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · entradas {{ data.cashInflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · saídas {{ data.cashOutflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+        </article>
+      </div>
+
+      @if (reviewCount() > 0) {
+        <article class="card pending-strip">
+          <div>
+            <strong>{{ reviewCount() }} lançamento(s) para revisar</strong>
+            <p class="muted">Falta categoria ou a natureza ainda não está clara.</p>
+          </div>
+          <a class="btn btn-primary" routerLink="/pendencias">Abrir pendências</a>
+        </article>
+      }
+
       <article class="card">
-        <h2>Progresso das metas</h2>
-        @if (goals()?.hasGoals) {
-          <app-chart-panel [options]="goalsChart()" />
+        <div class="card-head">
+          <h2>Movimentações recentes</h2>
+          <a routerLink="/movimentacoes">Ver todas</a>
+        </div>
+        @if (recent().length === 0) {
+          <p class="muted">Não há lançamentos neste filtro.</p>
         } @else {
-          <p class="muted">Cadastre as metas do ano para acompanhar o progresso. Nenhum valor fictício é exibido.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Descrição</th>
+                  <th>Categoria</th>
+                  <th>Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of recent(); track item.id) {
+                  <tr>
+                    <td class="muted">{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
+                    <td>{{ item.originalDescription }}</td>
+                    <td class="muted">{{ item.categoryName || 'Pendente' }}</td>
+                    <td class="money amount" [class.negative]="item.direction === 'Outflow'" [class.positive]="item.direction === 'Inflow'">
+                      {{ signedAmount(item) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
       </article>
+    }
+
+    @if (!data.hasTransactions) {
+      <div class="grid-2">
+        <a class="card kpi" routerLink="/patrimonio">
+          <p class="muted">Patrimônio líquido</p>
+          @if (netWorth()?.hasData) {
+            <strong class="money">{{ netWorth()!.netWorth | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+          } @else {
+            <strong class="money">—</strong>
+          }
+        </a>
+        <a class="card kpi" routerLink="/metas">
+          <p class="muted">Metas financeiras</p>
+          @if (goals()?.hasGoals) {
+            <strong class="money">{{ goals()!.completedCount }} / {{ goals()!.activeCount }}</strong>
+          } @else {
+            <strong class="money">—</strong>
+          }
+        </a>
+      </div>
     }
   }
 </section>

@@ -28,10 +28,8 @@
         <label>Categoria pai
           <select formControlName="parentId">
             <option value="">Nenhuma</option>
-            @for (category of categories(); track category.id) {
-              @if (!category.parentId) {
-                <option [value]="category.id">{{ category.name }}</option>
-              }
+            @for (category of parentCategories(); track category.id) {
+              <option [value]="category.id">{{ category.name }}</option>
             }
           </select>
         </label>
@@ -43,12 +41,21 @@
       <h2>Regras</h2>
       <div class="list">
         @for (rule of rules(); track rule.id) {
-          <div class="list-item">
+          <div class="list-item rule-item">
             <div>
               <strong>{{ rule.pattern }}</strong>
-              <div class="muted">{{ rule.categoryName }} · {{ rule.matchType }} · prioridade {{ rule.priority }}</div>
+              <div class="muted">{{ rule.categoryName }} · {{ kindLabel(rule.kindOverride) }} · {{ rule.matchType }} · prioridade {{ rule.priority }}</div>
             </div>
             <div class="actions">
+              <select
+                [ngModel]="rule.kindOverride ?? ''"
+                [disabled]="saving()"
+                aria-label="Natureza da regra"
+                (ngModelChange)="setRuleKind(rule, $event)">
+                @for (kind of kinds; track kind.value) {
+                  <option [value]="kind.value">{{ kind.label }}</option>
+                }
+              </select>
               <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="toggleRule(rule)">
                 {{ rule.isActive ? 'Desativar' : 'Ativar' }}
               </button>
@@ -68,6 +75,13 @@
             <option value="">Selecione</option>
             @for (category of categories(); track category.id) {
               <option [value]="category.id">{{ category.displayName }}</option>
+            }
+          </select>
+        </label>
+        <label>Natureza
+          <select formControlName="kindOverride">
+            @for (kind of kinds; track kind.value) {
+              <option [value]="kind.value">{{ kind.label }}</option>
             }
           </select>
         </label>

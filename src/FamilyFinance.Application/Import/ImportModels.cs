@@ -18,7 +18,8 @@ public sealed record ParsedTransaction(
     decimal? Quantity = null,
     decimal? AppliedAmount = null,
     decimal? NetAmount = null,
-    decimal? AllocationPercent = null);
+    decimal? AllocationPercent = null,
+    string? Note = null);
 
 public sealed record RejectedParseLine(
     int LineNumber,

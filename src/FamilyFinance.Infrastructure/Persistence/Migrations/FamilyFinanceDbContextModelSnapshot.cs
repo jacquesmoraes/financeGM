@@ -758,6 +758,16 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("ManualMatchDecision")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("None");
+
+                    b.Property<Guid?>("MatchedManualTransactionId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("NeedsCategoryReview")
                         .HasColumnType("boolean");
 
@@ -808,6 +818,8 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ImportedDocumentId");
+
+                    b.HasIndex("MatchedManualTransactionId");
 
                     b.HasIndex("WorkspaceId", "Fingerprint");
 
@@ -1764,6 +1776,11 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<bool>("AwaitingStatement")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("CategorizationSource")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1824,6 +1841,11 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Property<int?>("InstallmentTotal")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("IsManual")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsReversed")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -1876,6 +1898,10 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<Guid>("WorkspaceId")
                         .HasColumnType("uuid");

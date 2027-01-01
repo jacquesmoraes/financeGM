@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
-import { CardOverviewDto, CreditCardInvoiceDto } from '../../core/models';
+import { CardOverviewDto, CreditCardDto, CreditCardInvoiceDto } from '../../core/models';
 
 @Component({
   selector: 'app-cards-page',
@@ -45,6 +45,37 @@ export class CardsPage implements OnInit {
       default:
         return 'Aberta';
     }
+  }
+
+  maskedNumber(card: CreditCardDto): string {
+    return card.lastFourDigits ? `•••• •••• •••• ${card.lastFourDigits}` : '•••• •••• •••• ••••';
+  }
+
+  utilizationPercent(item: CardOverviewDto): number | null {
+    if (item.contractedLimit === null || item.contractedLimit <= 0 || item.estimatedUsedLimit === null) {
+      return null;
+    }
+
+    return (item.estimatedUsedLimit / item.contractedLimit) * 100;
+  }
+
+  utilizationWidth(item: CardOverviewDto): number {
+    const percent = this.utilizationPercent(item);
+    if (percent === null) {
+      return 0;
+    }
+
+    return Math.min(100, Math.max(0, percent));
+  }
+
+  utilizationLabel(item: CardOverviewDto): string {
+    const percent = this.utilizationPercent(item);
+    if (percent === null) {
+      return 'Sem limite informado';
+    }
+
+    const rounded = percent >= 10 || percent === 0 ? Math.round(percent) : Math.round(percent * 10) / 10;
+    return `${rounded}%`;
   }
 
   private async reload(): Promise<void> {

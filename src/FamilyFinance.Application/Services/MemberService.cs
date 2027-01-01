@@ -1,3 +1,4 @@
+using System.Globalization;
 using FamilyFinance.Application.Abstractions;
 using FamilyFinance.Application.Common;
 using FamilyFinance.Application.Contracts;
@@ -41,6 +42,6 @@ public sealed class MemberService
                 user?.DisplayName ?? "Membro",
                 member.Role,
                 member.JoinedAt);
-        }).ToList();
+        }).OrderBy(member => member.DisplayName, StringComparer.Create(CultureInfo.GetCultureInfo("pt-BR"), ignoreCase: true)).ToList();
     }
 }

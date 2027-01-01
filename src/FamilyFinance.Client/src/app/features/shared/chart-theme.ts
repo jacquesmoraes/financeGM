@@ -1,11 +1,21 @@
-export function chartPalette(): { text: string; muted: string; accent: string; warning: string; line: string } {
+export function chartPalette(): {
+  text: string;
+  muted: string;
+  accent: string;
+  warning: string;
+  line: string;
+  positive: string;
+  danger: string;
+} {
   const styles = getComputedStyle(document.documentElement);
   return {
-    text: styles.getPropertyValue('--text').trim() || '#1c2430',
-    muted: styles.getPropertyValue('--text-muted').trim() || '#5d6876',
-    accent: styles.getPropertyValue('--accent').trim() || '#0f6e6b',
-    warning: styles.getPropertyValue('--warning').trim() || '#b54708',
-    line: styles.getPropertyValue('--line').trim() || '#ddd4c4',
+    text: styles.getPropertyValue('--text').trim() || '#191919',
+    muted: styles.getPropertyValue('--text-muted').trim() || '#737373',
+    accent: styles.getPropertyValue('--accent').trim() || '#174c3c',
+    warning: styles.getPropertyValue('--warning').trim() || '#b7791f',
+    line: styles.getPropertyValue('--line').trim() || '#e5e5e5',
+    positive: styles.getPropertyValue('--positive').trim() || '#218360',
+    danger: styles.getPropertyValue('--danger').trim() || '#b94a48',
   };
 }
 

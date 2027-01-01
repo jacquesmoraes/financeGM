@@ -44,7 +44,16 @@ public static class FinancialNatureRules
 
     public static bool LooksLikeInvoiceCreditPayment(string normalized)
         => LooksLikeInvoicePayment(normalized)
-            || ContainsAny(normalized, "PAGAMENTO RECEBIDO", "PAGTO RECEBIDO", "PGTO RECEBIDO", "PAGAMENTO", "PAGTO", "PGTO");
+            || ContainsAny(
+                normalized,
+                "PAGAMENTO RECEBIDO",
+                "PAGTO RECEBIDO",
+                "PGTO RECEBIDO",
+                "PAG BOLETO",
+                "BOLETO BANCARIO",
+                "PAGAMENTO",
+                "PAGTO",
+                "PGTO");
 
     public static bool LooksLikeInternalTransfer(string normalized)
         => ContainsAny(normalized, "PIX", "TED", "DOC", "TRANSFERENCIA", "TRANSF ");

@@ -24,8 +24,71 @@ td {
   vertical-align: top;
 }
 
+.manual-match,
+.manual-candidate {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+}
+
+.manual-candidate {
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--line);
+}
+
 .actions {
   display: flex;
   gap: 0.75rem;
   flex-wrap: wrap;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(25 25 25 / 0.35);
+}
+
+.modal {
+  width: min(28rem, 100%);
+  max-height: min(90vh, 36rem);
+  overflow: auto;
+}
+
+.modal h2,
+.modal p {
+  margin: 0;
+}
+
+.modal h2 {
+  font-size: 1.15rem;
+}
+
+.omit-record {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.omit-reason {
+  margin-top: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.amount-edit {
+  width: 7.5rem;
+  max-width: 100%;
+}
+
+.modal textarea {
+  resize: vertical;
+  min-height: 5.5rem;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }

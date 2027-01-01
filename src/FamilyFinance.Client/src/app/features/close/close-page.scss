@@ -22,3 +22,44 @@
   display: flex;
   gap: 0.75rem;
 }
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(25 25 25 / 0.35);
+}
+
+.modal {
+  width: min(28rem, 100%);
+  max-height: min(90vh, 36rem);
+  overflow: auto;
+}
+
+.modal h2,
+.modal p {
+  margin: 0;
+}
+
+.modal h2 {
+  font-size: 1.15rem;
+}
+
+.coverage-target {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.modal textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}

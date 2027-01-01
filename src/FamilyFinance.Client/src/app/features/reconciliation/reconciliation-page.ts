@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
@@ -10,6 +10,7 @@ import { ReconciliationDto, ReconciliationKind, TransactionDto } from '../../cor
   selector: 'app-reconciliation-page',
   imports: [CurrencyPipe, DatePipe, FormsModule],
   templateUrl: './reconciliation-page.html',
+  styleUrl: './reconciliation-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ReconciliationPage implements OnInit {
@@ -22,8 +23,26 @@ export class ReconciliationPage implements OnInit {
   readonly rightId = signal('');
   readonly manualKind = signal<ReconciliationKind>('InternalTransfer');
   readonly manualAmount = signal<number | null>(null);
+  readonly manualOpen = signal(false);
+  readonly visibleItems = computed(() =>
+    this.items().filter((item) => item.status === 'Suggested' || item.status === 'Confirmed'),
+  );
+  readonly unreconciled = computed(() => {
+    const confirmed = this.items().filter((item) => item.status === 'Confirmed');
+    return this.transactions().filter((transaction) => {
+      if (transaction.kind !== 'Transfer' && transaction.kind !== 'InvoicePayment') {
+        return false;
+      }
+
+      const linked = confirmed
+        .filter((item) => item.leftTransactionId === transaction.id || item.rightTransactionId === transaction.id)
+        .reduce((sum, item) => sum + (item.amount > 0 ? item.amount : transaction.amount), 0);
+      return linked < transaction.amount;
+    });
+  });
 
   async ngOnInit(): Promise<void> {
+    await this.suggest();
     await this.reload();
   }
 
@@ -96,6 +115,10 @@ export class ReconciliationPage implements OnInit {
     const account = side === 'left' ? item.leftAccountName : item.rightAccountName;
     const card = side === 'left' ? item.leftCardName : item.rightCardName;
     return [institution, account, card].filter(Boolean).join(' · ');
+  }
+
+  toggleManual(): void {
+    this.manualOpen.update((open) => !open);
   }
 
   transactionLabel(item: TransactionDto): string {

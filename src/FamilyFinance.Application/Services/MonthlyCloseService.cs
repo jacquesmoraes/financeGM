@@ -1,9 +1,11 @@
 using FamilyFinance.Application.Abstractions;
 using FamilyFinance.Application.Common;
 using FamilyFinance.Application.Contracts;
+using FamilyFinance.Core.Categorization;
 using FamilyFinance.Core.Closing;
 using FamilyFinance.Core.Entities;
 using FamilyFinance.Core.Enums;
+using FamilyFinance.Core.Import;
 using Microsoft.EntityFrameworkCore;
 
 namespace FamilyFinance.Application.Services;
@@ -306,31 +308,41 @@ public sealed class MonthlyCloseService
 
         var monthTransactions = transactions.Where(x => BelongsToMonth(x, month)).ToList();
         var pendingReviews = monthTransactions.Count(x => x.ReviewStatus == ReviewStatus.Pending);
-        var categorized = monthTransactions.Count(x => x.CategoryId is not null && x.ReviewStatus == ReviewStatus.Confirmed);
-        var monthDocumentIds = documents
-            .Where(document => DocumentTouchesMonth(document, recordsByDocument, month))
+        var categorizable = monthTransactions
+            .Where(x => CategorizationEngine.RequiresCategory(x.Kind) || x.Kind == TransactionKind.Other)
+            .ToList();
+        var categorized = categorizable.Count(x =>
+            x.ReviewStatus == ReviewStatus.Confirmed
+            && (x.Kind == TransactionKind.Other || x.CategoryId is not null));
+        var monthDocuments = documents
+            .Where(document =>
+                (confirmedBatchIds.Contains(document.ImportBatchId) || previewBatchIds.Contains(document.ImportBatchId))
+                && DocumentTouchesMonth(document, recordsByDocument, month))
+            .ToList();
+        var monthDocumentIds = monthDocuments.Select(x => x.Id).ToHashSet();
+        var confirmedMonthDocumentIds = confirmedDocuments
+            .Where(document => monthDocumentIds.Contains(document.Id))
             .Select(x => x.Id)
             .ToHashSet();
         var divergences = confirmedDocuments.Count(x =>
-                monthDocumentIds.Contains(x.Id) && x.BalanceValidationStatus == BalanceValidationStatus.Divergent)
+                confirmedMonthDocumentIds.Contains(x.Id) && x.BalanceValidationStatus == BalanceValidationStatus.Divergent)
             + records.Count(x =>
-                monthDocumentIds.Contains(x.ImportedDocumentId)
-                && !string.IsNullOrWhiteSpace(x.Inconsistency)
-                && x.Status != ImportRecordStatus.Skipped
-                && x.DuplicateReviewDecision != DuplicateReviewDecision.AcceptedLegitimate);
-        var uninterpreted = documents.Count(document =>
-            monthDocumentIds.Contains(document.Id)
-            && (previewBatchIds.Contains(document.ImportBatchId) || confirmedBatchIds.Contains(document.ImportBatchId))
-            && IsUninterpreted(document));
+                confirmedMonthDocumentIds.Contains(x.ImportedDocumentId)
+                && IsBlockingInconsistency(x));
+        var uninterpreted = monthDocuments.Count(IsUninterpreted);
         var pendingDuplicates = records.Count(record =>
             previewDocuments.Any(document => document.Id == record.ImportedDocumentId)
             && record.Status == ImportRecordStatus.DuplicateSuspect
             && RecordInMonth(record, month));
         var confirmedLinks = reconciliations.Where(x => x.Status == ReconciliationStatus.Confirmed).ToList();
-        var unreconciled = monthTransactions.Count(x =>
+        var unreconciledTransactions = monthTransactions.Where(x =>
             x.Kind is TransactionKind.Transfer or TransactionKind.InvoicePayment
             && confirmedLinks.Where(link => link.LeftTransactionId == x.Id || link.RightTransactionId == x.Id)
-                .Sum(link => link.Amount > 0 ? link.Amount : x.Amount) < x.Amount);
+                .Sum(link => link.Amount > 0 ? link.Amount : x.Amount) < x.Amount)
+            .OrderBy(x => x.TransactionDate)
+            .ThenBy(x => x.OriginalDescription)
+            .ToList();
+        var unreconciled = unreconciledTransactions.Count;
 
         var readiness = new MonthlyCloseReadiness(
             expected.Count,
@@ -341,7 +353,8 @@ public sealed class MonthlyCloseService
             pendingDuplicates,
             unreconciled,
             monthTransactions.Count,
-            categorized);
+            categorized,
+            categorizable.Count);
 
         var pendingInstitutions = expected
             .Where(x => !x.Imported)
@@ -364,7 +377,29 @@ public sealed class MonthlyCloseService
             notes.Add("O mês permanece fechado, mas a conferência atual já não está completa. Reabra o mês para corrigir os dados.");
         }
 
-        return new CloseSnapshot(month, close, expected, pendingInstitutions, readiness, notes);
+        var awaitingManuals = monthTransactions.Count(x => x.IsManual && x.AwaitingStatement);
+        if (awaitingManuals > 0)
+        {
+            notes.Add(awaitingManuals == 1
+                ? "Há 1 despesa manual aguardando extrato ou fatura nesta competência. A cobertura do mês continua dependendo do documento."
+                : $"Há {awaitingManuals} despesas manuais aguardando extrato ou fatura nesta competência. A cobertura do mês continua dependendo do documento.");
+        }
+
+        var accounts = await _db.Accounts.ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
+        var cards = await _db.CreditCards.ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
+        var unreconciledItems = unreconciledTransactions.Select(transaction => new UnreconciledItemDto(
+            transaction.Id,
+            transaction.TransactionDate,
+            transaction.OriginalDescription,
+            transaction.Amount,
+            transaction.Kind,
+            transaction.AccountId is Guid accountId && accounts.TryGetValue(accountId, out var accountName)
+                ? accountName
+                : transaction.CreditCardId is Guid cardId && cards.TryGetValue(cardId, out var cardName)
+                    ? cardName
+                    : null)).ToList();
+
+        return new CloseSnapshot(month, close, expected, pendingInstitutions, readiness, notes, unreconciledItems);
     }
 
     private async Task<MonthlyCloseDto> ToDtoAsync(CloseSnapshot snapshot, CancellationToken cancellationToken)
@@ -395,7 +430,8 @@ public sealed class MonthlyCloseService
                 snapshot.Readiness.UnreconciledCount,
                 snapshot.Readiness.TransactionCount,
                 snapshot.Readiness.CategorizedCount),
-            snapshot.Notes);
+            snapshot.Notes,
+            snapshot.UnreconciledItems);
     }
 
     private async Task<MonthlyClose> GetOrCreateAsync(string month, CancellationToken cancellationToken)
@@ -447,6 +483,12 @@ public sealed class MonthlyCloseService
         transaction.CreditCardId is not null
             ? transaction.CompetenceMonth == month
             : MonthOf(transaction.TransactionDate) == month;
+
+    private static bool IsBlockingInconsistency(ImportRecord record) =>
+        !string.IsNullOrWhiteSpace(record.Inconsistency)
+        && record.Status != ImportRecordStatus.Skipped
+        && record.DuplicateReviewDecision != DuplicateReviewDecision.AcceptedLegitimate
+        && !InternationalInvoiceNote.Matches(record.Inconsistency);
 
     private static bool IsUninterpreted(ImportedDocument document) =>
         document.RequiresOcr
@@ -501,5 +543,6 @@ public sealed class MonthlyCloseService
         IReadOnlyList<ExpectedDocumentDto> Expected,
         IReadOnlyList<string> PendingInstitutions,
         MonthlyCloseReadiness Readiness,
-        IReadOnlyList<string> Notes);
+        IReadOnlyList<string> Notes,
+        IReadOnlyList<UnreconciledItemDto> UnreconciledItems);
 }
