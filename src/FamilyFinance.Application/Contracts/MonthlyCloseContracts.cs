@@ -12,7 +12,8 @@ public sealed record ExpectedDocumentDto(
     bool Imported,
     Guid? ImportedDocumentId,
     Guid? ImportBatchId,
-    string? CoverageNote);
+    string? CoverageNote,
+    bool HasCoverageConfirmation = false);
 
 public sealed record ConfirmCoverageRequest(
     Guid? AccountId,
@@ -22,13 +23,19 @@ public sealed record ConfirmCoverageRequest(
     string Reason,
     Guid? ImportedDocumentId = null);
 
+public sealed record RevertCoverageRequest(
+    Guid? AccountId,
+    Guid? CreditCardId,
+    FinancialDocumentType DocumentType);
+
 public sealed record UnreconciledItemDto(
     Guid TransactionId,
     DateOnly TransactionDate,
     string Description,
     decimal Amount,
     TransactionKind Kind,
-    string? OriginName);
+    string? OriginName,
+    IReadOnlyList<ExpenseLabelDto>? Labels = null);
 
 public sealed record DataQualityDto(
     decimal CategorizedPercent,

@@ -60,7 +60,7 @@ O orçamento persiste MonthlyBudget, BudgetCategoryLimit e AnnualBudget. Os limi
 
 A carteira persiste InvestmentAsset, InvestmentPosition, InvestmentPositionSnapshot e InvestmentTransaction. A posição confirmada não vira lançamento de caixa. Quantidade, valor aplicado e classe só entram quando o arquivo os informa. Cada conta e data tem uma versão vigente; substituições preservam o histórico. Aportes oficiais usam a data da conta de investimentos quando a transferência está conciliada. O histórico da carteira usa os lançamentos confirmados e reclassifica a movimentação na leitura.
 
-O patrimônio persiste PatrimonialAsset, AssetValuation, Liability e LiabilityValuation. Investimentos e saldos de conta corrente ou poupança entram por referência. A conta de investimentos não soma de novo o caixa já incluído na carteira. Transferência conciliada em trânsito entra como valor referenciado até a data da segunda ponta. A consulta histórica usa avaliações e saldos até a data de referência.
+O patrimônio persiste PatrimonialAsset, AssetValuation, Liability e LiabilityValuation. Investimentos entram por referência. Conta corrente e poupança ficam de fora do total, como capital de giro. A conta de investimentos não soma de novo o caixa já incluído na carteira. Transferência conciliada em trânsito com a conta de investimentos entra como valor referenciado até a data da segunda ponta. A consulta histórica usa avaliações e posições até a data de referência.
 
 As metas persistem FinancialGoal e GoalProgress. O progresso automático usa despesas, aportes, patrimônio e passivos já confirmados. A conclusão de despesa e aporte exige cobertura e fechamento do período. Metas qualitativas e recorrentes usam acompanhamento manual até a data de referência. A reserva de emergência só recebe valor depois da confirmação do usuário.
 
@@ -79,7 +79,7 @@ Ainda fica para fases seguintes:
 - Um cartão sempre possui um titular.
 - Movimentações futuras apontam para conta ou cartão, nunca para ambos como origem indistinta.
 - Pagamento de fatura é conciliação entre lançamento da conta e obrigação do cartão, não uma nova despesa.
-- Investimentos e saldos bancários entram no patrimônio por referência, sem duplicar valor.
+- Investimentos entram no patrimônio por referência, sem duplicar valor. Conta corrente e poupança não entram no patrimônio.
 
 ## Decisões de modelagem
 

@@ -122,6 +122,8 @@
         </button>
       </div>
 
+
+
       <div class="grid-2">
         <article class="card">
           <div class="card-head">
@@ -142,6 +144,64 @@
           }
         </article>
       </div>
+
+      @if ((data.checkingAccounts ?? []).length > 0) {
+        <article class="card">
+          <div class="card-head">
+            <h2>Contas correntes</h2>
+            <span class="muted">Saldo declarado no extrato</span>
+          </div>
+          <p class="muted checking-lead">O saldo do banco é acumulado. Ele não precisa acompanhar o resultado do mês.</p>
+          <div class="checking-list">
+            @for (account of data.checkingAccounts; track account.accountId) {
+              <div class="checking-row">
+                <div>
+                  <strong>{{ account.accountName }}</strong>
+                  <p class="muted">
+                    @if (account.closingBalanceDate) {
+                      Saldo em {{ account.closingBalanceDate | date:'dd/MM/yyyy' }}
+                    } @else {
+                      Sem saldo declarado neste período
+                    }
+                    · no período {{ account.periodMovement | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+                  </p>
+                </div>
+                @if (account.closingBalance !== null) {
+                  <strong class="money" [class.positive]="account.closingBalance > 0" [class.negative]="account.closingBalance < 0">
+                    {{ account.closingBalance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+                  </strong>
+                } @else {
+                  <strong>—</strong>
+                }
+              </div>
+            }
+          </div>
+          @if (checkingTotal(data) !== null) {
+            <div class="checking-total">
+              <span class="muted">Soma das contas com saldo</span>
+              <strong class="money" [class.positive]="checkingTotal(data)! > 0" [class.negative]="checkingTotal(data)! < 0">
+                {{ checkingTotal(data) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+              </strong>
+            </div>
+          }
+        </article>
+        <article class="card">
+          <div class="card-head">
+            <h2>Resultado, caixa e saldo</h2>
+            <span class="muted">Comparação do período</span>
+          </div>
+          <p class="muted checking-lead">O resultado pode ser positivo mesmo com as contas no negativo.</p>
+          <app-chart-panel [options]="comparisonChart()" [height]="240" />
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>Resultado e saldo das contas</h2>
+            <span class="muted">Últimos meses</span>
+          </div>
+          <app-chart-panel [options]="checkingHistoryChart()" />
+        </article>
+      }
 
       <div class="grid-3">
         <article class="card">
@@ -198,15 +258,16 @@
 
         <article class="card">
           <div class="card-head">
-            <h2>Patrimônio e saldo</h2>
+            <h2>Patrimônio</h2>
             <a routerLink="/patrimonio">Abrir</a>
           </div>
           @if (netWorth()?.hasData) {
             <strong class="money kpi-inline">{{ netWorth()!.netWorth | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
             <p class="muted">Ativos {{ netWorth()!.totalAssets | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · passivos {{ netWorth()!.totalLiabilities | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+            <p class="muted">Investimentos e bens. Conta corrente não entra.</p>
           } @else {
             <strong class="money kpi-inline">—</strong>
-            <p class="muted">Aparece quando houver bem, passivo, saldo ou posição.</p>
+            <p class="muted">Aparece quando houver bem, passivo ou posição de investimentos.</p>
           }
           <p class="muted">{{ balanceKindLabel(data.balanceKind) }}</p>
           @if (data.declaredClosingBalance !== null) {
@@ -214,7 +275,7 @@
           } @else {
             <p>—</p>
           }
-          <p class="muted">Caixa {{ data.cashMovement | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · entradas {{ data.cashInflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · saídas {{ data.cashOutflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
+          <p class="muted">Saldo de uso diário, fora do patrimônio. Caixa {{ data.cashMovement | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · entradas {{ data.cashInflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }} · saídas {{ data.cashOutflow | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</p>
         </article>
       </div>
 
@@ -236,23 +297,26 @@
         @if (recent().length === 0) {
           <p class="muted">Não há lançamentos neste filtro.</p>
         } @else {
-          <div class="table-wrap">
-            <table>
+          <div class="ledger-wrap">
+            <table class="ledger">
               <thead>
                 <tr>
                   <th>Data</th>
                   <th>Descrição</th>
                   <th>Categoria</th>
-                  <th>Valor</th>
+                  <th class="value">Valor</th>
                 </tr>
               </thead>
               <tbody>
                 @for (item of recent(); track item.id) {
                   <tr>
-                    <td class="muted">{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
-                    <td>{{ item.originalDescription }}</td>
-                    <td class="muted">{{ item.categoryName || 'Pendente' }}</td>
-                    <td class="money amount" [class.negative]="item.direction === 'Outflow'" [class.positive]="item.direction === 'Inflow'">
+                    <td class="when">{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
+                    <td class="description">
+                      <strong>{{ item.originalDescription }}</strong>
+                      <app-expense-label-row [labels]="item.labels" />
+                    </td>
+                    <td class="classification muted">{{ item.categoryName || 'Pendente' }}</td>
+                    <td class="money value" [class.positive]="item.direction === 'Inflow'">
                       {{ signedAmount(item) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
                     </td>
                   </tr>

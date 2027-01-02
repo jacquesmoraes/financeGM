@@ -36,6 +36,7 @@ public sealed class ImportService
     private readonly ContributionReviewService _contributions;
     private readonly MonthlyCloseService _monthlyCloses;
     private readonly InvestmentPortfolioService _investments;
+    private readonly ExpenseLabelService _labels;
 
     public ImportService(
         IAppDbContext db,
@@ -51,7 +52,8 @@ public sealed class ImportService
         InvoiceService invoices,
         ContributionReviewService contributions,
         MonthlyCloseService monthlyCloses,
-        InvestmentPortfolioService investments)
+        InvestmentPortfolioService investments,
+        ExpenseLabelService labels)
     {
         _db = db;
         _currentUser = currentUser;
@@ -67,14 +69,17 @@ public sealed class ImportService
         _contributions = contributions;
         _monthlyCloses = monthlyCloses;
         _investments = investments;
+        _labels = labels;
     }
 
     public async Task<IReadOnlyList<ImportBatchSummaryDto>> ListAsync(CancellationToken cancellationToken)
     {
         EnsureWorkspace();
+        await PurgeDiscardedBatchesAsync(cancellationToken);
         var batches = await _db.ImportBatches
             .Include(x => x.Documents)
             .ThenInclude(x => x.Records)
+            .Where(x => x.Status == ImportBatchStatus.Preview || x.Status == ImportBatchStatus.Confirmed)
             .OrderByDescending(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
 
@@ -85,6 +90,11 @@ public sealed class ImportService
     {
         EnsureWorkspace();
         var batch = await LoadBatchAsync(id, cancellationToken);
+        if (batch.Status is ImportBatchStatus.Cancelled or ImportBatchStatus.Reversed)
+        {
+            throw new NotFoundException("Importação não encontrada.");
+        }
+
         if (batch.Status == ImportBatchStatus.Preview)
         {
             await CategorizeBatchAsync(batch, cancellationToken);
@@ -121,40 +131,47 @@ public sealed class ImportService
         }
 
         ImportPreviewDto? preview = null;
-        await _db.ExecuteInTransactionAsync(async ct =>
+        var failedPaths = new List<string>();
+        try
         {
-            await _db.AcquireWorkspaceImportLockAsync(ct);
-            var now = DateTimeOffset.UtcNow;
-            var batch = new ImportBatch
+            await _db.ExecuteInTransactionAsync(async ct =>
             {
-                Id = Guid.NewGuid(),
-                WorkspaceId = _currentUser.WorkspaceId!.Value,
-                CreatedByUserId = _currentUser.UserId,
-                Status = ImportBatchStatus.Preview,
-                CreatedAt = now,
-                UpdatedAt = now
-            };
-            _db.ImportBatches.Add(batch);
-            await _db.SaveChangesAsync(ct);
-
-            try
-            {
-                foreach (var file in files)
+                await _db.AcquireWorkspaceImportLockAsync(ct);
+                var now = DateTimeOffset.UtcNow;
+                var batch = new ImportBatch
                 {
-                    await AddDocumentAsync(batch, file, accountId, creditCardId, institutionId, documentType, ct);
-                }
-            }
-            catch
-            {
-                batch.Status = ImportBatchStatus.Cancelled;
-                batch.UpdatedAt = DateTimeOffset.UtcNow;
+                    Id = Guid.NewGuid(),
+                    WorkspaceId = _currentUser.WorkspaceId!.Value,
+                    CreatedByUserId = _currentUser.UserId,
+                    Status = ImportBatchStatus.Preview,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                _db.ImportBatches.Add(batch);
                 await _db.SaveChangesAsync(ct);
-                throw;
-            }
 
-            await _audit.WriteAsync("import.preview", nameof(ImportBatch), batch.Id, ct);
-            preview = await GetAsync(batch.Id, ct);
-        }, cancellationToken);
+                try
+                {
+                    foreach (var file in files)
+                    {
+                        await AddDocumentAsync(batch, file, accountId, creditCardId, institutionId, documentType, ct);
+                    }
+                }
+                catch
+                {
+                    failedPaths.AddRange(batch.Documents.Select(x => x.StoragePath));
+                    throw;
+                }
+
+                await _audit.WriteAsync("import.preview", nameof(ImportBatch), batch.Id, ct);
+                preview = await GetAsync(batch.Id, ct);
+            }, cancellationToken);
+        }
+        catch
+        {
+            await DeleteStoredFilesAsync(failedPaths, cancellationToken);
+            throw;
+        }
 
         return preview!;
     }
@@ -579,35 +596,32 @@ public sealed class ImportService
         return await GetAsync(batch.Id, cancellationToken);
     }
 
-    public async Task<ImportPreviewDto> CancelAsync(Guid batchId, CancellationToken cancellationToken)
+    public async Task CancelAsync(Guid batchId, CancellationToken cancellationToken)
     {
-        ImportPreviewDto? preview = null;
+        IReadOnlyList<string> storagePaths = [];
         await _db.ExecuteInTransactionAsync(async ct =>
         {
             await _db.AcquireWorkspaceImportLockAsync(ct);
             var batch = await LoadBatchAsync(batchId, ct);
             EnsurePreview(batch);
-            batch.Status = ImportBatchStatus.Cancelled;
-            batch.UpdatedAt = DateTimeOffset.UtcNow;
-            await _db.SaveChangesAsync(ct);
             await _audit.WriteAsync("import.cancelled", nameof(ImportBatch), batch.Id, ct);
-            preview = await GetAsync(batch.Id, ct);
+            storagePaths = await RemoveDiscardedBatchAsync(batch.Id, ct);
         }, cancellationToken);
-        return preview!;
+        await DeleteStoredFilesAsync(storagePaths, cancellationToken);
     }
 
-    public async Task<ImportPreviewDto> ReverseAsync(Guid batchId, CancellationToken cancellationToken)
+    public async Task ReverseAsync(Guid batchId, CancellationToken cancellationToken)
     {
-        ImportPreviewDto? preview = null;
+        IReadOnlyList<string> storagePaths = [];
         await _db.ExecuteInTransactionAsync(async ct =>
         {
             await _db.AcquireWorkspaceImportLockAsync(ct);
-            preview = await ReverseCoreAsync(batchId, ct);
+            storagePaths = await ReverseCoreAsync(batchId, ct);
         }, cancellationToken);
-        return preview!;
+        await DeleteStoredFilesAsync(storagePaths, cancellationToken);
     }
 
-    private async Task<ImportPreviewDto> ReverseCoreAsync(Guid batchId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>> ReverseCoreAsync(Guid batchId, CancellationToken cancellationToken)
     {
         var batch = await LoadBatchAsync(batchId, cancellationToken);
         if (batch.Status != ImportBatchStatus.Confirmed)
@@ -635,9 +649,8 @@ public sealed class ImportService
             transaction.UpdatedAt = now;
         }
 
-        batch.Status = ImportBatchStatus.Reversed;
-        batch.ReversedAt = now;
-        batch.UpdatedAt = now;
+        await _labels.ClearForTransactionsAsync(transactions.Where(x => x.IsReversed).Select(x => x.Id).ToList(), cancellationToken);
+
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("import.reversed", nameof(ImportBatch), batch.Id, cancellationToken);
         await _reconciliation.InvalidateForTransactionsAsync(affectedIds, cancellationToken);
@@ -646,7 +659,109 @@ public sealed class ImportService
         await _investments.ReverseBatchAsync(batch.Id, cancellationToken);
         var reversedDocumentIds = batch.Documents.Select(x => x.Id).ToList();
         await _monthlyCloses.InvalidateCoverageForDocumentsAsync(reversedDocumentIds, cancellationToken);
-        return await GetAsync(batch.Id, cancellationToken);
+        return await RemoveDiscardedBatchAsync(batch.Id, cancellationToken);
+    }
+
+    private async Task PurgeDiscardedBatchesAsync(CancellationToken cancellationToken)
+    {
+        var discardedIds = await _db.ImportBatches
+            .Where(x => x.Status == ImportBatchStatus.Cancelled || x.Status == ImportBatchStatus.Reversed)
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
+        if (discardedIds.Count == 0)
+        {
+            return;
+        }
+
+        var storagePaths = new List<string>();
+        await _db.ExecuteInTransactionAsync(async ct =>
+        {
+            await _db.AcquireWorkspaceImportLockAsync(ct);
+            foreach (var batchId in discardedIds)
+            {
+                storagePaths.AddRange(await RemoveDiscardedBatchAsync(batchId, ct));
+            }
+        }, cancellationToken);
+        await DeleteStoredFilesAsync(storagePaths, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<string>> RemoveDiscardedBatchAsync(Guid batchId, CancellationToken cancellationToken)
+    {
+        var batch = await _db.ImportBatches
+            .Include(x => x.Documents)
+            .ThenInclude(x => x.Records)
+            .FirstOrDefaultAsync(x => x.Id == batchId, cancellationToken);
+        if (batch is null)
+        {
+            return [];
+        }
+
+        var documentIds = batch.Documents.Select(x => x.Id).ToList();
+        var recordIds = batch.Documents.SelectMany(x => x.Records).Select(x => x.Id).ToList();
+        var storagePaths = batch.Documents
+            .Select(x => x.StoragePath)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct()
+            .ToList();
+
+        foreach (var transaction in await _db.Transactions
+            .Where(x => x.ImportBatchId == batch.Id
+                || (x.ImportedDocumentId != null && documentIds.Contains(x.ImportedDocumentId.Value))
+                || (x.ImportRecordId != null && recordIds.Contains(x.ImportRecordId.Value)))
+            .ToListAsync(cancellationToken))
+        {
+            transaction.ImportBatchId = null;
+            transaction.ImportedDocumentId = null;
+            transaction.ImportRecordId = null;
+        }
+
+        foreach (var snapshot in await _db.InvestmentPositionSnapshots
+            .Where(x => x.ImportBatchId == batch.Id || (x.ImportedDocumentId != null && documentIds.Contains(x.ImportedDocumentId.Value)))
+            .ToListAsync(cancellationToken))
+        {
+            snapshot.ImportBatchId = null;
+            snapshot.ImportedDocumentId = null;
+        }
+
+        foreach (var position in await _db.InvestmentPositions
+            .Where(x => x.ImportBatchId == batch.Id
+                || (x.ImportedDocumentId != null && documentIds.Contains(x.ImportedDocumentId.Value))
+                || (x.ImportRecordId != null && recordIds.Contains(x.ImportRecordId.Value)))
+            .ToListAsync(cancellationToken))
+        {
+            position.ImportBatchId = null;
+            position.ImportedDocumentId = null;
+            position.ImportRecordId = null;
+        }
+
+        foreach (var investment in await _db.InvestmentTransactions
+            .Where(x => x.ImportBatchId == batch.Id || (x.ImportedDocumentId != null && documentIds.Contains(x.ImportedDocumentId.Value)))
+            .ToListAsync(cancellationToken))
+        {
+            investment.ImportBatchId = null;
+            investment.ImportedDocumentId = null;
+        }
+
+        foreach (var invoice in await _db.CreditCardInvoices
+            .Where(x => x.SourceDocumentId != null && documentIds.Contains(x.SourceDocumentId.Value))
+            .ToListAsync(cancellationToken))
+        {
+            invoice.SourceDocumentId = null;
+        }
+
+        _db.ImportRecords.RemoveRange(batch.Documents.SelectMany(x => x.Records));
+        _db.ImportedDocuments.RemoveRange(batch.Documents);
+        _db.ImportBatches.Remove(batch);
+        await _db.SaveChangesAsync(cancellationToken);
+        return storagePaths;
+    }
+
+    private async Task DeleteStoredFilesAsync(IEnumerable<string> storagePaths, CancellationToken cancellationToken)
+    {
+        foreach (var storagePath in storagePaths.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct())
+        {
+            await _storage.DeleteAsync(storagePath, cancellationToken);
+        }
     }
 
     private async Task AddDocumentAsync(
@@ -1518,7 +1633,12 @@ public sealed class ImportService
             batch.Documents.Count,
             records.Count,
             records.Count(x => x.Status == ImportRecordStatus.DuplicateSuspect),
-            CountInconsistencies(batch));
+            CountInconsistencies(batch),
+            batch.Documents
+                .Select(x => x.OriginalFileName)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList());
     }
 
     private async Task<ImportPreviewDto> ToPreviewAsync(ImportBatch batch, CancellationToken cancellationToken)
@@ -1531,7 +1651,9 @@ public sealed class ImportService
         var confirmed = batch.Status == ImportBatchStatus.Confirmed
             ? await LoadConfirmedTransactionsAsync(batch, cancellationToken)
             : new Dictionary<Guid, Transaction>();
-        return ToPreview(batch, manuals, categories, confirmed);
+        var labelIds = manuals.Select(x => x.Id).Concat(confirmed.Values.Select(x => x.Id)).Distinct().ToList();
+        var labelsByTransaction = await _labels.MapByTransactionIdsAsync(labelIds, cancellationToken);
+        return ToPreview(batch, manuals, categories, confirmed, labelsByTransaction);
     }
 
     private async Task<Dictionary<Guid, Transaction>> LoadConfirmedTransactionsAsync(
@@ -1556,7 +1678,8 @@ public sealed class ImportService
         ImportBatch batch,
         IReadOnlyList<Transaction> manuals,
         IReadOnlyDictionary<Guid, string> categories,
-        IReadOnlyDictionary<Guid, Transaction> confirmed)
+        IReadOnlyDictionary<Guid, Transaction> confirmed,
+        IReadOnlyDictionary<Guid, IReadOnlyList<ExpenseLabelDto>> labelsByTransaction)
     {
         var records = batch.Documents.SelectMany(x => x.Records).ToList();
         var included = records.Where(x => x.IncludeOnConfirm && x.Amount is not null).ToList();
@@ -1581,14 +1704,15 @@ public sealed class ImportService
             batch.ConfirmedAt,
             batch.ReversedAt,
             summary,
-            batch.Documents.Select(document => ToDocument(document, manuals, categories, confirmed)).ToList());
+            batch.Documents.Select(document => ToDocument(document, manuals, categories, confirmed, labelsByTransaction)).ToList());
     }
 
     private static ImportedDocumentDto ToDocument(
         ImportedDocument document,
         IReadOnlyList<Transaction> manuals,
         IReadOnlyDictionary<Guid, string> categories,
-        IReadOnlyDictionary<Guid, Transaction> confirmed)
+        IReadOnlyDictionary<Guid, Transaction> confirmed,
+        IReadOnlyDictionary<Guid, IReadOnlyList<ExpenseLabelDto>> labelsByTransaction)
     {
         var headers = string.IsNullOrWhiteSpace(document.DetectedCsvHeaders)
             ? []
@@ -1655,8 +1779,12 @@ public sealed class ImportService
                         candidate.TransactionDate,
                         candidate.Amount,
                         candidate.UserNote ?? candidate.OriginalDescription,
-                        candidate.CategoryId is Guid categoryId && categories.TryGetValue(categoryId, out var categoryName) ? categoryName : null))
-                    .ToList())).ToList());
+                        candidate.CategoryId is Guid categoryId && categories.TryGetValue(categoryId, out var categoryName) ? categoryName : null,
+                        ExpenseLabelService.LabelsFor(labelsByTransaction, candidate.Id)))
+                    .ToList(),
+                confirmed.TryGetValue(record.Id, out var confirmedTransaction)
+                    ? ExpenseLabelService.LabelsFor(labelsByTransaction, confirmedTransaction.Id)
+                    : null)).ToList());
     }
 
     private static void ApplyDeclaredBalances(ImportedDocument document, ParseResult result)

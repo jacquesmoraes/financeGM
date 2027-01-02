@@ -1,69 +1,80 @@
-<section class="page">
+<section class="page close-page">
   <header class="page-header">
     <div>
       <h1>Fechamento mensal</h1>
       <p class="muted">O mês só fica completo quando os documentos esperados forem conferidos. Ter lançamentos no período não basta.</p>
     </div>
+    <form class="period-bar" [formGroup]="form" (ngSubmit)="reload()">
+      <label>Competência
+        <input type="month" formControlName="competenceMonth">
+      </label>
+      <button class="btn btn-primary" type="submit">Aplicar</button>
+    </form>
   </header>
-
-  <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
-    <label>Competência
-      <input type="month" formControlName="competenceMonth">
-    </label>
-    <button class="btn btn-primary" type="submit">Aplicar</button>
-  </form>
 
   @if (error()) {
     <p class="error">{{ error() }}</p>
   }
 
   @if (close(); as data) {
-    <div class="grid-3">
-      <article class="card">
-        <p class="muted">Status</p>
-        <h2>{{ data.status === 'Closed' ? 'Fechado' : 'Aberto' }}</h2>
-        @if (data.closedAt) {
-          <p class="muted">Fechado em {{ data.closedAt | date:'dd/MM/yyyy HH:mm' }}@if (data.closedByDisplayName) { · {{ data.closedByDisplayName }}}</p>
-        } @else if (data.blockReason) {
-          <p class="muted">{{ data.blockReason }}</p>
-        }
-      </article>
-      <article class="card">
-        <p class="muted">Cobertura documental</p>
-        <h2>{{ data.quality.documentCoveragePercent | number:'1.0-1' }}%</h2>
-        <div class="meter"><span [style.width.%]="data.quality.documentCoveragePercent"></span></div>
-      </article>
-      <article class="card">
-        <p class="muted">Categorizado</p>
-        <h2>{{ data.quality.categorizedPercent | number:'1.0-1' }}%</h2>
-        <div class="meter"><span [style.width.%]="data.quality.categorizedPercent"></span></div>
-      </article>
-    </div>
+    <article class="card summary">
+      <div class="summary-top">
+        <div class="status-block">
+          <p class="muted">Status</p>
+          <p class="status-value">{{ data.status === 'Closed' ? 'Fechado' : 'Aberto' }}</p>
+          @if (data.closedAt) {
+            <p class="muted">Fechado em {{ data.closedAt | date:'dd/MM/yyyy HH:mm' }}@if (data.closedByDisplayName) { · {{ data.closedByDisplayName }}}</p>
+          } @else if (data.blockReason) {
+            <p class="muted">{{ data.blockReason }}</p>
+          }
+        </div>
+        <div class="meters">
+          <div class="meter-block">
+            <div class="meter-label">
+              <span class="muted">Cobertura documental</span>
+              <strong>{{ data.quality.documentCoveragePercent | number:'1.0-1' }}%</strong>
+            </div>
+            <div class="meter"><span [style.width.%]="data.quality.documentCoveragePercent"></span></div>
+          </div>
+          <div class="meter-block">
+            <div class="meter-label">
+              <span class="muted">Categorizado</span>
+              <strong>{{ data.quality.categorizedPercent | number:'1.0-1' }}%</strong>
+            </div>
+            <div class="meter"><span [style.width.%]="data.quality.categorizedPercent"></span></div>
+          </div>
+        </div>
+      </div>
 
-    <div class="grid-3">
-      <article class="card">
-        <p class="muted">Revisões pendentes</p>
-        <h2>{{ data.quality.pendingReviewCount }}</h2>
-        <a routerLink="/pendencias">Abrir pendências</a>
-      </article>
-      <article class="card">
-        <p class="muted">Duplicidades pendentes</p>
-        <h2>{{ data.quality.pendingDuplicateCount }}</h2>
-      </article>
-      <article class="card">
-        <p class="muted">Divergências</p>
-        <h2>{{ data.quality.divergenceCount }}</h2>
-      </article>
-      <article class="card">
-        <p class="muted">Documentos sem interpretação</p>
-        <h2>{{ data.quality.uninterpretedDocumentCount }}</h2>
-      </article>
-      <article class="card">
-        <p class="muted">Sem conciliação</p>
-        <h2>{{ data.quality.unreconciledCount }}</h2>
-        <a routerLink="/conciliacao">Abrir conciliação</a>
-      </article>
-    </div>
+      <div class="quality-grid">
+        <div class="quality-item">
+          <span class="muted">Revisões pendentes</span>
+          <strong>{{ data.quality.pendingReviewCount }}</strong>
+          <a routerLink="/pendencias">Abrir pendências</a>
+        </div>
+        <div class="quality-item">
+          <span class="muted">Duplicidades</span>
+          <strong>{{ data.quality.pendingDuplicateCount }}</strong>
+        </div>
+        <div class="quality-item">
+          <span class="muted">Divergências</span>
+          <strong>{{ data.quality.divergenceCount }}</strong>
+        </div>
+        <div class="quality-item">
+          <span class="muted">Sem interpretação</span>
+          <strong>{{ data.quality.uninterpretedDocumentCount }}</strong>
+        </div>
+        <div class="quality-item">
+          <span class="muted">Sem conciliação</span>
+          <strong>{{ data.quality.unreconciledCount }}</strong>
+          <a routerLink="/conciliacao">Abrir conciliação</a>
+        </div>
+        <div class="quality-item">
+          <span class="muted">Lançamentos</span>
+          <strong>{{ data.quality.transactionCount }}</strong>
+        </div>
+      </div>
+    </article>
 
     @if ((data.unreconciledItems?.length ?? 0) > 0) {
       <article class="card stack">
@@ -71,12 +82,13 @@
         <p class="muted">Estes pagamentos de fatura ou transferências ainda não têm o outro lado confirmado. A tela de conciliação só lista pares encontrados.</p>
         <div class="list">
           @for (item of data.unreconciledItems; track item.transactionId) {
-            <div class="list-item">
+            <div class="entry-row">
               <div>
-                <strong>{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.description }}</strong>
-                <div class="muted">{{ item.originName || 'Origem não identificada' }} · {{ item.kind === 'InvoicePayment' ? 'Pagamento de fatura' : 'Transferência' }}</div>
+                <strong>{{ item.description }}</strong>
+                <div class="muted">{{ item.transactionDate | date:'dd/MM/yyyy' }} · Sem conciliação · {{ item.originName || 'Origem não identificada' }} · {{ item.kind === 'InvoicePayment' ? 'Pagamento de fatura' : 'Transferência' }}</div>
+                <app-expense-label-row [labels]="item.labels" />
               </div>
-              <span>{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
+              <span class="money">{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
             </div>
           }
         </div>
@@ -84,21 +96,14 @@
       </article>
     }
 
-    <div class="grid-3">
-      <article class="card">
-        <p class="muted">Lançamentos do mês</p>
-        <h2>{{ data.quality.transactionCount }}</h2>
-      </article>
-    </div>
-
-    <article class="card stack">
+    <article class="card stack documents">
       <h2>Documentos esperados</h2>
       @if (data.expectedDocuments.length === 0) {
         <p class="muted">Cadastre contas e cartões para montar a lista de documentos do mês.</p>
       } @else {
         <div class="list">
           @for (item of data.expectedDocuments; track item.targetName + item.documentType) {
-            <div class="list-item">
+            <div class="doc-item">
               <div>
                 <strong>{{ item.institutionName }} · {{ item.targetName }}</strong>
                 <div class="muted">{{ documentLabel(item) }}</div>
@@ -106,10 +111,15 @@
                   <p class="muted">{{ item.coverageNote }}</p>
                 }
               </div>
-              <span class="pill">{{ item.imported ? 'Conferido' : 'Pendente' }}</span>
-              @if (!item.imported && data.status !== 'Closed') {
-                <button class="btn btn-ghost" type="button" (click)="confirmCoverage(item)">Confirmar cobertura</button>
-              }
+              <div class="doc-actions">
+                <span class="pill">{{ item.imported ? 'Conferido' : 'Pendente' }}</span>
+                @if (!item.imported && data.status !== 'Closed') {
+                  <button class="btn btn-ghost" type="button" (click)="confirmCoverage(item)">Confirmar cobertura</button>
+                }
+                @if (item.hasCoverageConfirmation && data.status !== 'Closed') {
+                  <button class="btn btn-ghost" type="button" (click)="confirmRevertCoverage(item)">Desfazer conferência</button>
+                }
+              </div>
             </div>
           }
         </div>
@@ -168,6 +178,29 @@
             <button class="btn btn-primary" type="submit" [disabled]="saving()">Confirmar</button>
           </div>
         </form>
+      </div>
+    </div>
+  }
+
+  @if (coverageRevertItem(); as item) {
+    <div class="modal-backdrop" (click)="cancelRevertCoverage()">
+      <div
+        class="modal card stack"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="coverage-revert-title"
+        (click)="$event.stopPropagation()"
+        (keydown.escape)="cancelRevertCoverage()">
+        <h2 id="coverage-revert-title">Desfazer conferência</h2>
+        <p class="muted">A fonte volta a pendente. Depois disso você pode importar o documento do período ou conferir de novo.</p>
+        <p class="coverage-target">{{ item.institutionName }} · {{ item.targetName }} · {{ documentLabel(item) }}</p>
+        @if (item.coverageNote) {
+          <p class="muted">{{ item.coverageNote }}</p>
+        }
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="cancelRevertCoverage()">Cancelar</button>
+          <button class="btn btn-primary" type="button" [disabled]="saving()" (click)="submitRevertCoverage()">Desfazer</button>
+        </div>
       </div>
     </div>
   }

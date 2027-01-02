@@ -154,29 +154,30 @@
         }
       </article>
 
-      <article class="card table-wrap">
-        <table>
+      <article class="card ledger-wrap">
+        <table class="ledger">
           <thead>
             <tr>
               <th>Data</th>
               <th>Descrição</th>
               <th>Categoria</th>
-              <th>Valor</th>
+              <th class="value">Valor</th>
             </tr>
           </thead>
           <tbody>
             @for (item of data.items; track item.id) {
               <tr>
-                <td>{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
-                <td>
-                  {{ item.originalDescription }}
+                <td class="when">{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
+                <td class="description">
+                  <strong>{{ item.originalDescription }}</strong>
                   @if (item.awaitingStatement) {
-                    <div class="muted">{{ item.userNote || item.originalDescription }}</div>
+                    @if (item.userNote && item.userNote !== item.originalDescription) { <div class="entry-meta">{{ item.userNote }}</div> }
                     <span class="pill pill-warn">Aguardando extrato</span>
                   }
+                  <app-expense-label-row [labels]="item.labels" />
                 </td>
-                <td>{{ categoryLabel(item) }}</td>
-                <td>{{ (item.kind === 'Refund' ? 1 : -1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+                <td class="classification">{{ categoryLabel(item) }}</td>
+                <td class="value money" [class.positive]="item.kind === 'Refund'">{{ (item.kind === 'Refund' ? 1 : -1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
               </tr>
             }
           </tbody>

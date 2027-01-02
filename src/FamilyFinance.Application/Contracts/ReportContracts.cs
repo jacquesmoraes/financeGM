@@ -22,7 +22,8 @@ public sealed record ReportTraceLineDto(
     Guid? ImportedDocumentId,
     string? OriginalFileName,
     Guid? ImportRecordId,
-    Guid? ImportBatchId);
+    Guid? ImportBatchId,
+    IReadOnlyList<ExpenseLabelDto>? Labels = null);
 
 public sealed record AnnualMonthStatusDto(
     string CompetenceMonth,

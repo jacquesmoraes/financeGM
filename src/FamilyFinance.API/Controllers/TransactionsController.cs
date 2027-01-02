@@ -15,17 +15,20 @@ public sealed class TransactionsController : ControllerBase
     private readonly InvoiceService _invoices;
     private readonly ContributionReviewService _contributions;
     private readonly ReconciliationService _reconciliations;
+    private readonly ExpenseLabelService _labels;
 
     public TransactionsController(
         TransactionService transactions,
         InvoiceService invoices,
         ContributionReviewService contributions,
-        ReconciliationService reconciliations)
+        ReconciliationService reconciliations,
+        ExpenseLabelService labels)
     {
         _transactions = transactions;
         _invoices = invoices;
         _contributions = contributions;
         _reconciliations = reconciliations;
+        _labels = labels;
     }
 
     [HttpGet]
@@ -87,6 +90,25 @@ public sealed class TransactionsController : ControllerBase
     [HttpGet("{id:guid}/trace")]
     public async Task<ActionResult<TransactionTraceDto>> Trace(Guid id, CancellationToken cancellationToken)
         => Ok(await _transactions.TraceAsync(id, cancellationToken));
+
+    [HttpGet("{id:guid}/similar")]
+    public async Task<ActionResult<SimilarTransactionsDto>> Similar(Guid id, CancellationToken cancellationToken)
+        => Ok(await _transactions.CountSimilarAsync(id, cancellationToken));
+
+    [HttpGet("{id:guid}/similar-labels")]
+    public async Task<ActionResult<int>> SimilarLabels(Guid id, CancellationToken cancellationToken)
+        => Ok(await _labels.CountSimilarAsync(id, cancellationToken));
+
+    [HttpPost("{id:guid}/labels")]
+    public async Task<ActionResult<TransactionDto>> AssignLabels(
+        Guid id,
+        AssignTransactionLabelsRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _labels.AssignAsync(id, request, cancellationToken);
+        return Ok((await _transactions.ListAsync(new TransactionFilter(null, null, null, null, null), cancellationToken))
+            .First(x => x.Id == id));
+    }
 
     [HttpPost("{id:guid}/category")]
     public async Task<ActionResult<TransactionDto>> AssignCategory(

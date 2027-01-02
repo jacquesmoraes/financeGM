@@ -374,12 +374,14 @@ public sealed class AuditCorrectionTests : IClassFixture<ApiFactory>, IAsyncLife
 
         var january = await client.GetFromJsonAsync<NetWorthOverviewDto>("/api/net-worth?asOf=2026-01-31", JsonOptions);
         Assert.Equal(140.00m, january!.BankCash);
-        Assert.Contains(january.ReferencedAssets, x => x.Name == "Transferência em trânsito" && x.Amount == 50.00m);
-        Assert.Equal(190.00m, january.TotalAssets);
+        Assert.False(january.HasData);
+        Assert.Null(january.TotalAssets);
+        Assert.DoesNotContain(january.ReferencedAssets, x => x.Name == "Transferência em trânsito");
 
         var february = await client.GetFromJsonAsync<NetWorthOverviewDto>("/api/net-worth?asOf=2026-02-01", JsonOptions);
         Assert.DoesNotContain(february!.ReferencedAssets, x => x.Name == "Transferência em trânsito");
         Assert.Equal(190.00m, february.BankCash);
+        Assert.False(february.HasData);
     }
 
     [Fact]

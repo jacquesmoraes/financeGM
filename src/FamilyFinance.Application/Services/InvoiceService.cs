@@ -438,7 +438,8 @@ public sealed class InvoiceService
             payment.OriginalDescription,
             payment.Amount,
             allocatedToInvoice,
-            Math.Max(0, payment.Amount - allocatedTotal));
+            Math.Max(0, payment.Amount - allocatedTotal),
+            payment.Labels);
 
     private async Task RebuildInstallmentsAsync(
         IReadOnlyList<CreditCard> cards,

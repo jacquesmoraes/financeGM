@@ -18,6 +18,7 @@ public sealed class MonthlyCloseService
     private readonly IAuditService _audit;
     private readonly ReconciliationService _reconciliation;
     private readonly DocumentCoverageService _coverage;
+    private readonly ExpenseLabelService _labels;
 
     public MonthlyCloseService(
         IAppDbContext db,
@@ -25,7 +26,8 @@ public sealed class MonthlyCloseService
         IUserDirectory users,
         IAuditService audit,
         ReconciliationService reconciliation,
-        DocumentCoverageService coverage)
+        DocumentCoverageService coverage,
+        ExpenseLabelService labels)
     {
         _db = db;
         _currentUser = currentUser;
@@ -33,6 +35,7 @@ public sealed class MonthlyCloseService
         _audit = audit;
         _reconciliation = reconciliation;
         _coverage = coverage;
+        _labels = labels;
     }
 
     public async Task<MonthlyCloseDto> GetAsync(string? competenceMonth, CancellationToken cancellationToken)
@@ -163,6 +166,39 @@ public sealed class MonthlyCloseService
                 ?.ImportedDocumentId;
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("monthlyclose.coverage-confirmed", nameof(MonthlyCoverageConfirmation), existing.Id, cancellationToken);
+        return await GetAsync(month, cancellationToken);
+    }
+
+    public async Task<MonthlyCloseDto> RevertCoverageAsync(
+        string competenceMonth,
+        RevertCoverageRequest request,
+        CancellationToken cancellationToken)
+    {
+        EnsureWorkspace();
+        var month = NormalizeMonth(competenceMonth);
+        var close = await _db.MonthlyCloses.FirstOrDefaultAsync(x => x.CompetenceMonth == month, cancellationToken);
+        if (close?.Status == MonthlyCloseStatus.Closed)
+        {
+            throw new ConflictException("Reabra o mês antes de desfazer a conferência.");
+        }
+
+        if (request.AccountId is null == request.CreditCardId is null)
+        {
+            throw new ValidationAppException(new Dictionary<string, string[]>
+            {
+                ["accountId"] = ["Informe a conta ou o cartão da fonte."]
+            });
+        }
+
+        var sourceKey = DocumentCoverageService.SourceKey(request.AccountId, request.CreditCardId, request.DocumentType);
+        var existing = await _db.MonthlyCoverageConfirmations.FirstOrDefaultAsync(
+            x => x.CompetenceMonth == month && x.SourceKey == sourceKey,
+            cancellationToken)
+            ?? throw new NotFoundException("Não há conferência manual para desfazer nesta fonte.");
+
+        _db.MonthlyCoverageConfirmations.Remove(existing);
+        await _db.SaveChangesAsync(cancellationToken);
+        await _audit.WriteAsync("monthlyclose.coverage-reverted", nameof(MonthlyCoverageConfirmation), existing.Id, cancellationToken);
         return await GetAsync(month, cancellationToken);
     }
 
@@ -304,7 +340,8 @@ public sealed class MonthlyCloseService
             source.Covered,
             source.ImportedDocumentId,
             source.ImportBatchId,
-            source.CoverageNote)).ToList();
+            source.CoverageNote,
+            source.HasCoverageConfirmation)).ToList();
 
         var monthTransactions = transactions.Where(x => BelongsToMonth(x, month)).ToList();
         var pendingReviews = monthTransactions.Count(x => x.ReviewStatus == ReviewStatus.Pending);
@@ -337,6 +374,7 @@ public sealed class MonthlyCloseService
         var confirmedLinks = reconciliations.Where(x => x.Status == ReconciliationStatus.Confirmed).ToList();
         var unreconciledTransactions = monthTransactions.Where(x =>
             x.Kind is TransactionKind.Transfer or TransactionKind.InvoicePayment
+            && !IsMissingCounterpart(x)
             && confirmedLinks.Where(link => link.LeftTransactionId == x.Id || link.RightTransactionId == x.Id)
                 .Sum(link => link.Amount > 0 ? link.Amount : x.Amount) < x.Amount)
             .OrderBy(x => x.TransactionDate)
@@ -387,6 +425,9 @@ public sealed class MonthlyCloseService
 
         var accounts = await _db.Accounts.ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
         var cards = await _db.CreditCards.ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
+        var labelsByTransaction = await _labels.MapByTransactionIdsAsync(
+            unreconciledTransactions.Select(x => x.Id).ToList(),
+            cancellationToken);
         var unreconciledItems = unreconciledTransactions.Select(transaction => new UnreconciledItemDto(
             transaction.Id,
             transaction.TransactionDate,
@@ -397,7 +438,8 @@ public sealed class MonthlyCloseService
                 ? accountName
                 : transaction.CreditCardId is Guid cardId && cards.TryGetValue(cardId, out var cardName)
                     ? cardName
-                    : null)).ToList();
+                    : null,
+            ExpenseLabelService.LabelsFor(labelsByTransaction, transaction.Id))).ToList();
 
         return new CloseSnapshot(month, close, expected, pendingInstitutions, readiness, notes, unreconciledItems);
     }
@@ -478,6 +520,10 @@ public sealed class MonthlyCloseService
 
         return record.TransactionDate is DateOnly date && MonthOf(date) == month;
     }
+
+    private static bool IsMissingCounterpart(Transaction transaction) =>
+        transaction.UserNote is not null
+        && transaction.UserNote.StartsWith("Sem o outro lado", StringComparison.OrdinalIgnoreCase);
 
     private static bool BelongsToMonth(Transaction transaction, string month) =>
         transaction.CreditCardId is not null

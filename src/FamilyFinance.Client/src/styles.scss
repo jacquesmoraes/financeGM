@@ -226,6 +226,7 @@ a:focus-visible {
 .stack {
   display: grid;
   gap: 0.85rem;
+  align-content: start;
 }
 
 .pill {
@@ -311,6 +312,14 @@ a:focus-visible {
   letter-spacing: -0.02em;
 }
 
+.label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
 .positive {
   color: var(--positive);
 }
@@ -331,4 +340,114 @@ a:focus-visible {
   .grid-4 {
     grid-template-columns: 1fr;
   }
+}
+
+.label-chip {
+  border: none;
+  border-radius: 999px;
+  padding: .22rem .6rem;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  cursor: pointer;
+  font-size: .76rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.page > .ledger-wrap, .ledger-wrap, .entry-row > div { min-width: 0; }
+.ledger-wrap {
+  container-type: inline-size;
+  max-height: 74dvh;
+  overflow: auto;
+  padding-block: 0;
+}
+.ledger {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: .93rem;
+}
+.ledger thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  font-weight: 500;
+  font-size: .82rem;
+  text-align: left;
+  padding: .9rem .5rem;
+  border-bottom: 1px solid var(--line);
+}
+.ledger tbody td {
+  text-align: left;
+  padding: 1rem .5rem;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.ledger tbody tr:last-child td { border: 0; }
+.ledger tbody tr:hover, .entry-row:hover { background: var(--bg-muted); }
+.ledger .when, .ledger .more, .ledger .value { width: 1%; white-space: nowrap; }
+.ledger .when, .entry-meta { color: var(--text-muted); font-size: .82rem; }
+.entry-meta { margin-top: .2rem; line-height: 1.45; }
+.ledger .classification { width: 28%; }
+.ledger .description { min-width: 0; }
+.ledger .entry-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.ledger td.value, .ledger th.value, .entry-row > .money {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ledger td.value, .entry-row > .money { font-weight: 600; }
+.entry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: 1rem .4rem;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.entry-row strong { font-size: .94rem; }
+.entry-row .muted { font-size: .82rem; margin-top: .25rem; }
+.entry-row > .money { margin-left: auto; }
+@media (max-width: 900px) {
+  .ledger-wrap { max-height: none; overflow: visible; }
+}
+@media (max-width: 560px) {
+  .entry-row { flex-wrap: wrap; }
+  .ledger-wrap.card { padding-inline: .65rem; }
+}
+@container (max-width: 54rem) {
+  .ledger, .ledger tbody { display: block; }
+  .ledger thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ledger tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .4rem .6rem;
+    padding: .9rem .2rem;
+    border-bottom: 1px solid var(--line);
+    align-items: center;
+  }
+  .ledger tbody tr > td:is(.when, .classification, .more, .value) { width: auto; }
+  .ledger tbody tr td { padding: 0; border: 0; min-width: 0; }
+  .ledger .when { grid-column: 1; grid-row: 1; }
+  .ledger .more { grid-column: 2; grid-row: 1; justify-self: end; }
+  .ledger .description { grid-column: 1; grid-row: 2; }
+  .ledger .value { grid-column: 2; grid-row: 2; align-self: start; }
+  .ledger .classification { grid-column: 1 / -1; font-size: .84rem; }
 }

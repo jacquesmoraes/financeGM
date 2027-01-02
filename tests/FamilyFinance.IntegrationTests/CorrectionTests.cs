@@ -196,6 +196,8 @@ public sealed class CorrectionTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, repeated.StatusCode);
 
         (await client.PostAsync($"/api/imports/{preview.Id}/cancel", null)).EnsureSuccessStatusCode();
+        var listedAfterCancel = await client.GetFromJsonAsync<List<ImportBatchSummaryDto>>("/api/imports", JsonOptions);
+        Assert.DoesNotContain(listedAfterCancel!, batch => batch.Id == preview.Id);
         var afterCancel = await UploadCsvAsync(client, csv, account.Id);
         Assert.Equal(ImportBatchStatus.Preview, afterCancel.Status);
 
@@ -204,6 +206,8 @@ public sealed class CorrectionTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, blockedConfirmed.StatusCode);
 
         (await client.PostAsync($"/api/imports/{afterCancel.Id}/reverse", null)).EnsureSuccessStatusCode();
+        var listedAfterReverse = await client.GetFromJsonAsync<List<ImportBatchSummaryDto>>("/api/imports", JsonOptions);
+        Assert.DoesNotContain(listedAfterReverse!, batch => batch.Id == afterCancel.Id);
         var afterReverse = await UploadCsvAsync(client, csv, account.Id);
         Assert.Equal(ImportBatchStatus.Preview, afterReverse.Status);
 

@@ -1,3 +1,4 @@
+import { needsCategory } from '../../core/review';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule } from '@angular/forms';
@@ -8,12 +9,17 @@ import { FinanceApiService } from '../../core/finance-api.service';
 import { sortByLabel } from '../../core/sort-pt-br';
 import { CategoryCreateModal } from '../../shared/category-create-modal';
 import { KindEditModal } from '../../shared/kind-edit-modal';
+import { SimilarCategoryModal } from '../../shared/similar-category-modal';
+import { ExpenseLabelModal } from '../../shared/expense-label-modal';
+import { ExpenseLabelRow } from '../../shared/expense-label-row';
 import {
   AccountDto,
   CategoryDto,
   CreditCardDto,
+  ExpenseLabelDto,
   InstitutionDto,
   MemberDto,
+  SimilarTransactionsDto,
   TransactionDto,
   TransactionKind,
   TransactionTraceDto,
@@ -21,7 +27,7 @@ import {
 
 @Component({
   selector: 'app-movements-page',
-  imports: [CurrencyPipe, DatePipe, FormsModule, ReactiveFormsModule, RouterLink, CategoryCreateModal, KindEditModal],
+  imports: [CurrencyPipe, DatePipe, FormsModule, ReactiveFormsModule, RouterLink, CategoryCreateModal, KindEditModal, SimilarCategoryModal, ExpenseLabelRow, ExpenseLabelModal],
   templateUrl: './movements-page.html',
   styleUrl: './movements-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -33,6 +39,8 @@ export class MovementsPage implements OnInit {
 
   readonly transactions = signal<TransactionDto[]>([]);
   readonly categories = signal<CategoryDto[]>([]);
+  readonly labels = signal<ExpenseLabelDto[]>([]);
+  readonly labelModalItem = signal<TransactionDto | null>(null);
   readonly accounts = signal<AccountDto[]>([]);
   readonly cards = signal<CreditCardDto[]>([]);
   readonly institutions = signal<InstitutionDto[]>([]);
@@ -45,6 +53,7 @@ export class MovementsPage implements OnInit {
   readonly createRule = signal<Record<string, boolean>>({});
   readonly categoryModalRow = signal<string | null>(null);
   readonly kindModalItem = signal<TransactionDto | null>(null);
+  readonly similarPrompt = signal<{ item: TransactionDto; categoryId: string; similar: SimilarTransactionsDto } | null>(null);
   readonly originOptions = computed(() =>
     sortByLabel(
       [
@@ -119,14 +128,16 @@ export class MovementsPage implements OnInit {
       cashFlow: params.get('cashFlow') || '',
     });
 
-    const [categories, accounts, cards, institutions, members] = await Promise.all([
+    const [categories, accounts, cards, institutions, members, labels] = await Promise.all([
       firstValueFrom(this.api.categories()),
       firstValueFrom(this.api.accounts()),
       firstValueFrom(this.api.creditCards()),
       firstValueFrom(this.api.institutions()),
       firstValueFrom(this.api.members()),
+      firstValueFrom(this.api.expenseLabels()),
     ]);
     this.categories.set(categories);
+    this.labels.set(labels);
     this.accounts.set(accounts);
     this.cards.set(cards);
     this.institutions.set(institutions);
@@ -136,29 +147,34 @@ export class MovementsPage implements OnInit {
 
   async reload(): Promise<void> {
     const value = this.form.getRawValue();
+    const request = ++this.request;
     try {
-      this.transactions.set(
-        await firstValueFrom(
-          this.api.transactions({
-            from: value.from || undefined,
-            to: value.to || undefined,
-            search: value.search || undefined,
-            holderUserId: value.holderUserId || undefined,
-            institutionId: value.institutionId || undefined,
-            accountId: value.accountId || undefined,
-            creditCardId: value.creditCardId || undefined,
-            categoryId: value.categoryId || undefined,
-            kind: (value.kind || undefined) as TransactionKind | undefined,
-            pendingOnly: value.pendingOnly || undefined,
-            cashFlow: value.cashFlow || undefined,
-            competenceMonth: value.competenceMonth || undefined,
-            competenceFrom: value.competenceFrom || undefined,
-            competenceTo: value.competenceTo || undefined,
-          }),
-        ),
+      const result = await firstValueFrom(
+        this.api.transactions({
+          from: value.from || undefined,
+          to: value.to || undefined,
+          search: value.search || undefined,
+          holderUserId: value.holderUserId || undefined,
+          institutionId: value.institutionId || undefined,
+          accountId: value.accountId || undefined,
+          creditCardId: value.creditCardId || undefined,
+          categoryId: value.categoryId || undefined,
+          kind: (value.kind || undefined) as TransactionKind | undefined,
+          pendingOnly: value.pendingOnly || undefined,
+          cashFlow: value.cashFlow || undefined,
+          competenceMonth: value.competenceMonth || undefined,
+          competenceFrom: value.competenceFrom || undefined,
+          competenceTo: value.competenceTo || undefined,
+        }),
       );
+      if (request !== this.request) return;
+      this.transactions.set(result);
+      this.applied.set(value);
+      this.filtersOpen.set(false);
+      this.editing.set(null);
       this.error.set(null);
     } catch (err) {
+      if (request !== this.request) return;
       this.error.set(readApiError(err, 'Não foi possível carregar as movimentações.'));
     }
   }
@@ -183,66 +199,187 @@ export class MovementsPage implements OnInit {
     this.kindModalItem.set(null);
   }
 
+  openLabelModal(item: TransactionDto): void {
+    this.labelModalItem.set(item);
+  }
+
+  closeLabelModal(): void {
+    this.labelModalItem.set(null);
+  }
+
+  onLabelsChanged(labels: ExpenseLabelDto[]): void {
+    this.labels.set(labels);
+  }
+
+  async onLabelsAssigned(): Promise<void> {
+    this.labelModalItem.set(null);
+    await this.reload();
+  }
+
   async onKindSaved(): Promise<void> {
     this.kindModalItem.set(null);
     await this.reload();
   }
 
-  async onCategoryCreated(category: CategoryDto): Promise<void> {
+  onCategoryCreated(category: CategoryDto): void {
     this.categories.update((current) => sortByLabel([...current, category], (item) => item.displayName));
     const transactionId = this.categoryModalRow();
     this.categoryModalRow.set(null);
     if (transactionId) {
-      await this.setCategory(transactionId, category.id);
+      this.chooseCategory(transactionId, category.id);
     }
   }
 
-  async setCategory(id: string, categoryId: string): Promise<void> {
-    this.selected.update((current) => ({ ...current, [id]: categoryId }));
-    const item = this.transactions().find((transaction) => transaction.id === id);
-    if (!item || !categoryId) {
+  cancelSimilarPrompt(): void {
+    const prompt = this.similarPrompt();
+    this.similarPrompt.set(null);
+    if (!prompt) {
       return;
     }
 
-    await this.saveCategory(item);
+    this.selected.update((current) => ({ ...current, [prompt.item.id]: prompt.item.categoryId || '' }));
   }
 
-  async setCreateRule(id: string, value: boolean): Promise<void> {
-    this.createRule.update((current) => ({ ...current, [id]: value }));
-    if (!value) {
+  async applySimilarChoice(applyToSimilar: boolean): Promise<void> {
+    const prompt = this.similarPrompt();
+    this.similarPrompt.set(null);
+    if (!prompt) {
       return;
     }
 
-    const item = this.transactions().find((transaction) => transaction.id === id);
-    const categoryId = this.selected()[id] || item?.categoryId;
-    if (!item || !categoryId) {
-      return;
-    }
-
-    await this.saveCategory(item);
+    await this.persistCategory(prompt.item, prompt.categoryId, applyToSimilar);
   }
 
-  async saveCategory(item: TransactionDto): Promise<void> {
+  async saveCategory(item: TransactionDto, checkSimilar = true): Promise<void> {
     const categoryId = this.selected()[item.id] || item.categoryId;
     if (!categoryId) {
       this.error.set('Escolha uma categoria antes de salvar.');
       return;
     }
 
+    if (checkSimilar && item.categoryId && item.categoryId !== categoryId) {
+      this.saving.set(true);
+      try {
+        const similar = await firstValueFrom(this.api.similarTransactions(item.id));
+        if (similar.openCount > 0) {
+          this.similarPrompt.set({ item, categoryId, similar });
+          this.error.set(null);
+          return;
+        }
+      } catch (err) {
+        this.error.set(readApiError(err, 'Não foi possível ver os lançamentos semelhantes.'));
+        this.selected.update((current) => ({ ...current, [item.id]: item.categoryId || '' }));
+        return;
+      } finally {
+        this.saving.set(false);
+      }
+    }
+
+    await this.persistCategory(item, categoryId, false);
+  }
+
+  private async persistCategory(item: TransactionDto, categoryId: string, applyToSimilar: boolean): Promise<void> {
     this.saving.set(true);
     try {
-      await firstValueFrom(this.api.assignTransactionCategory(item.id, categoryId, !!this.createRule()[item.id]));
+      await firstValueFrom(this.api.assignTransactionCategory(item.id, categoryId, !!this.createRule()[item.id], applyToSimilar));
       await this.reload();
       this.error.set(null);
     } catch (err) {
       this.error.set(readApiError(err, 'Não foi possível categorizar o lançamento.'));
+      this.selected.update((current) => ({ ...current, [item.id]: item.categoryId || '' }));
     } finally {
       this.saving.set(false);
     }
   }
 
-  async showTrace(item: TransactionDto): Promise<void> {
-    this.trace.set(await firstValueFrom(this.api.transactionTrace(item.id)));
+  private endOfMonth(month: string): string {
+    const [year, number] = month.split('-').map(Number);
+    return month + '-' + new Date(year, number, 0).getDate();
+  }
+
+  readonly periodMonth = computed(() => {
+    const {from, to} = this.applied();
+    const month = from.slice(0, 7);
+    return from.endsWith('-01') && to === this.endOfMonth(month) ? month : '';
+  });
+
+  setMonth(month: string): void {
+    this.form.patchValue({
+      from: month ? month + '-01' : '',
+      to: month ? this.endOfMonth(month) : '',
+    });
+    void this.reload();
+  }
+
+  readonly shortDate = computed(() => {
+    const {from, to} = this.applied();
+    return !!from && !!to && from.slice(0, 4) === to.slice(0, 4);
+  });
+
+  readonly needsCategory = needsCategory;
+  readonly details = signal<TransactionDto | null>(null);
+  readonly traceError = signal('');
+  readonly editing = signal<string | null>(null);
+  readonly filtersOpen = signal(false);
+  readonly applied = signal(this.form.getRawValue());
+  private request = 0;
+
+  readonly chips = computed(() => {
+    const v = this.applied();
+    const names: Partial<Record<keyof typeof v, string>> = {
+      from: 'De', to: 'Até', search: 'Busca', competenceMonth: 'Competência',
+      competenceFrom: 'Competência de', competenceTo: 'Competência até',
+      holderUserId: 'Titular', institutionId: 'Instituição', accountId: 'Conta',
+      creditCardId: 'Cartão', categoryId: 'Categoria', kind: 'Natureza', cashFlow: 'Fluxo',
+      pendingOnly: 'Só pendências',
+    };
+    const values: Partial<Record<keyof typeof v, string | undefined>> = {
+      holderUserId: this.members().find(x => x.userId === v.holderUserId)?.displayName,
+      institutionId: this.institutions().find(x => x.id === v.institutionId)?.name,
+      accountId: this.accounts().find(x => x.id === v.accountId)?.name,
+      creditCardId: this.cards().find(x => x.id === v.creditCardId)?.name,
+      categoryId: this.categories().find(x => x.id === v.categoryId)?.displayName,
+      kind: this.kinds.find(x => x.value === v.kind)?.label,
+      cashFlow: new Map([['Income','Receitas'],['Expense','Despesas'],['Contribution','Aportes']]).get(v.cashFlow),
+    };
+    return (Object.keys(names) as (keyof typeof v)[]).filter(k => v[k] && !(this.periodMonth() && (k === 'from' || k === 'to'))).map(key => ({
+      key, text: key === 'pendingOnly' ? 'Só pendências' : names[key] + ' ' +
+        (values[key] ?? (key === 'from' || key === 'to' ? String(v[key]).split('-').reverse().join('/') : v[key])),
+    }));
+  });
+
+  removeFilter(key?: keyof typeof this.form.controls): void {
+    if (key) this.form.controls[key].reset();
+    else this.form.reset();
+    void this.reload();
+  }
+
+  chooseCategory(id: string, value: string): void {
+    this.selected.set({ [id]: value });
+  }
+
+  toggleRule(id: string, value: boolean): void {
+    this.createRule.set({ [id]: value });
+  }
+
+  editCategory(item: TransactionDto): void {
+    this.editing.set(item.id);
+    this.selected.set({ [item.id]: item.categoryId ?? '' });
+    this.createRule.set({});
+  }
+
+  async showTrace(item: TransactionDto, drawer: HTMLDialogElement): Promise<void> {
+    this.details.set(item);
+    this.trace.set(null);
+    this.traceError.set('');
+    drawer.showModal();
+    drawer.scrollTop = 0;
+    try {
+      const trace = await firstValueFrom(this.api.transactionTrace(item.id));
+      if (this.details() === item) this.trace.set(trace);
+    } catch {
+      if (this.details() === item) this.traceError.set('Não foi possível carregar a rastreabilidade.');
+    }
   }
 
   toggleManualForm(): void {

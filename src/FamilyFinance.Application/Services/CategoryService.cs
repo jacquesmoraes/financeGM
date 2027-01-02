@@ -5,6 +5,7 @@ using FamilyFinance.Application.Contracts;
 using FamilyFinance.Core.Entities;
 using FamilyFinance.Core.Enums;
 using FamilyFinance.Core.Import;
+using FamilyFinance.Core.Reporting;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,9 +40,10 @@ public sealed class CategoryService
     {
         EnsureWorkspace();
         var categories = await _db.Categories.ToListAsync(cancellationToken);
+        var blockedIds = await GetUndeletableCategoryIdsAsync(categories, cancellationToken);
         var culture = CultureInfo.GetCultureInfo("pt-BR");
         return categories
-            .Select(item => ToDto(item, categories))
+            .Select(item => ToDto(item, categories, !blockedIds.Contains(item.Id)))
             .OrderBy(item => item.DisplayName, StringComparer.Create(culture, ignoreCase: true))
             .ToList();
     }
@@ -66,7 +68,7 @@ public sealed class CategoryService
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("category.created", nameof(Category), entity.Id, cancellationToken);
         var categories = await _db.Categories.ToListAsync(cancellationToken);
-        return ToDto(entity, categories);
+        return ToDto(entity, categories, canDelete: true);
     }
 
     public async Task<CategoryDto> UpdateCategoryAsync(Guid id, UpsertCategoryRequest request, CancellationToken cancellationToken)
@@ -80,6 +82,12 @@ public sealed class CategoryService
             throw new ConflictException("Uma categoria não pode ser pai dela mesma.");
         }
 
+        if (request.ParentId is not null
+            && await _db.Categories.AnyAsync(x => x.ParentId == id, cancellationToken))
+        {
+            throw new ConflictException("Uma categoria com subcategorias não pode virar subcategoria.");
+        }
+
         await EnsureParentAsync(request.ParentId, cancellationToken);
         entity.Name = request.Name.Trim();
         entity.ParentId = request.ParentId;
@@ -88,7 +96,31 @@ public sealed class CategoryService
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.WriteAsync("category.updated", nameof(Category), entity.Id, cancellationToken);
         var categories = await _db.Categories.ToListAsync(cancellationToken);
-        return ToDto(entity, categories);
+        var blockedIds = await GetUndeletableCategoryIdsAsync(categories, cancellationToken);
+        return ToDto(entity, categories, !blockedIds.Contains(entity.Id));
+    }
+
+    public async Task DeleteCategoryAsync(Guid id, CancellationToken cancellationToken)
+    {
+        EnsureWorkspace();
+        var entity = await _db.Categories.FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
+            ?? throw new NotFoundException("Categoria não encontrada.");
+
+        var blockReason = await GetDeleteBlockReasonAsync(id, cancellationToken);
+        if (blockReason is not null)
+        {
+            throw new ConflictException(blockReason);
+        }
+
+        var rules = await _db.CategorizationRules.Where(x => x.CategoryId == id).ToListAsync(cancellationToken);
+        var merchants = await _db.Merchants.Where(x => x.CategoryId == id).ToListAsync(cancellationToken);
+        var budgetLimits = await _db.BudgetCategoryLimits.Where(x => x.CategoryId == id).ToListAsync(cancellationToken);
+        _db.CategorizationRules.RemoveRange(rules);
+        _db.Merchants.RemoveRange(merchants);
+        _db.BudgetCategoryLimits.RemoveRange(budgetLimits);
+        _db.Categories.Remove(entity);
+        await _db.SaveChangesAsync(cancellationToken);
+        await _audit.WriteAsync("category.deleted", nameof(Category), entity.Id, cancellationToken);
     }
 
     public async Task<IReadOnlyList<CategorizationRuleDto>> ListRulesAsync(CancellationToken cancellationToken)
@@ -177,7 +209,12 @@ public sealed class CategoryService
         }
 
         var merchants = await _db.Merchants.ToListAsync(cancellationToken);
-        var merchant = merchants.FirstOrDefault(x => DescriptionNormalizer.StableKey(x.NormalizedName) == normalized);
+        var (merchant, duplicates) = MerchantLearning.Resolve(merchants, normalized);
+        foreach (var duplicate in duplicates)
+        {
+            _db.Merchants.Remove(duplicate);
+        }
+
         if (merchant is null)
         {
             _db.Merchants.Add(new Merchant
@@ -220,7 +257,9 @@ public sealed class CategoryService
             _db.Merchants.RemoveRange(merchants);
             var normalized = DescriptionNormalizer.StableKey(rule.Pattern);
             var leftoverMerchants = await _db.Merchants.ToListAsync(cancellationToken);
-            var leftover = leftoverMerchants.FirstOrDefault(x => DescriptionNormalizer.StableKey(x.NormalizedName) == normalized);
+            var leftover = MerchantLearning.Canonical(
+                MerchantLearning.Matches(leftoverMerchants, normalized),
+                normalized);
             if (leftover is not null && merchants.Any(x => x.Id == leftover.Id))
             {
                 leftover = null;
@@ -253,16 +292,29 @@ public sealed class CategoryService
             return;
         }
 
-        foreach (var merchant in merchants)
+        var learningKey = DescriptionNormalizer.StableKey(rule.Pattern);
+        var allMerchants = await _db.Merchants.ToListAsync(cancellationToken);
+        var (canonical, duplicates) = MerchantLearning.Resolve(allMerchants, learningKey);
+        foreach (var duplicate in duplicates)
         {
-            merchant.CategoryId = rule.CategoryId;
-            merchant.Name = rule.Pattern;
-            merchant.NormalizedName = DescriptionNormalizer.StableKey(rule.Pattern);
-            merchant.InstitutionId = rule.InstitutionId;
-            merchant.AccountId = rule.AccountId;
-            merchant.CreditCardId = rule.CreditCardId;
-            merchant.UpdatedAt = DateTimeOffset.UtcNow;
+            _db.Merchants.Remove(duplicate);
         }
+
+        var merchant = canonical ?? merchants[0];
+        if (merchant.Origin == MerchantOrigin.Manual)
+        {
+            return;
+        }
+
+        merchant.CategoryId = rule.CategoryId;
+        merchant.Name = rule.Pattern;
+        merchant.NormalizedName = learningKey;
+        merchant.Origin = MerchantOrigin.Rule;
+        merchant.SourceRuleId = rule.Id;
+        merchant.InstitutionId = rule.InstitutionId;
+        merchant.AccountId = rule.AccountId;
+        merchant.CreditCardId = rule.CreditCardId;
+        merchant.UpdatedAt = DateTimeOffset.UtcNow;
     }
 
     private async Task EnsureParentAsync(Guid? parentId, CancellationToken cancellationToken)
@@ -290,11 +342,76 @@ public sealed class CategoryService
         }
     }
 
-    private static CategoryDto ToDto(Category category, IReadOnlyCollection<Category> all)
+    private async Task<HashSet<Guid>> GetUndeletableCategoryIdsAsync(
+        IReadOnlyCollection<Category> categories,
+        CancellationToken cancellationToken)
+    {
+        var blocked = categories
+            .Where(item => item.ParentId is Guid parentId)
+            .Select(item => item.ParentId!.Value)
+            .ToHashSet();
+
+        var transactionCategoryIds = await _db.Transactions
+            .Where(x => x.CategoryId != null)
+            .Select(x => x.CategoryId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        foreach (var categoryId in transactionCategoryIds)
+        {
+            blocked.Add(categoryId);
+        }
+
+        var importCategoryIds = await _db.ImportRecords
+            .Where(x => x.CategoryId != null)
+            .Select(x => x.CategoryId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        foreach (var categoryId in importCategoryIds)
+        {
+            blocked.Add(categoryId);
+        }
+
+        return blocked;
+    }
+
+    private async Task<string?> GetDeleteBlockReasonAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (await _db.Categories.AnyAsync(x => x.ParentId == id, cancellationToken))
+        {
+            return "Não é possível excluir uma categoria que tem subcategorias.";
+        }
+
+        var transactionKinds = await _db.Transactions
+            .Where(x => x.CategoryId == id)
+            .Select(x => x.Kind)
+            .ToListAsync(cancellationToken);
+        if (transactionKinds.Any(FinancialTotals.IsExpense))
+        {
+            return "Não é possível excluir uma categoria com despesas associadas.";
+        }
+
+        if (transactionKinds.Count > 0)
+        {
+            return "Não é possível excluir uma categoria com lançamentos associados.";
+        }
+
+        var importKinds = await _db.ImportRecords
+            .Where(x => x.CategoryId == id)
+            .Select(x => x.Kind)
+            .ToListAsync(cancellationToken);
+        if (importKinds.Count > 0)
+        {
+            return "Não é possível excluir uma categoria com despesas associadas.";
+        }
+
+        return null;
+    }
+
+    private static CategoryDto ToDto(Category category, IReadOnlyCollection<Category> all, bool canDelete)
     {
         var parent = category.ParentId is Guid parentId ? all.FirstOrDefault(x => x.Id == parentId) : null;
         var display = parent is null ? category.Name : $"{parent.Name} / {category.Name}";
-        return new CategoryDto(category.Id, category.ParentId, category.Name, display, category.IsActive);
+        return new CategoryDto(category.Id, category.ParentId, category.Name, display, category.IsActive, canDelete);
     }
 
     private static CategorizationRuleDto ToRuleDto(CategorizationRule rule)

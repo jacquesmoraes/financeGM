@@ -5,10 +5,11 @@ import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
 import { CardOverviewDto, CreditCardDto, CreditCardInvoiceDto } from '../../core/models';
+import { ExpenseLabelRow } from '../../shared/expense-label-row';
 
 @Component({
   selector: 'app-cards-page',
-  imports: [RouterLink, CurrencyPipe, DatePipe],
+  imports: [RouterLink, CurrencyPipe, DatePipe, ExpenseLabelRow],
   templateUrl: './cards-page.html',
   styleUrl: './cards-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

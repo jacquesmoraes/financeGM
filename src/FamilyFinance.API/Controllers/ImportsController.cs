@@ -111,10 +111,16 @@ public sealed class ImportsController : ControllerBase
         => Ok(await _imports.ConfirmAsync(id, replacePositions, cancellationToken));
 
     [HttpPost("{id:guid}/cancel")]
-    public async Task<ActionResult<ImportPreviewDto>> Cancel(Guid id, CancellationToken cancellationToken)
-        => Ok(await _imports.CancelAsync(id, cancellationToken));
+    public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
+    {
+        await _imports.CancelAsync(id, cancellationToken);
+        return NoContent();
+    }
 
     [HttpPost("{id:guid}/reverse")]
-    public async Task<ActionResult<ImportPreviewDto>> Reverse(Guid id, CancellationToken cancellationToken)
-        => Ok(await _imports.ReverseAsync(id, cancellationToken));
+    public async Task<IActionResult> Reverse(Guid id, CancellationToken cancellationToken)
+    {
+        await _imports.ReverseAsync(id, cancellationToken);
+        return NoContent();
+    }
 }

@@ -4,14 +4,16 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
-import { CategoryDto, TransactionDto, TransactionKind } from '../../core/models';
+import { CategoryDto, SimilarTransactionsDto, TransactionDto, TransactionKind } from '../../core/models';
 import { needsCategory, needsReview } from '../../core/review';
 import { sortByLabel } from '../../core/sort-pt-br';
 import { CategoryCreateModal } from '../../shared/category-create-modal';
+import { ExpenseLabelRow } from '../../shared/expense-label-row';
+import { SimilarCategoryModal } from '../../shared/similar-category-modal';
 
 @Component({
   selector: 'app-pending-page',
-  imports: [CurrencyPipe, DatePipe, FormsModule, CategoryCreateModal],
+  imports: [CurrencyPipe, DatePipe, FormsModule, CategoryCreateModal, SimilarCategoryModal, ExpenseLabelRow],
   templateUrl: './pending-page.html',
   styleUrl: './pending-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -26,6 +28,7 @@ export class PendingPage implements OnInit {
   readonly selectedKind = signal<Record<string, TransactionKind>>({});
   readonly createRule = signal<Record<string, boolean>>({});
   readonly categoryModalRow = signal<string | null>(null);
+  readonly similarPrompt = signal<{ item: TransactionDto; categoryId: string; similar: SimilarTransactionsDto } | null>(null);
   readonly kinds: { value: TransactionKind; label: string }[] = [
     { value: 'Income', label: 'Receita' },
     { value: 'Expense', label: 'Despesa' },
@@ -80,6 +83,26 @@ export class PendingPage implements OnInit {
     await this.confirm(item);
   }
 
+  cancelSimilarPrompt(): void {
+    const prompt = this.similarPrompt();
+    this.similarPrompt.set(null);
+    if (!prompt) {
+      return;
+    }
+
+    this.selected.update((current) => ({ ...current, [prompt.item.id]: prompt.item.categoryId || '' }));
+  }
+
+  async applySimilarChoice(applyToSimilar: boolean): Promise<void> {
+    const prompt = this.similarPrompt();
+    this.similarPrompt.set(null);
+    if (!prompt) {
+      return;
+    }
+
+    await this.confirm(prompt.item, applyToSimilar, false);
+  }
+
   async setKind(id: string, kind: TransactionKind): Promise<void> {
     this.selectedKind.update((current) => ({ ...current, [id]: kind }));
     const item = this.transactions().find((transaction) => transaction.id === id);
@@ -118,11 +141,28 @@ export class PendingPage implements OnInit {
     }
   }
 
-  async confirm(item: TransactionDto): Promise<void> {
+  async confirm(item: TransactionDto, applyToSimilar = false, checkSimilar = true): Promise<void> {
     const categoryId = this.selected()[item.id] || item.categoryId;
     if (this.categoryRequired(item) && !categoryId) {
       this.error.set('Escolha uma categoria antes de confirmar.');
       return;
+    }
+
+    if (checkSimilar && categoryId) {
+      this.saving.set(true);
+      try {
+        const similar = await firstValueFrom(this.api.similarTransactions(item.id));
+        if (similar.openCount > 0) {
+          this.similarPrompt.set({ item, categoryId, similar });
+          this.error.set(null);
+          return;
+        }
+      } catch (err) {
+        this.error.set(readApiError(err, 'Não foi possível ver os lançamentos semelhantes.'));
+        return;
+      } finally {
+        this.saving.set(false);
+      }
     }
 
     this.saving.set(true);
@@ -131,7 +171,7 @@ export class PendingPage implements OnInit {
         await firstValueFrom(this.api.assignTransactionKind(item.id, this.kindOf(item)));
       }
       if (categoryId) {
-        await firstValueFrom(this.api.assignTransactionCategory(item.id, categoryId, !!this.createRule()[item.id]));
+        await firstValueFrom(this.api.assignTransactionCategory(item.id, categoryId, !!this.createRule()[item.id], applyToSimilar));
       } else if (!this.categoryRequired(item) && this.kindOf(item) === 'Income' && item.reviewStatus === 'Pending') {
         await firstValueFrom(this.api.assignTransactionKind(item.id, 'Income'));
       }

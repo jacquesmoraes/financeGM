@@ -16,17 +16,20 @@ public sealed class TransactionService
     private readonly IAppDbContext _db;
     private readonly ICurrentUser _currentUser;
     private readonly CategorizationService _categorization;
+    private readonly ExpenseLabelService _labels;
     private readonly IAuditService _audit;
 
     public TransactionService(
         IAppDbContext db,
         ICurrentUser currentUser,
         CategorizationService categorization,
+        ExpenseLabelService labels,
         IAuditService audit)
     {
         _db = db;
         _currentUser = currentUser;
         _categorization = categorization;
+        _labels = labels;
         _audit = audit;
     }
 
@@ -57,6 +60,9 @@ public sealed class TransactionService
         var cards = await _db.CreditCards.Where(x => cardIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
         var categories = await _db.Categories.Where(x => categoryIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
         var documents = await _db.ImportedDocuments.Where(x => documentIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.OriginalFileName, cancellationToken);
+        var labelsByTransaction = await _labels.MapByTransactionIdsAsync(
+            transactions.Select(x => x.Id).ToList(),
+            cancellationToken);
 
         return transactions.Select(item => new TransactionDto(
             item.Id,
@@ -82,7 +88,8 @@ public sealed class TransactionService
             item.OriginalKind == default ? item.Kind : item.OriginalKind,
             item.IsManual,
             item.UserNote,
-            item.AwaitingStatement)).ToList();
+            item.AwaitingStatement,
+            ExpenseLabelService.LabelsFor(labelsByTransaction, item.Id))).ToList();
     }
 
     public async Task<TransactionDto> CreateManualExpenseAsync(CreateManualExpenseRequest request, CancellationToken cancellationToken)
@@ -198,6 +205,7 @@ public sealed class TransactionService
         }
 
         await EnsureMonthOpenAsync(transaction.CompetenceMonth, "Não é possível excluir um lançamento em mês fechado.", cancellationToken);
+        await _labels.ClearForTransactionsAsync([transaction.Id], cancellationToken);
         transaction.IsReversed = true;
         transaction.ReversedAt = DateTimeOffset.UtcNow;
         transaction.UpdatedAt = transaction.ReversedAt.Value;
@@ -253,12 +261,38 @@ public sealed class TransactionService
             throw new ConflictException("Não é possível alterar um lançamento em mês fechado.");
         }
 
-        await _categorization.AssignTransactionAsync(transaction, request.CategoryId, request.CreateRule, cancellationToken);
+        var previousCategoryId = transaction.CategoryId;
+        await _categorization.AssignTransactionAsync(
+            transaction,
+            request.CategoryId,
+            request.CreateRule || request.ApplyToSimilar,
+            cancellationToken);
+        if (request.ApplyToSimilar)
+        {
+            await _categorization.ApplyCategoryToSimilarAsync(
+                transaction,
+                previousCategoryId,
+                request.CategoryId,
+                cancellationToken);
+        }
+
         await _db.SaveChangesAsync(cancellationToken);
         await _categorization.ApplyToUncategorizedTransactionsAsync(cancellationToken);
         await _audit.WriteAsync("transaction.categorized", nameof(FamilyFinance.Core.Entities.Transaction), transaction.Id, cancellationToken);
         return (await ListAsync(new TransactionFilter(null, null, null, null, null), cancellationToken))
             .First(x => x.Id == id);
+    }
+
+    public async Task<SimilarTransactionsDto> CountSimilarAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (_currentUser.WorkspaceId is null)
+        {
+            throw new ForbiddenException("Workspace não selecionado.");
+        }
+
+        var transaction = await _db.Transactions.FirstOrDefaultAsync(x => x.Id == id && !x.IsReversed, cancellationToken)
+            ?? throw new NotFoundException("Lançamento não encontrado.");
+        return await _categorization.CountSimilarTransactionsAsync(transaction, cancellationToken);
     }
 
     public async Task<TransactionDto> AssignKindAsync(Guid id, AssignKindRequest request, CancellationToken cancellationToken)

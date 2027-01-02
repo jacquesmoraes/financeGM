@@ -130,6 +130,7 @@ export interface CategoryDto {
   name: string;
   displayName: string;
   isActive: boolean;
+  canDelete: boolean;
 }
 
 export interface CategorizationRuleDto {
@@ -166,6 +167,8 @@ export interface ReconciliationDto {
   rightAccountName: string | null;
   rightCardName: string | null;
   rightInstitutionName: string | null;
+  leftLabels?: ExpenseLabelDto[];
+  rightLabels?: ExpenseLabelDto[];
 }
 
 export interface TransactionTraceDto {
@@ -191,6 +194,7 @@ export interface ImportBatchSummaryDto {
   recordCount: number;
   duplicateCount: number;
   inconsistencyCount: number;
+  fileNames: string[];
 }
 
 export interface ImportPreviewSummaryDto {
@@ -242,6 +246,7 @@ export interface ImportRecordDto {
   matchedManualTransactionId: string | null;
   manualMatchDecision: ManualMatchDecision;
   manualMatchCandidates: ManualMatchCandidateDto[];
+  labels?: ExpenseLabelDto[];
 }
 
 export interface ManualMatchCandidateDto {
@@ -250,6 +255,7 @@ export interface ManualMatchCandidateDto {
   amount: number;
   userNote: string;
   categoryName: string | null;
+  labels?: ExpenseLabelDto[];
 }
 
 export interface ImportedDocumentDto {
@@ -319,6 +325,19 @@ export interface TransactionDto {
   isManual: boolean;
   userNote: string | null;
   awaitingStatement: boolean;
+  labels?: ExpenseLabelDto[];
+}
+
+export interface ExpenseLabelDto {
+  id: string;
+  name: string;
+  description: string;
+  canDelete?: boolean;
+}
+
+export interface SimilarTransactionsDto {
+  openCount: number;
+  closedCount: number;
 }
 
 export interface CreateManualExpenseRequest {
@@ -348,6 +367,24 @@ export interface MonthlyPointDto {
   month: number;
   income: number;
   expenses: number;
+}
+
+export interface CheckingAccountBalanceDto {
+  accountId: string;
+  accountName: string;
+  closingBalance: number | null;
+  closingBalanceDate: string | null;
+  coverageEndDate: string | null;
+  periodInflow: number;
+  periodOutflow: number;
+  periodMovement: number;
+}
+
+export interface CheckingBalanceHistoryPointDto {
+  year: number;
+  month: number;
+  result: number;
+  closingBalance: number | null;
 }
 
 export interface CategorySliceDto {
@@ -396,6 +433,8 @@ export interface DashboardDto {
   invoiceTotalApplies: boolean;
   futureCommitmentIsCurrent: boolean;
   periodLabel: string;
+  checkingAccounts: CheckingAccountBalanceDto[];
+  checkingBalanceHistory: CheckingBalanceHistoryPointDto[];
 }
 
 export interface ExpensesAnalysisDto {
@@ -431,6 +470,7 @@ export interface InvoicePaymentViewDto {
   originalAmount: number;
   allocatedToInvoice: number;
   unallocatedRemainder: number;
+  labels?: ExpenseLabelDto[];
 }
 
 export interface CreditCardInvoiceDto extends CreditCardInvoiceSummaryDto {
@@ -496,6 +536,7 @@ export interface ExpectedDocumentDto {
   importedDocumentId: string | null;
   importBatchId: string | null;
   coverageNote: string | null;
+  hasCoverageConfirmation: boolean;
 }
 
 export type CoverageConfirmationKind = 'PeriodConfirmed' | 'NoMovement' | 'InvoiceTotalException';
@@ -507,6 +548,7 @@ export interface UnreconciledItemDto {
   amount: number;
   kind: TransactionKind;
   originName: string | null;
+  labels?: ExpenseLabelDto[];
 }
 
 export interface DataQualityDto {
@@ -751,6 +793,7 @@ export interface ReportTraceLineDto {
   originalFileName: string | null;
   importRecordId: string | null;
   importBatchId: string | null;
+  labels?: ExpenseLabelDto[];
 }
 
 export interface AnnualMonthStatusDto {

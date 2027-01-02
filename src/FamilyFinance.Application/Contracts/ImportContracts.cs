@@ -11,7 +11,8 @@ public sealed record ImportBatchSummaryDto(
     int DocumentCount,
     int RecordCount,
     int DuplicateCount,
-    int InconsistencyCount);
+    int InconsistencyCount,
+    IReadOnlyList<string> FileNames);
 
 public sealed record ImportPreviewDto(
     Guid Id,
@@ -90,14 +91,16 @@ public sealed record ImportRecordDto(
     bool NeedsCategoryReview,
     Guid? MatchedManualTransactionId,
     ManualMatchDecision ManualMatchDecision,
-    IReadOnlyList<ManualMatchCandidateDto> ManualMatchCandidates);
+    IReadOnlyList<ManualMatchCandidateDto> ManualMatchCandidates,
+    IReadOnlyList<ExpenseLabelDto>? Labels = null);
 
 public sealed record ManualMatchCandidateDto(
     Guid Id,
     DateOnly TransactionDate,
     decimal Amount,
     string UserNote,
-    string? CategoryName);
+    string? CategoryName,
+    IReadOnlyList<ExpenseLabelDto>? Labels = null);
 
 public sealed record UpdateImportManualMatchRequest(bool Accept, Guid? ManualTransactionId = null);
 
@@ -147,7 +150,8 @@ public sealed record TransactionDto(
     TransactionKind OriginalKind,
     bool IsManual,
     string? UserNote,
-    bool AwaitingStatement);
+    bool AwaitingStatement,
+    IReadOnlyList<ExpenseLabelDto>? Labels = null);
 
 public sealed record CreateManualExpenseRequest(
     DateOnly TransactionDate,

@@ -90,20 +90,11 @@
   color: var(--accent);
 }
 
-.table-wrap {
-  overflow: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-th,
-td {
-  text-align: left;
-  padding: 0.7rem 0.4rem;
-  border-bottom: 1px solid var(--line);
+.label-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
 }
 
 @media (max-width: 900px) {

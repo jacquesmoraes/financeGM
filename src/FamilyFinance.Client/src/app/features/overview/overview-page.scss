@@ -105,38 +105,40 @@ button.kpi {
   background: var(--accent);
 }
 
+.checking-lead {
+  margin: 0 0 0.75rem;
+  font-size: 0.82rem;
+}
+
+.checking-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.checking-row,
+.checking-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.checking-row p {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+}
+
+.checking-total {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
 .pending-strip {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
   align-items: center;
-}
-
-.table-wrap {
-  overflow: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-th,
-td {
-  text-align: left;
-  padding: 0.65rem 0.35rem;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
-}
-
-th {
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.amount {
-  text-align: right;
 }
 
 @media (max-width: 900px) {

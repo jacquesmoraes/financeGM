@@ -2,8 +2,10 @@ import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { ExpenseLabelRow } from '../../shared/expense-label-row';
 import { firstValueFrom } from 'rxjs';
 import { FinanceApiService } from '../../core/finance-api.service';
+import { previousCalendarMonth } from '../../core/period-guards';
 import {
   AccountDto,
   CategoryDto,
@@ -26,7 +28,7 @@ interface CategoryGroup {
 
 @Component({
   selector: 'app-expenses-page',
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, ReactiveFormsModule, RouterLink],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, ReactiveFormsModule, RouterLink, ExpenseLabelRow],
   templateUrl: './expenses-page.html',
   styleUrl: './expenses-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -45,6 +47,7 @@ export class ExpensesPage implements OnInit {
   readonly error = signal<string | null>(null);
   readonly expanded = signal<Record<string, boolean>>({});
 
+  private readonly defaultPeriod = previousCalendarMonth();
   readonly years = Array.from({ length: 6 }, (_, index) => new Date().getFullYear() - index);
   readonly months = [
     { value: '01', label: 'Janeiro' },
@@ -62,8 +65,8 @@ export class ExpensesPage implements OnInit {
   ];
 
   readonly form = this.fb.nonNullable.group({
-    month: [String(new Date().getMonth() + 1).padStart(2, '0')],
-    year: [String(new Date().getFullYear())],
+    month: [String(this.defaultPeriod.month).padStart(2, '0')],
+    year: [String(this.defaultPeriod.year)],
     holderUserId: [''],
     institutionId: [''],
     accountId: [''],

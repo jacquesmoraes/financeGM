@@ -115,6 +115,57 @@ public sealed class MonthlyCloseTests : IClassFixture<ApiFactory>, IAsyncLifetim
     }
 
     [Fact]
+    public async Task Manual_coverage_confirmation_can_be_reverted_while_month_is_open()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+
+        (await client.PostAsJsonAsync("/api/monthly-close/2026-01/confirm-coverage", new ConfirmCoverageRequest(
+            account!.Id,
+            null,
+            FinancialDocumentType.BankStatement,
+            CoverageConfirmationKind.NoMovement,
+            "Janeiro sintético sem movimento."), JsonOptions)).EnsureSuccessStatusCode();
+
+        var confirmed = await client.GetFromJsonAsync<MonthlyCloseDto>("/api/monthly-close?competenceMonth=2026-01", JsonOptions);
+        var confirmedSource = Assert.Single(confirmed!.ExpectedDocuments, x => x.AccountId == account.Id);
+        Assert.True(confirmedSource.Imported);
+        Assert.True(confirmedSource.HasCoverageConfirmation);
+
+        var reverted = await client.PostAsJsonAsync("/api/monthly-close/2026-01/revert-coverage", new RevertCoverageRequest(
+            account.Id,
+            null,
+            FinancialDocumentType.BankStatement), JsonOptions);
+        reverted.EnsureSuccessStatusCode();
+        var after = await reverted.Content.ReadFromJsonAsync<MonthlyCloseDto>(JsonOptions);
+        var pendingSource = Assert.Single(after!.ExpectedDocuments, x => x.AccountId == account.Id);
+        Assert.False(pendingSource.Imported);
+        Assert.False(pendingSource.HasCoverageConfirmation);
+        Assert.False(after.CanClose);
+
+        (await client.PostAsJsonAsync("/api/monthly-close/2026-01/confirm-coverage", new ConfirmCoverageRequest(
+            account.Id,
+            null,
+            FinancialDocumentType.BankStatement,
+            CoverageConfirmationKind.NoMovement,
+            "Janeiro sintético sem movimento."), JsonOptions)).EnsureSuccessStatusCode();
+        (await client.PostAsync("/api/monthly-close/2026-01/close", null)).EnsureSuccessStatusCode();
+
+        var blocked = await client.PostAsJsonAsync("/api/monthly-close/2026-01/revert-coverage", new RevertCoverageRequest(
+            account.Id,
+            null,
+            FinancialDocumentType.BankStatement), JsonOptions);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+    }
+
+    [Fact]
     public async Task Declared_period_and_complementary_documents_cover_the_month()
     {
         var client = await AuthenticatedClientAsync();

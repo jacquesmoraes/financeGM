@@ -17,15 +17,16 @@ import {
   NetWorthOverviewDto,
   TransactionDto,
 } from '../../core/models';
-import { netWorthAsOf } from '../../core/period-guards';
+import { netWorthAsOf, previousCalendarMonth } from '../../core/period-guards';
 import { needsReview } from '../../core/review';
 import { ThemeService } from '../../core/theme.service';
+import { ExpenseLabelRow } from '../../shared/expense-label-row';
 import { ChartPanel } from '../shared/chart-panel';
 import { chartPalette, monthLabel } from '../shared/chart-theme';
 
 @Component({
   selector: 'app-overview-page',
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, ReactiveFormsModule, RouterLink, ChartPanel],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, ReactiveFormsModule, RouterLink, ChartPanel, ExpenseLabelRow],
   templateUrl: './overview-page.html',
   styleUrl: './overview-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -51,9 +52,11 @@ export class OverviewPage implements OnInit {
   readonly filtersOpen = signal(false);
   readonly reviewCount = signal(0);
 
+  private readonly defaultPeriod = previousCalendarMonth();
+
   readonly form = this.fb.nonNullable.group({
-    year: [new Date().getFullYear()],
-    month: [new Date().getMonth() + 1],
+    year: [this.defaultPeriod.year],
+    month: [this.defaultPeriod.month],
     from: [''],
     to: [''],
     view: ['Competence'],
@@ -79,6 +82,78 @@ export class OverviewPage implements OnInit {
     { value: 11, label: 'Novembro' },
     { value: 12, label: 'Dezembro' },
   ];
+
+  readonly comparisonChart = computed<EChartsCoreOption>(() => {
+    this.theme.theme();
+    const data = this.dashboard();
+    const palette = chartPalette();
+    const checkingTotal = data ? this.checkingTotal(data) : null;
+    return {
+      color: [palette.accent, palette.warning, palette.danger],
+      tooltip: { trigger: 'axis' },
+      grid: { left: 52, right: 12, top: 16, bottom: 28 },
+      xAxis: {
+        type: 'category',
+        data: ['Resultado', 'Caixa do período', 'Saldo das contas'],
+        axisLabel: { color: palette.muted, interval: 0 },
+        axisLine: { lineStyle: { color: palette.line } },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: palette.muted },
+        splitLine: { lineStyle: { color: palette.line } },
+      },
+      series: [
+        {
+          type: 'bar',
+          barWidth: 36,
+          data: [
+            { value: data?.result ?? 0, itemStyle: { color: (data?.result ?? 0) >= 0 ? palette.positive : palette.danger } },
+            { value: data?.cashMovement ?? 0, itemStyle: { color: (data?.cashMovement ?? 0) >= 0 ? palette.positive : palette.warning } },
+            { value: checkingTotal ?? 0, itemStyle: { color: (checkingTotal ?? 0) >= 0 ? palette.positive : palette.danger } },
+          ],
+          itemStyle: { borderRadius: [4, 4, 0, 0] },
+        },
+      ],
+    };
+  });
+
+  readonly checkingHistoryChart = computed<EChartsCoreOption>(() => {
+    this.theme.theme();
+    const data = this.dashboard()?.checkingBalanceHistory ?? [];
+    const palette = chartPalette();
+    return {
+      color: [palette.positive, palette.accent],
+      tooltip: { trigger: 'axis' },
+      legend: { data: ['Resultado', 'Saldo das contas'], top: 0, textStyle: { color: palette.muted }, itemWidth: 10, itemHeight: 10 },
+      grid: { left: 52, right: 16, top: 36, bottom: 28 },
+      xAxis: {
+        type: 'category',
+        data: data.map((item) => monthLabel(item.year, item.month)),
+        axisLabel: { color: palette.muted },
+        axisLine: { lineStyle: { color: palette.line } },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: palette.muted },
+        splitLine: { lineStyle: { color: palette.line } },
+      },
+      series: [
+        { name: 'Resultado', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2 }, data: data.map((item) => item.result) },
+        {
+          name: 'Saldo das contas',
+          type: 'line',
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 6,
+          lineStyle: { width: 2 },
+          data: data.map((item) => item.closingBalance),
+        },
+      ],
+    };
+  });
 
   readonly monthlyChart = computed<EChartsCoreOption>(() => {
     this.theme.theme();
@@ -158,7 +233,11 @@ export class OverviewPage implements OnInit {
     this.loading.set(true);
     try {
       const dashboard = await firstValueFrom(this.api.dashboard(this.query()));
-      this.dashboard.set(dashboard);
+      this.dashboard.set({
+        ...dashboard,
+        checkingAccounts: dashboard.checkingAccounts ?? [],
+        checkingBalanceHistory: dashboard.checkingBalanceHistory ?? [],
+      });
       this.netWorth.set(await firstValueFrom(this.api.netWorth(netWorthAsOf(dashboard.to))));
       const form = this.form.getRawValue();
       this.goals.set(await firstValueFrom(this.api.goals(Number(form.year), Number(form.month))));
@@ -231,14 +310,21 @@ export class OverviewPage implements OnInit {
     this.openMovements('Expense', categoryId ?? undefined);
   }
 
+  checkingTotal(data: DashboardDto): number | null {
+    const amounts = (data.checkingAccounts ?? [])
+      .map((item) => item.closingBalance)
+      .filter((amount): amount is number => amount !== null);
+    return amounts.length === 0 ? null : amounts.reduce((sum, amount) => sum + amount, 0);
+  }
+
   balanceKindLabel(kind: string): string {
     if (kind === 'Historical') {
-      return 'Saldo histórico declarado';
+      return 'Saldo histórico da conta';
     }
     if (kind === 'Current') {
-      return 'Saldo atual declarado';
+      return 'Saldo atual da conta';
     }
-    return 'Saldo indisponível';
+    return 'Saldo da conta indisponível';
   }
 
   signedAmount(item: TransactionDto): number {

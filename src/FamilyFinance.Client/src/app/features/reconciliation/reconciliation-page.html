@@ -4,7 +4,16 @@
       <h1>Conciliação</h1>
       <p class="muted">O sistema sugere pares de pagamento de fatura e transferência interna. Confirme só o que estiver certo.</p>
     </div>
-    <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="suggest()">Buscar sugestões</button>
+    <div class="header-actions">
+      <label class="check">
+        <input
+          type="checkbox"
+          [checked]="showConfirmed()"
+          (change)="onShowConfirmed($event)">
+        Mostrar conciliadas
+      </label>
+      <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="suggest()">Buscar sugestões</button>
+    </div>
   </header>
 
   @if (error()) {
@@ -17,12 +26,13 @@
       <p class="muted">Estes lançamentos ainda não têm o outro lado confirmado. Se o par não aparecer nas sugestões, confira a natureza em Movimentações ou vincule manualmente.</p>
       <div class="list">
         @for (item of unreconciled(); track item.id) {
-          <div class="list-item">
+          <div class="entry-row">
             <div>
-              <strong>{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.originalDescription }}</strong>
-              <div class="muted">{{ item.accountName || item.creditCardName || 'Origem não identificada' }} · {{ item.kind === 'InvoicePayment' ? 'Pagamento de fatura' : 'Transferência' }}</div>
+              <strong>{{ item.originalDescription }}</strong>
+              <div class="muted">{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.accountName || item.creditCardName || 'Origem não identificada' }} · {{ item.kind === 'InvoicePayment' ? 'Pagamento de fatura' : 'Transferência' }}</div>
+              <app-expense-label-row [labels]="item.labels" />
             </div>
-            <span>{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
+            <span class="money">{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
           </div>
         }
       </div>
@@ -31,18 +41,23 @@
 
   @if (visibleItems().length === 0) {
     <article class="card empty-state">
-      <h2>Nenhuma conciliação</h2>
-      <p class="muted">Importe a conta e a fatura, depois busque as sugestões.</p>
+      @if (!showConfirmed() && confirmedCount() > 0) {
+        <h2>Nenhuma conciliação pendente</h2>
+        <p class="muted">As conciliadas ficam ocultas. Marque “Mostrar conciliadas” para vê-las.</p>
+      } @else {
+        <h2>Nenhuma conciliação</h2>
+        <p class="muted">Importe a conta e a fatura, depois busque as sugestões.</p>
+      }
     </article>
   } @else {
-    <article class="card table-wrap">
-      <table>
+    <article class="card ledger-wrap">
+      <table class="ledger pairs">
         <thead>
           <tr>
             <th>Tipo</th>
             <th>Saída</th>
             <th>Entrada</th>
-            <th>Valor conciliado</th>
+            <th class="value">Valor conciliado</th>
             <th>Status</th>
             <th></th>
           </tr>
@@ -51,17 +66,19 @@
           @for (item of visibleItems(); track item.id) {
             <tr>
               <td>{{ kindLabel(item.kind) }}</td>
-              <td>
-                {{ item.leftDate | date:'dd/MM/yyyy' }} · {{ item.leftDescription }}
-                <div class="muted">{{ sideLabel(item, 'left') }}</div>
+              <td class="pair-side" data-side="Saída">
+                <strong>{{ item.leftDescription }}</strong>
+                <div class="entry-meta">{{ item.leftDate | date:'dd/MM/yyyy' }} · {{ sideLabel(item, 'left') }}</div>
                 <div class="muted">{{ item.leftAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</div>
+                <app-expense-label-row [labels]="item.leftLabels" />
               </td>
-              <td>
-                {{ item.rightDate | date:'dd/MM/yyyy' }} · {{ item.rightDescription }}
-                <div class="muted">{{ sideLabel(item, 'right') }}</div>
+              <td class="pair-side" data-side="Entrada">
+                <strong>{{ item.rightDescription }}</strong>
+                <div class="entry-meta">{{ item.rightDate | date:'dd/MM/yyyy' }} · {{ sideLabel(item, 'right') }}</div>
                 <div class="muted">{{ item.rightAmount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</div>
+                <app-expense-label-row [labels]="item.rightLabels" />
               </td>
-              <td>{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+              <td class="value">{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
               <td><span class="pill">{{ statusLabel(item.status) }}</span></td>
               <td>
                 @if (item.status === 'Suggested') {

@@ -1,3 +1,18 @@
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.check {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
 .filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -21,4 +36,17 @@
   .filters {
     grid-template-columns: 1fr;
   }
+}
+
+@container (max-width: 54rem) {
+  .pairs tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pairs tbody .value { grid-row: 1; grid-column: 2; }
+  .pairs .pair-side::before {
+    content: attr(data-side);
+    display: block;
+    font-size: .8rem;
+    color: var(--text-muted);
+    margin-bottom: .3rem;
+  }
+  .pairs td:last-child { display: flex; gap: .35rem; flex-wrap: wrap; justify-content: end; }
 }

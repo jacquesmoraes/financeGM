@@ -53,16 +53,36 @@
   </article>
 
   <article class="card">
-    <h2>Histórico</h2>
-    @if (batches().length === 0) {
-      <p class="muted">Nenhuma importação ainda. Cadastre contas e cartões antes de enviar o primeiro extrato.</p>
+    <div class="history-head">
+      <h2>Histórico</h2>
+      @if (confirmedCount() > 0) {
+        <label class="check">
+          <input
+            type="checkbox"
+            [checked]="showConfirmed()"
+            (change)="showConfirmed.set(checkboxChecked($event))">
+          Mostrar confirmadas
+        </label>
+      }
+    </div>
+    @if (visibleBatches().length === 0) {
+      @if (previewCount() === 0 && confirmedCount() === 0) {
+        <p class="muted">Nenhuma importação ainda. Cadastre contas e cartões antes de enviar o primeiro extrato.</p>
+      } @else {
+        <p class="muted">Nenhuma prévia pendente. Marque Mostrar confirmadas para ver o histórico já confirmado.</p>
+      }
     } @else {
       <div class="list">
-        @for (batch of batches(); track batch.id) {
+        @for (batch of visibleBatches(); track batch.id) {
           <a class="list-item" [routerLink]="['/importacoes', batch.id]">
             <div>
               <strong>{{ batch.createdAt | date:'dd/MM/yyyy HH:mm' }}</strong>
-              <div class="muted">{{ batch.documentCount }} documento(s) · {{ batch.recordCount }} lançamento(s)</div>
+              <div class="muted history-meta">
+                {{ batch.documentCount }} documento(s) · {{ batch.recordCount }} lançamento(s)
+                @if (fileLabel(batch); as files) {
+                  · <span class="file-names">{{ files }}</span>
+                }
+              </div>
             </div>
             <span class="pill">{{ statusLabel(batch.status) }}</span>
           </a>

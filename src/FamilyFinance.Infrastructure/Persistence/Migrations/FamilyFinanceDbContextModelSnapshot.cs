@@ -377,6 +377,39 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("credit_card_invoices", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.ExpenseLabel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(280)
+                        .HasColumnType("character varying(280)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("expense_labels", (string)null);
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.FinancialAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1921,6 +1954,26 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("transactions", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.TransactionExpenseLabel", b =>
+                {
+                    b.Property<Guid>("TransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ExpenseLabelId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("TransactionId", "ExpenseLabelId");
+
+                    b.HasIndex("ExpenseLabelId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.ToTable("transaction_expense_labels", (string)null);
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.TransactionReconciliation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2375,6 +2428,15 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                     b.Navigation("CreditCard");
                 });
 
+            modelBuilder.Entity("FamilyFinance.Core.Entities.ExpenseLabel", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FamilyFinance.Core.Entities.FinancialAccount", b =>
                 {
                     b.HasOne("FamilyFinance.Core.Entities.FinancialInstitution", "Institution")
@@ -2704,6 +2766,27 @@ namespace FamilyFinance.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Workspace");
+                });
+
+            modelBuilder.Entity("FamilyFinance.Core.Entities.TransactionExpenseLabel", b =>
+                {
+                    b.HasOne("FamilyFinance.Core.Entities.ExpenseLabel", null)
+                        .WithMany()
+                        .HasForeignKey("ExpenseLabelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.Transaction", null)
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyFinance.Core.Entities.FinancialWorkspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FamilyFinance.Core.Entities.WorkspaceInvitation", b =>

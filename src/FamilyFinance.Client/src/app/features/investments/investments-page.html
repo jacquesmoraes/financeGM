@@ -136,12 +136,12 @@
       } @else {
         <div class="list">
           @for (item of data.movements; track item.id) {
-            <div class="list-item">
+            <div class="entry-row">
               <div>
                 <strong>{{ item.description }}</strong>
                 <div class="muted">{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ movementLabel(item.kind) }} · {{ item.accountName }}</div>
               </div>
-              <span>{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
+              <span class="money">{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
             </div>
           }
         </div>

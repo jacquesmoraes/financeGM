@@ -78,6 +78,58 @@ public sealed class FoundationTests : IClassFixture<ApiFactory>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Expense_labels_can_be_created_and_assigned()
+    {
+        var client = _factory.CreateClient(new() { HandleCookies = true });
+        var session = await BootstrapAsync(client, "ana@example.com");
+        Authorize(client, session);
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var createdExpense = await client.PostAsJsonAsync("/api/transactions", new CreateManualExpenseRequest(
+            new DateOnly(2026, 1, 15),
+            25.00m,
+            account!.Id,
+            null,
+            "Padaria etiqueta",
+            null), JsonOptions);
+        createdExpense.EnsureSuccessStatusCode();
+        var expense = await createdExpense.Content.ReadFromJsonAsync<TransactionDto>(JsonOptions);
+
+        var createdLabel = await client.PostAsJsonAsync("/api/expense-labels", new UpsertExpenseLabelRequest(
+            "Lembrar",
+            "Compra de teste para lembrar depois."), JsonOptions);
+        createdLabel.EnsureSuccessStatusCode();
+        var label = await createdLabel.Content.ReadFromJsonAsync<ExpenseLabelDto>(JsonOptions);
+
+        var assigned = await client.PostAsJsonAsync(
+            $"/api/transactions/{expense!.Id}/labels",
+            new AssignTransactionLabelsRequest([label!.Id]),
+            JsonOptions);
+        assigned.EnsureSuccessStatusCode();
+        var updated = await assigned.Content.ReadFromJsonAsync<TransactionDto>(JsonOptions);
+        Assert.Contains(updated!.Labels ?? [], item => item.Id == label.Id && item.Description == "Compra de teste para lembrar depois.");
+
+        var listed = await client.GetFromJsonAsync<List<ExpenseLabelDto>>("/api/expense-labels", JsonOptions);
+        Assert.Contains(listed!, item => item.Id == label.Id && item.CanDelete == false);
+
+        var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        Assert.Contains(transactions!, item => item.Id == expense.Id && (item.Labels ?? []).Any(labelItem => labelItem.Id == label.Id));
+
+        var undone = await client.DeleteAsync($"/api/transactions/{expense.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, undone.StatusCode);
+        listed = await client.GetFromJsonAsync<List<ExpenseLabelDto>>("/api/expense-labels", JsonOptions);
+        Assert.Contains(listed!, item => item.Id == label.Id && item.CanDelete);
+        var deleted = await client.DeleteAsync($"/api/expense-labels/{label.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+    }
+
+    [Fact]
     public async Task Categories_are_listed_by_display_name()
     {
         var client = _factory.CreateClient(new() { HandleCookies = true });
@@ -114,6 +166,125 @@ public sealed class FoundationTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.True(
             displayNames.IndexOf("Beta extra") < displayNames.IndexOf("Beta extra / Alfa extra")
             && displayNames.IndexOf("Beta extra / Alfa extra") < displayNames.IndexOf("Zeta extra"));
+    }
+
+    [Fact]
+    public async Task Category_can_be_renamed_and_deactivated()
+    {
+        var client = _factory.CreateClient(new() { HandleCookies = true });
+        var session = await BootstrapAsync(client, "ana@example.com");
+        Authorize(client, session);
+
+        var createdResponse = await client.PostAsJsonAsync(
+            "/api/categories",
+            new UpsertCategoryRequest("Nome antigo", null),
+            JsonOptions);
+        createdResponse.EnsureSuccessStatusCode();
+        var created = await createdResponse.Content.ReadFromJsonAsync<CategoryDto>(JsonOptions);
+
+        var updatedResponse = await client.PutAsJsonAsync(
+            $"/api/categories/{created!.Id}",
+            new UpsertCategoryRequest("Nome novo", null, false),
+            JsonOptions);
+        updatedResponse.EnsureSuccessStatusCode();
+        var updated = await updatedResponse.Content.ReadFromJsonAsync<CategoryDto>(JsonOptions);
+
+        Assert.Equal("Nome novo", updated!.Name);
+        Assert.False(updated.IsActive);
+
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        Assert.Contains(categories!, item => item.Id == created.Id && item.DisplayName == "Nome novo" && !item.IsActive);
+    }
+
+    [Fact]
+    public async Task Category_with_children_cannot_become_subcategory()
+    {
+        var client = _factory.CreateClient(new() { HandleCookies = true });
+        var session = await BootstrapAsync(client, "ana@example.com");
+        Authorize(client, session);
+
+        var parentResponse = await client.PostAsJsonAsync("/api/categories", new UpsertCategoryRequest("Pai extra", null), JsonOptions);
+        parentResponse.EnsureSuccessStatusCode();
+        var parent = await parentResponse.Content.ReadFromJsonAsync<CategoryDto>(JsonOptions);
+
+        var otherParentResponse = await client.PostAsJsonAsync("/api/categories", new UpsertCategoryRequest("Outro pai", null), JsonOptions);
+        otherParentResponse.EnsureSuccessStatusCode();
+        var otherParent = await otherParentResponse.Content.ReadFromJsonAsync<CategoryDto>(JsonOptions);
+
+        var childResponse = await client.PostAsJsonAsync(
+            "/api/categories",
+            new UpsertCategoryRequest("Filho extra", parent!.Id),
+            JsonOptions);
+        childResponse.EnsureSuccessStatusCode();
+
+        var conflict = await client.PutAsJsonAsync(
+            $"/api/categories/{parent.Id}",
+            new UpsertCategoryRequest("Pai extra", otherParent!.Id),
+            JsonOptions);
+
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+    }
+
+    [Fact]
+    public async Task Unused_category_can_be_deleted()
+    {
+        var client = _factory.CreateClient(new() { HandleCookies = true });
+        var session = await BootstrapAsync(client, "ana@example.com");
+        Authorize(client, session);
+
+        var createdResponse = await client.PostAsJsonAsync(
+            "/api/categories",
+            new UpsertCategoryRequest("Categoria descartavel", null),
+            JsonOptions);
+        createdResponse.EnsureSuccessStatusCode();
+        var created = await createdResponse.Content.ReadFromJsonAsync<CategoryDto>(JsonOptions);
+        Assert.True(created!.CanDelete);
+
+        var deleted = await client.DeleteAsync($"/api/categories/{created.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        Assert.DoesNotContain(categories!, item => item.Id == created.Id);
+    }
+
+    [Fact]
+    public async Task Category_with_expense_cannot_be_deleted()
+    {
+        var client = _factory.CreateClient(new() { HandleCookies = true });
+        var session = await BootstrapAsync(client, "ana@example.com");
+        Authorize(client, session);
+
+        var createdResponse = await client.PostAsJsonAsync(
+            "/api/categories",
+            new UpsertCategoryRequest("Categoria com despesa", null),
+            JsonOptions);
+        createdResponse.EnsureSuccessStatusCode();
+        var created = await createdResponse.Content.ReadFromJsonAsync<CategoryDto>(JsonOptions);
+
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta exclusao",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        accountResponse.EnsureSuccessStatusCode();
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+
+        var expenseResponse = await client.PostAsJsonAsync("/api/transactions", new CreateManualExpenseRequest(
+            new DateOnly(2026, 1, 15),
+            10.50m,
+            account!.Id,
+            null,
+            "Despesa sintetica",
+            created!.Id), JsonOptions);
+        expenseResponse.EnsureSuccessStatusCode();
+
+        var listed = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        Assert.False(listed!.Single(item => item.Id == created.Id).CanDelete);
+
+        var blocked = await client.DeleteAsync($"/api/categories/{created.Id}");
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
     }
 
     [Fact]

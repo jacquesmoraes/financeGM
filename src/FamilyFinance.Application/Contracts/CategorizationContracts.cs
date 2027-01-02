@@ -7,7 +7,8 @@ public sealed record CategoryDto(
     Guid? ParentId,
     string Name,
     string DisplayName,
-    bool IsActive);
+    bool IsActive,
+    bool CanDelete = true);
 
 public sealed record UpsertCategoryRequest(string Name, Guid? ParentId, bool IsActive = true);
 
@@ -35,7 +36,15 @@ public sealed record UpsertCategorizationRuleRequest(
     Guid? CreditCardId = null,
     TransactionKind? KindOverride = null);
 
-public sealed record AssignCategoryRequest(Guid CategoryId, bool CreateRule = false);
+public sealed record AssignCategoryRequest(Guid CategoryId, bool CreateRule = false, bool ApplyToSimilar = false);
+
+public sealed record SimilarTransactionsDto(int OpenCount, int ClosedCount);
+
+public sealed record ExpenseLabelDto(Guid Id, string Name, string Description, bool CanDelete = true);
+
+public sealed record UpsertExpenseLabelRequest(string Name, string Description);
+
+public sealed record AssignTransactionLabelsRequest(IReadOnlyList<Guid> LabelIds, bool ApplyToSimilar = false);
 
 public sealed record AssignKindRequest(TransactionKind Kind);
 
@@ -60,7 +69,9 @@ public sealed record ReconciliationDto(
     string? LeftInstitutionName,
     string? RightAccountName,
     string? RightCardName,
-    string? RightInstitutionName);
+    string? RightInstitutionName,
+    IReadOnlyList<ExpenseLabelDto>? LeftLabels = null,
+    IReadOnlyList<ExpenseLabelDto>? RightLabels = null);
 
 public sealed record TransactionTraceDto(
     Guid TransactionId,

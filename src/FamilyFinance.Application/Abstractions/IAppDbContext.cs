@@ -41,6 +41,8 @@ public interface IAppDbContext
     DbSet<LiabilityValuation> LiabilityValuations { get; }
     DbSet<FinancialGoal> FinancialGoals { get; }
     DbSet<GoalProgress> GoalProgressEntries { get; }
+    DbSet<ExpenseLabel> ExpenseLabels { get; }
+    DbSet<TransactionExpenseLabel> TransactionExpenseLabels { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

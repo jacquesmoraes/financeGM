@@ -13,6 +13,15 @@ public sealed class UpsertCategoryRequestValidator : AbstractValidator<UpsertCat
     }
 }
 
+public sealed class UpsertExpenseLabelRequestValidator : AbstractValidator<UpsertExpenseLabelRequest>
+{
+    public UpsertExpenseLabelRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(40);
+        RuleFor(x => x.Description).NotEmpty().MaximumLength(280);
+    }
+}
+
 public sealed class UpsertCategorizationRuleRequestValidator : AbstractValidator<UpsertCategorizationRuleRequest>
 {
     public UpsertCategorizationRuleRequestValidator()

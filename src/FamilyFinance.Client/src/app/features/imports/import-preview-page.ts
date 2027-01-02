@@ -19,6 +19,7 @@ import {
 import { needsCategory } from '../../core/review';
 import { sortByLabel } from '../../core/sort-pt-br';
 import { CategoryCreateModal } from '../../shared/category-create-modal';
+import { ExpenseLabelRow } from '../../shared/expense-label-row';
 
 interface ImportPreviewDraft {
   targets: Record<string, {
@@ -40,7 +41,7 @@ interface ImportPreviewDraft {
 
 @Component({
   selector: 'app-import-preview-page',
-  imports: [ReactiveFormsModule, RouterLink, CurrencyPipe, DatePipe, CategoryCreateModal],
+  imports: [ReactiveFormsModule, RouterLink, CurrencyPipe, DatePipe, CategoryCreateModal, ExpenseLabelRow],
   templateUrl: './import-preview-page.html',
   styleUrl: './import-preview-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -563,9 +564,10 @@ export class ImportPreviewPage implements OnInit, OnDestroy {
 
     this.busy.set(true);
     try {
-      this.applyPreview(await firstValueFrom(this.api.cancelImport(preview.id)));
+      await firstValueFrom(this.api.cancelImport(preview.id));
       this.clearDraft(preview.id);
       this.error.set(null);
+      await this.router.navigate(['/importacoes']);
     } catch (err) {
       this.error.set(this.readError(err, 'Não foi possível cancelar a prévia.'));
     } finally {
@@ -581,8 +583,10 @@ export class ImportPreviewPage implements OnInit, OnDestroy {
 
     this.busy.set(true);
     try {
-      this.applyPreview(await firstValueFrom(this.api.reverseImport(preview.id)));
+      await firstValueFrom(this.api.reverseImport(preview.id));
+      this.clearDraft(preview.id);
       this.error.set(null);
+      await this.router.navigate(['/importacoes']);
     } catch (err) {
       this.error.set(this.readError(err, 'Não foi possível reverter a importação.'));
     } finally {

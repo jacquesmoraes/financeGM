@@ -74,7 +74,7 @@ O orçamento compara limites gravados com o realizado da competência. Sem valor
 
 A carteira de investimentos usa a posição vigente de cada conta e data. Uma nova posição completa da mesma conta e data só substitui a anterior com confirmação explícita. A rentabilidade usa o patrimônio financeiro e desconta aportes líquidos externos entre as datas das posições. O histórico de movimentações reconstrói lançamentos confirmados e reclassifica a natureza na leitura. A consulta da carteira não grava dados.
 
-O patrimônio líquido soma bens avaliados, saldos declarados de conta corrente e poupança, a carteira por referência e transferências em trânsito, e subtrai os passivos. A consulta histórica usa a data de referência, inclusive para cadastros depois desativados. A consulta do patrimônio não grava dados.
+O patrimônio líquido soma bens avaliados, a carteira por referência e transferências em trânsito com investimentos, e subtrai os passivos. Conta corrente e poupança não entram no total. A consulta histórica usa a data de referência, inclusive para cadastros depois desativados. A consulta do patrimônio não grava dados.
 
 As metas usam acompanhamento automático quando despesas, aportes, patrimônio ou passivos já confirmados bastam. Despesa e aporte só ficam atingidos depois da cobertura e do fechamento. Qualitativas e recorrentes ficam no acompanhamento manual até a data de referência. A consulta das metas não grava dados.
 

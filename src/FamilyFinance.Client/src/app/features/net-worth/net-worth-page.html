@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Patrimônio</h1>
-      <p class="muted">O patrimônio líquido é o total de ativos menos o total de passivos. Investimentos e saldos bancários entram por referência, sem recadastro.</p>
+      <p class="muted">O patrimônio líquido é o total de ativos menos o total de passivos. Entram investimentos e bens. Conta corrente e poupança ficam de fora, como capital de giro.</p>
     </div>
   </header>
 
@@ -22,10 +22,18 @@
       <p class="muted">{{ note }}</p>
     }
 
+    @if (data.bankCash !== null) {
+      <article class="card">
+        <p class="muted">Conta corrente e poupança</p>
+        <h2>{{ data.bankCash | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</h2>
+        <p class="muted">Saldo de uso diário. Não entra no patrimônio.</p>
+      </article>
+    }
+
     @if (!data.hasData) {
       <article class="card empty-state">
         <h2>Ainda não há patrimônio registrado</h2>
-        <p class="muted">Cadastre um bem ou um passivo, ou importe um extrato com saldo declarado e a posição de investimentos. Nenhum valor fictício é exibido.</p>
+        <p class="muted">Cadastre um bem ou um passivo, ou importe a posição de investimentos. Nenhum valor fictício é exibido.</p>
       </article>
     } @else {
       <div class="grid-3">
@@ -44,11 +52,6 @@
         <article class="card">
           <p class="muted">Total de passivos</p>
           <h2>{{ data.totalLiabilities !== null ? (data.totalLiabilities | currency:'BRL':'symbol':'1.2-2':'pt-BR') : '—' }}</h2>
-        </article>
-        <article class="card">
-          <p class="muted">Disponibilidades bancárias</p>
-          <h2>{{ data.bankCash !== null ? (data.bankCash | currency:'BRL':'symbol':'1.2-2':'pt-BR') : '—' }}</h2>
-          <p class="muted">Só contas correntes e poupança com saldo declarado</p>
         </article>
         <article class="card">
           <p class="muted">Investimentos</p>

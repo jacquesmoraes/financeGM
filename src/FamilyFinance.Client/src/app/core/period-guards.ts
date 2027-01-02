@@ -40,3 +40,8 @@ export function monthEnd(year: number, month: number): string {
   const lastDay = new Date(year, month, 0).getDate();
   return `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 }
+
+export function previousCalendarMonth(now = new Date()): { year: number; month: number } {
+  const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return { year: previous.getFullYear(), month: previous.getMonth() + 1 };
+}

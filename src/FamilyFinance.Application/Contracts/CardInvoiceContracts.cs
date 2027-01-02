@@ -28,7 +28,8 @@ public sealed record InvoicePaymentViewDto(
     string OriginalDescription,
     decimal OriginalAmount,
     decimal AllocatedToInvoice,
-    decimal UnallocatedRemainder);
+    decimal UnallocatedRemainder,
+    IReadOnlyList<ExpenseLabelDto>? Labels = null);
 
 public sealed record CreditCardInvoiceSummaryDto(
     Guid Id,

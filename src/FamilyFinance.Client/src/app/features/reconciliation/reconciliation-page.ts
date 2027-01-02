@@ -5,10 +5,11 @@ import { firstValueFrom } from 'rxjs';
 import { readApiError } from '../../core/api-error';
 import { FinanceApiService } from '../../core/finance-api.service';
 import { ReconciliationDto, ReconciliationKind, TransactionDto } from '../../core/models';
+import { ExpenseLabelRow } from '../../shared/expense-label-row';
 
 @Component({
   selector: 'app-reconciliation-page',
-  imports: [CurrencyPipe, DatePipe, FormsModule],
+  imports: [CurrencyPipe, DatePipe, FormsModule, ExpenseLabelRow],
   templateUrl: './reconciliation-page.html',
   styleUrl: './reconciliation-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -24,13 +25,19 @@ export class ReconciliationPage implements OnInit {
   readonly manualKind = signal<ReconciliationKind>('InternalTransfer');
   readonly manualAmount = signal<number | null>(null);
   readonly manualOpen = signal(false);
+  readonly showConfirmed = signal(false);
+  readonly confirmedCount = computed(() => this.items().filter((item) => item.status === 'Confirmed').length);
   readonly visibleItems = computed(() =>
-    this.items().filter((item) => item.status === 'Suggested' || item.status === 'Confirmed'),
+    this.items().filter((item) => item.status === 'Suggested' || (this.showConfirmed() && item.status === 'Confirmed')),
   );
   readonly unreconciled = computed(() => {
     const confirmed = this.items().filter((item) => item.status === 'Confirmed');
     return this.transactions().filter((transaction) => {
       if (transaction.kind !== 'Transfer' && transaction.kind !== 'InvoicePayment') {
+        return false;
+      }
+
+      if (transaction.userNote?.startsWith('Sem o outro lado')) {
         return false;
       }
 
@@ -119,6 +126,11 @@ export class ReconciliationPage implements OnInit {
 
   toggleManual(): void {
     this.manualOpen.update((open) => !open);
+  }
+
+  onShowConfirmed(event: Event): void {
+    const input = event.target;
+    this.showConfirmed.set(input instanceof HTMLInputElement && input.checked);
   }
 
   transactionLabel(item: TransactionDto): string {

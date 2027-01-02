@@ -76,9 +76,10 @@ public sealed class NetWorthTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(80m, overview.BankCash);
         Assert.Equal(170m, overview.Investments);
         Assert.Equal(200m, overview.ManualAssets);
-        Assert.Equal(450m, overview.TotalAssets);
+        Assert.Equal(370m, overview.TotalAssets);
         Assert.Equal(50m, overview.TotalLiabilities);
-        Assert.Equal(400m, overview.NetWorth);
+        Assert.Equal(320m, overview.NetWorth);
+        Assert.DoesNotContain(overview.ReferencedAssets, x => x.Source == "BankCash");
         Assert.DoesNotContain(overview.ReferencedAssets, x => x.Name == "Investimentos XP");
 
         var later = await client.PostAsJsonAsync($"/api/net-worth/assets/{asset!.Id}/valuations", new UpsertValuationRequest(
@@ -89,12 +90,12 @@ public sealed class NetWorthTests : IClassFixture<ApiFactory>, IAsyncLifetime
 
         var january = await client.GetFromJsonAsync<NetWorthOverviewDto>("/api/net-worth?asOf=2026-01-31", JsonOptions);
         var february = await client.GetFromJsonAsync<NetWorthOverviewDto>("/api/net-worth?asOf=2026-02-28", JsonOptions);
-        Assert.Equal(400m, january!.NetWorth);
-        Assert.Equal(410m, february!.NetWorth);
+        Assert.Equal(320m, january!.NetWorth);
+        Assert.Equal(330m, february!.NetWorth);
 
         var report = await client.GetFromJsonAsync<FinancialReportDto>("/api/reports/monthly?year=2026&month=1", JsonOptions);
         Assert.True(report!.NetWorth.Available);
-        Assert.Equal(400m, report.NetWorth.NetWorth);
+        Assert.Equal(320m, report.NetWorth.NetWorth);
 
         var again = await client.GetFromJsonAsync<NetWorthOverviewDto>("/api/net-worth?asOf=2026-01-31", JsonOptions);
         Assert.Equal(overview.NetWorth, again!.NetWorth);

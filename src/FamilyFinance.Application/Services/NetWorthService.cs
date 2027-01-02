@@ -77,7 +77,7 @@ public sealed class NetWorthService
         {
             return new NetWorthReportSectionDto(
                 false,
-                "Ainda não há patrimônio líquido para este período. Cadastre um bem ou um passivo, ou importe um saldo bancário ou uma posição de investimentos.",
+                "Ainda não há patrimônio líquido para este período. Cadastre um bem ou um passivo, ou importe uma posição de investimentos.",
                 null,
                 null,
                 null,
@@ -87,7 +87,7 @@ public sealed class NetWorthService
 
         return new NetWorthReportSectionDto(
             true,
-            "O patrimônio líquido usa o fim do período. Investimentos e saldos bancários entram por referência, sem recadastro.",
+            "O patrimônio líquido usa o fim do período. Investimentos entram por referência. Conta corrente e poupança não entram no total.",
             overview.TotalAssets,
             overview.TotalLiabilities,
             overview.NetWorth,
@@ -223,17 +223,17 @@ public sealed class NetWorthService
         var notes = new List<string>
         {
             "Patrimônio líquido = total de ativos − total de passivos.",
-            "Investimentos e saldos bancários entram por referência. Não recadastre esses valores como bens.",
+            "O patrimônio soma investimentos e bens. Conta corrente e poupança ficam de fora: o saldo positivo é capital de giro e o negativo será reposto.",
+            "O excedente só entra no patrimônio depois do aporte em investimentos.",
             "O caixa da conta de investimentos já entra no patrimônio financeiro da carteira e não é somado de novo como saldo bancário.",
             "Faturas de cartão não entram automaticamente. Cadastre-as como obrigação se quiser incluí-las.",
             "O patrimônio deste workspace permanece separado de qualquer ambiente empresarial."
         };
 
         var bank = await ResolveBankCashAsync(asOf, cancellationToken);
-        referenced.AddRange(bank.Items);
-        if (bank.MissingAccounts > 0)
+        if (bank.Items.Count > 0)
         {
-            notes.Add($"{bank.MissingAccounts} conta(s) corrente ou poupança ativa(s) ainda não têm saldo declarado até esta data.");
+            notes.Add("O saldo de conta corrente e poupança aparece à parte e não entra no patrimônio.");
         }
 
         var portfolio = await _investments.GetAsync(asOf, cancellationToken);
@@ -281,21 +281,20 @@ public sealed class NetWorthService
                 "Transferência em trânsito",
                 inTransit,
                 asOf,
-                "Valor já saiu de uma conta e ainda não entrou na outra. Evita queda patrimonial artificial entre as duas datas."));
-            notes.Add("Há transferência conciliada com datas diferentes nas duas contas. O valor em trânsito entra no patrimônio até a segunda ponta.");
+                "Valor já saiu ou ainda não entrou na conta de investimentos. Evita oscilação artificial do patrimônio entre as duas datas."));
+            notes.Add("Há transferência conciliada com a conta de investimentos em datas diferentes. O valor em trânsito entra no patrimônio até a segunda ponta.");
         }
 
         var manualAssets = valuedAssets.Where(x => x.Valuation is not null).Sum(x => x.Valuation!.Amount);
         var manualLiabilities = valuedLiabilities.Where(x => x.Valuation is not null).Sum(x => x.Valuation!.Amount);
         var bankCash = bank.Items.Count == 0 ? (decimal?)null : bank.Items.Sum(x => x.Amount);
-        var totalAssets = (bankCash ?? 0m) + (investments ?? 0m) + manualAssets + inTransit;
+        var totalAssets = (investments ?? 0m) + manualAssets + inTransit;
         var totalLiabilities = manualLiabilities;
-        var hasData = bankCash is not null
-            || investments is not null
+        var hasData = investments is not null
+            || inTransit != 0m
             || valuedAssets.Any(x => x.Valuation is not null)
             || valuedLiabilities.Any(x => x.Valuation is not null);
-        var partial = bank.MissingAccounts > 0
-            || missingAssetValuations > 0
+        var partial = missingAssetValuations > 0
             || missingLiabilityValuations > 0
             || portfolio.HasIncompletePositions;
         if (portfolio.HasIncompletePositions)
@@ -304,7 +303,7 @@ public sealed class NetWorthService
         }
         if (!hasData)
         {
-            notes.Add("Ainda não há bem, passivo, saldo bancário ou posição de investimentos neste workspace.");
+            notes.Add("Ainda não há bem, passivo ou posição de investimentos neste workspace.");
         }
 
         return new Composition(
@@ -589,6 +588,13 @@ public sealed class NetWorthService
 
             if (left.TransactionDate == right.TransactionDate
                 || leftAccountId == rightAccountId)
+            {
+                continue;
+            }
+
+            var leftKind = accounts[leftAccountId].Kind;
+            var rightKind = accounts[rightAccountId].Kind;
+            if (leftKind != AccountKind.Investment && rightKind != AccountKind.Investment)
             {
                 continue;
             }

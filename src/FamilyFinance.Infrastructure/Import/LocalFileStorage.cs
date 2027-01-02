@@ -55,6 +55,35 @@ public sealed class LocalFileStorage : IFileStorage, IDocumentArchive
         return Task.FromResult(stream);
     }
 
+    public Task DeleteAsync(string storagePath, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(storagePath))
+        {
+            return Task.CompletedTask;
+        }
+
+        var fullPath = Path.Combine(CurrentRoot, storagePath.Replace('/', Path.DirectorySeparatorChar));
+        if (File.Exists(fullPath))
+        {
+            File.Delete(fullPath);
+        }
+
+        var directory = Path.GetDirectoryName(fullPath);
+        while (!string.IsNullOrWhiteSpace(directory)
+            && directory.StartsWith(CurrentRoot, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(directory, CurrentRoot, StringComparison.OrdinalIgnoreCase)
+            && Directory.Exists(directory)
+            && !Directory.EnumerateFileSystemEntries(directory).Any())
+        {
+            Directory.Delete(directory);
+            directory = Path.GetDirectoryName(directory);
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task CopyToDirectoryAsync(string destinationDirectory, CancellationToken cancellationToken)
         => SnapshotToDirectoryAsync(destinationDirectory, cancellationToken);
 

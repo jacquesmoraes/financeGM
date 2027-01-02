@@ -55,6 +55,8 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
     public DbSet<LiabilityValuation> LiabilityValuations => Set<LiabilityValuation>();
     public DbSet<FinancialGoal> FinancialGoals => Set<FinancialGoal>();
     public DbSet<GoalProgress> GoalProgressEntries => Set<GoalProgress>();
+    public DbSet<ExpenseLabel> ExpenseLabels => Set<ExpenseLabel>();
+    public DbSet<TransactionExpenseLabel> TransactionExpenseLabels => Set<TransactionExpenseLabel>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -164,6 +166,12 @@ public class FamilyFinanceDbContext : IdentityDbContext<ApplicationUser, Identit
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
 
         builder.Entity<GoalProgress>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<ExpenseLabel>().HasQueryFilter(x =>
+            _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
+
+        builder.Entity<TransactionExpenseLabel>().HasQueryFilter(x =>
             _workspaceContext.WorkspaceId != null && x.WorkspaceId == _workspaceContext.WorkspaceId);
     }
 

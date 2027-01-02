@@ -183,7 +183,8 @@ public sealed class ImportReliabilityTests : IClassFixture<ApiFactory>, IAsyncLi
         Assert.Contains(results, response => response.StatusCode == HttpStatusCode.Conflict);
 
         var batches = await client.GetFromJsonAsync<List<ImportBatchSummaryDto>>("/api/imports", JsonOptions);
-        Assert.Single(batches!, batch => batch.Status == ImportBatchStatus.Preview);
+        var preview = Assert.Single(batches!, batch => batch.Status == ImportBatchStatus.Preview);
+        Assert.Contains("mesmo.csv", preview.FileNames);
     }
 
     private async Task<HttpClient> AuthenticatedClientAsync()

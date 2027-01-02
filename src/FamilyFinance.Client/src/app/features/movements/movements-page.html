@@ -2,8 +2,9 @@
   <header class="page-header">
     <div>
       <h1>Movimentações</h1>
-      <p class="muted">As datas filtram o dia do lançamento. A competência filtra o mês da despesa ou da fatura, sem puxar o mês inteiro quando o intervalo de datas é parcial.</p>
-      <p class="muted">A natureza pode ser corrigida aqui mesmo depois que o lançamento sair das pendências.</p>
+      <details><summary>Como usar os filtros</summary>
+        <p class="muted">As datas filtram o dia do lançamento. A competência limita o mês da despesa ou fatura dentro desse período. Clique na descrição para alterar a natureza ou consultar o documento.</p>
+      </details>
     </div>
     <div class="header-actions">
       <button class="btn btn-primary" type="button" (click)="toggleManualForm()">Nova despesa</button>
@@ -49,71 +50,79 @@
     </form>
   }
 
-  <form class="card filters" [formGroup]="form" (ngSubmit)="reload()">
-    <label>De
-      <input type="date" formControlName="from">
-    </label>
-    <label>Até
-      <input type="date" formControlName="to">
-    </label>
-    <label>Competência
-      <input type="month" formControlName="competenceMonth">
-    </label>
-    <label>Busca
-      <input type="search" formControlName="search" placeholder="Descrição">
-    </label>
-    <label>Titular
-      <select formControlName="holderUserId">
-        <option value="">Todos</option>
-        @for (member of members(); track member.userId) {
-          <option [value]="member.userId">{{ member.displayName }}</option>
+  <form class="card stack" [formGroup]="form" (ngSubmit)="reload()">
+    <div class="toolbar">
+      <label>Mês do lançamento<input #month type="month" [value]="periodMonth()" (change)="setMonth(month.value)"></label>
+      <label class="search">Busca<input type="search" formControlName="search" placeholder="Buscar descrição"></label>
+      <button type="button" class="btn btn-ghost" [attr.aria-expanded]="filtersOpen()" (click)="filtersOpen.set(!filtersOpen())">Filtros {{ filtersOpen() ? '−' : '+' }}</button>
+      <button type="submit" class="btn btn-primary">Aplicar</button>
+    </div>
+    @if (filtersOpen()) {
+      <div class="filters">
+        <label>De<input type="date" formControlName="from"></label>
+        <label>Até<input type="date" formControlName="to"></label>
+        <label>Competência<input type="month" formControlName="competenceMonth"></label>
+        <label>Titular
+          <select formControlName="holderUserId">
+            <option value="">Todos</option>
+            @for (member of members(); track member.userId) {
+              <option [value]="member.userId">{{ member.displayName }}</option>
+            }
+          </select>
+        </label>
+        <label>Instituição
+          <select formControlName="institutionId">
+            <option value="">Todas</option>
+            @for (institution of institutions(); track institution.id) {
+              <option [value]="institution.id">{{ institution.name }}</option>
+            }
+          </select>
+        </label>
+        <label>Conta
+          <select formControlName="accountId">
+            <option value="">Todas</option>
+            @for (account of accounts(); track account.id) {
+              <option [value]="account.id">{{ account.name }}</option>
+            }
+          </select>
+        </label>
+        <label>Cartão
+          <select formControlName="creditCardId">
+            <option value="">Todos</option>
+            @for (card of cards(); track card.id) {
+              <option [value]="card.id">{{ card.name }}</option>
+            }
+          </select>
+        </label>
+        <label>Categoria
+          <select formControlName="categoryId">
+            <option value="">Todas</option>
+            @for (category of categories(); track category.id) {
+              <option [value]="category.id">{{ category.displayName }}</option>
+            }
+          </select>
+        </label>
+        <label>Tipo
+          <select formControlName="kind">
+            @for (kind of kinds; track kind.label) {
+              <option [value]="kind.value">{{ kind.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="check">
+          <input type="checkbox" formControlName="pendingOnly">
+          Só pendências
+        </label>
+      </div>
+    }
+    @if (chips().length || (periodMonth() && filtersOpen())) {
+      <div class="header-actions">
+        @for (chip of chips(); track chip.key) {
+          <button class="label-chip" type="button" (click)="removeFilter(chip.key)">{{ chip.text }} ×</button>
         }
-      </select>
-    </label>
-    <label>Instituição
-      <select formControlName="institutionId">
-        <option value="">Todas</option>
-        @for (institution of institutions(); track institution.id) {
-          <option [value]="institution.id">{{ institution.name }}</option>
-        }
-      </select>
-    </label>
-    <label>Conta
-      <select formControlName="accountId">
-        <option value="">Todas</option>
-        @for (account of accounts(); track account.id) {
-          <option [value]="account.id">{{ account.name }}</option>
-        }
-      </select>
-    </label>
-    <label>Cartão
-      <select formControlName="creditCardId">
-        <option value="">Todos</option>
-        @for (card of cards(); track card.id) {
-          <option [value]="card.id">{{ card.name }}</option>
-        }
-      </select>
-    </label>
-    <label>Categoria
-      <select formControlName="categoryId">
-        <option value="">Todas</option>
-        @for (category of categories(); track category.id) {
-          <option [value]="category.id">{{ category.displayName }}</option>
-        }
-      </select>
-    </label>
-    <label>Tipo
-      <select formControlName="kind">
-        @for (kind of kinds; track kind.label) {
-          <option [value]="kind.value">{{ kind.label }}</option>
-        }
-      </select>
-    </label>
-    <label class="check">
-      <input type="checkbox" formControlName="pendingOnly">
-      Só pendências
-    </label>
-    <button class="btn btn-primary" type="submit">Filtrar</button>
+        <button type="button" class="plain" (click)="removeFilter()">Limpar filtros</button>
+      </div>
+    }
   </form>
 
   @if (error()) {
@@ -126,72 +135,48 @@
       <p class="muted">Importe um OFX, CSV, XLSX ou PDF, revise a prévia e confirme. Ajuste o período se os lançamentos forem de outro mês.</p>
     </article>
   } @else {
-    <article class="card table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Data</th>
-            <th>Descrição</th>
-            <th>Origem</th>
-            <th>Natureza</th>
-            <th>Categoria</th>
-            <th>Documento</th>
-            <th>Valor</th>
-            <th></th>
-          </tr>
-        </thead>
+    <article class="card ledger-wrap">
+      <table class="ledger">
+        <thead><tr><th>Data</th><th>Lançamento</th><th>Categoria</th><th class="value">Valor</th><th aria-label="Ações"></th></tr></thead>
         <tbody>
           @for (item of transactions(); track item.id) {
             <tr>
-              <td>
-                {{ item.transactionDate | date:'dd/MM/yyyy' }}
-                @if (item.creditCardId) {
-                  <div class="muted">Fatura {{ item.competenceMonth }}</div>
-                }
+              <td class="when">{{ item.transactionDate | date:(shortDate() ? 'dd/MM' : 'dd/MM/yyyy') }}</td>
+              <td class="description">
+                <button class="plain entry-title" type="button" (click)="showTrace(item, drawer)" [title]="item.originalDescription">{{ item.originalDescription }}</button>
+                <div class="entry-meta">{{ item.accountName || item.creditCardName || 'Sem origem' }} · {{ kindLabel(item.kind) }}</div>
+                @if (item.awaitingStatement) { <span class="pill pill-warn">Aguardando extrato</span> }
+                <app-expense-label-row [labels]="item.labels" />
               </td>
-              <td>
-                <button class="btn btn-ghost" type="button" (click)="showTrace(item)">{{ item.originalDescription }}</button>
-                @if (item.awaitingStatement) {
-                  <div class="muted">{{ item.userNote || item.originalDescription }}</div>
-                  <span class="pill pill-warn">Aguardando extrato</span>
-                }
-              </td>
-              <td>{{ item.accountName || item.creditCardName || '—' }}</td>
-              <td>
-                <div class="kind-cell">
-                  <span>{{ kindLabel(item.kind) }}</span>
-                  <button
-                    class="btn btn-ghost"
-                    type="button"
-                    [disabled]="saving()"
-                    [attr.aria-label]="'Alterar natureza de ' + item.originalDescription"
-                    (click)="openKindModal(item)">
-                    Alterar
+              <td class="classification">
+                @if (editing() === item.id) {
+                  <div class="stack">
+                    <div class="category-cell">
+                      <select aria-label="Categoria" [ngModel]="selected()[item.id]" (ngModelChange)="chooseCategory(item.id, $event)" [disabled]="saving()">
+                        <option value="" disabled>Selecione</option>
+                        @for (category of categories(); track category.id) {
+                          <option [value]="category.id">{{ category.displayName }}</option>
+                        }
+                      </select>
+                      <button class="btn-icon" type="button" [disabled]="saving()" aria-label="Nova categoria" (click)="openCategoryModal(item.id)">+</button>
+                    </div>
+                    <label class="check"><input type="checkbox" [ngModel]="!!createRule()[item.id]" (ngModelChange)="toggleRule(item.id, $event)">Criar regra</label>
+                    <div class="header-actions">
+                      <button class="btn btn-primary" [disabled]="saving() || !selected()[item.id]" (click)="saveCategory(item)">Salvar</button>
+                      <button class="btn btn-ghost" [disabled]="saving()" (click)="editing.set(null)">Cancelar</button>
+                    </div>
+                  </div>
+                } @else {
+                  <button class="plain category" [disabled]="saving()" (click)="editCategory(item)" [attr.aria-label]="'Editar categoria de ' + item.originalDescription">
+                    @if (!item.categoryId && needsCategory(item.kind)) {
+                      <span class="pill pill-warn">Sem categoria</span>
+                    } @else { {{ item.categoryName || 'Sem categoria' }} }
+                    <span aria-hidden="true">⌄</span>
                   </button>
-                </div>
-              </td>
-              <td>
-                <div class="category-cell">
-                  <select [ngModel]="selected()[item.id] || item.categoryId || ''" [disabled]="saving()" (ngModelChange)="setCategory(item.id, $event)">
-                    <option value="">Pendente</option>
-                    @for (category of categories(); track category.id) {
-                      <option [value]="category.id">{{ category.displayName }}</option>
-                    }
-                  </select>
-                  <button class="btn-icon" type="button" [disabled]="saving()" aria-label="Nova categoria" (click)="openCategoryModal(item.id)">+</button>
-                </div>
-                <label class="check">
-                  <input type="checkbox" [ngModel]="!!createRule()[item.id]" [disabled]="saving()" (ngModelChange)="setCreateRule(item.id, $event)">
-                  Criar regra
-                </label>
-              </td>
-              <td>{{ item.originalFileName || '—' }}</td>
-              <td>{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
-              <td>
-                @if (item.isManual && item.awaitingStatement) {
-                  <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="deleteManual(item)">Desfazer</button>
                 }
               </td>
+              <td class="value money" [class.positive]="item.direction === 'Inflow'">{{ item.direction === 'Inflow' ? '+' : '−' }}{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+              <td class="more"><button class="plain" [attr.aria-label]="'Detalhes e ações de ' + item.originalDescription" (click)="showTrace(item, drawer)">•••</button></td>
             </tr>
           }
         </tbody>
@@ -199,18 +184,36 @@
     </article>
   }
 
-  @if (trace(); as item) {
-    <article class="card stack">
-      <h2>Rastreabilidade</h2>
-      <p>Documento: {{ item.originalFileName || 'não informado' }}</p>
-      <p>Parser: {{ item.parserId || 'não informado' }}</p>
-      <p>Categoria: {{ item.categoryName || 'pendente' }}</p>
-      <p>Origem da categoria: {{ item.categorizationSource }}</p>
-      @if (item.importBatchId) {
-        <a [routerLink]="['/importacoes', item.importBatchId]">Abrir importação</a>
-      }
-    </article>
-  }
+  <dialog #drawer aria-label="Detalhes da movimentação" (close)="details.set(null)" (click)="$event.target === drawer && drawer.close()">
+    @if (details(); as item) {
+      <div class="drawer-body stack">
+        <header class="list-item"><strong>Detalhes da movimentação</strong><button class="btn btn-ghost" aria-label="Fechar" (click)="drawer.close()">×</button></header>
+        <h2>{{ item.originalDescription }}</h2>
+        <strong class="money" [class.positive]="item.direction === 'Inflow'">{{ item.direction === 'Inflow' ? '+' : '−' }}{{ item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+        <span class="muted">{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.accountName || item.creditCardName }}</span>
+        <div class="list-item">Competência <strong>{{ item.competenceMonth }}</strong></div>
+        <div class="list-item">Natureza <button class="btn btn-ghost" [disabled]="saving()" (click)="drawer.close(); openKindModal(item)">{{ kindLabel(item.kind) }} · Alterar</button></div>
+        <div class="list-item">Categoria <button class="btn btn-ghost" [disabled]="saving()" (click)="drawer.close(); editCategory(item)">{{ item.categoryName || 'Selecionar' }} · Editar</button></div>
+        <div class="list-item">
+          <div>Etiquetas<app-expense-label-row [labels]="item.labels" /></div>
+          <button class="btn btn-ghost" [disabled]="saving()" (click)="drawer.close(); openLabelModal(item)">Gerenciar</button>
+        </div>
+        @if (item.userNote && item.userNote !== item.originalDescription) { <p>{{ item.userNote }}</p> }
+        <details>
+          <summary>Rastreabilidade</summary>
+          @if (trace(); as data) {
+            <p>Documento · {{ data.originalFileName || 'Não informado' }}</p>
+            <p>Parser · {{ data.parserId || 'Não informado' }}</p>
+            <p>Origem da categoria · {{ data.categorizationSource }}</p>
+            @if (data.importBatchId) { <a [routerLink]="['/importacoes', data.importBatchId]">Abrir importação</a> }
+          } @else { <p>{{ traceError() || 'Carregando…' }}</p> }
+        </details>
+        @if (item.isManual && item.awaitingStatement) {
+          <button class="btn btn-ghost" [disabled]="saving()" (click)="drawer.close(); deleteManual(item)">Desfazer despesa manual</button>
+        }
+      </div>
+    }
+  </dialog>
 
   <app-category-create-modal
     [open]="!!categoryModalRow()"
@@ -223,4 +226,20 @@
     [transaction]="kindModalItem()"
     (closed)="closeKindModal()"
     (saved)="onKindSaved()" />
+
+  <app-similar-category-modal
+    [open]="!!similarPrompt()"
+    [openCount]="similarPrompt()?.similar?.openCount ?? 0"
+    [closedCount]="similarPrompt()?.similar?.closedCount ?? 0"
+    (onlyThis)="applySimilarChoice(false)"
+    (allSimilar)="applySimilarChoice(true)"
+    (cancelled)="cancelSimilarPrompt()" />
+
+  <app-expense-label-modal
+    [open]="!!labelModalItem()"
+    [transaction]="labelModalItem()"
+    [labels]="labels()"
+    (closed)="closeLabelModal()"
+    (labelsChanged)="onLabelsChanged($event)"
+    (assigned)="onLabelsAssigned()" />
 </section>

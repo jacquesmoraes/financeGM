@@ -281,7 +281,8 @@ public sealed class DocumentCoverageService
                     ? confirmation?.Reason
                     : invoiceDocument is null
                         ? "A fatura da competência ainda não está conferida."
-                        : "A fatura foi importada, mas o total declarado ainda não fecha com os lançamentos. Confirme a cobertura depois de conferir o total."
+                        : "A fatura foi importada, mas o total declarado ainda não fecha com os lançamentos. Confirme a cobertura depois de conferir o total.",
+                HasCoverageConfirmation = confirmation is not null
             };
         }
 
@@ -309,7 +310,8 @@ public sealed class DocumentCoverageService
                     ? confirmation?.Reason
                     : recognizedIncomplete
                         ? "A posição deste mês está incompleta. Valide a seção não reconhecida ou confirme a cobertura com justificativa."
-                        : "A posição do mês ainda não foi confirmada."
+                        : "A posição do mês ainda não foi confirmada.",
+                HasCoverageConfirmation = confirmation is not null
             };
         }
 
@@ -329,7 +331,8 @@ public sealed class DocumentCoverageService
                 ? confirmation?.Reason
                 : present is null
                     ? "Ainda não há documento confirmado para esta fonte."
-                    : "O documento não declara o mês inteiro. Confirme a cobertura ou envie o período complementar."
+                    : "O documento não declara o mês inteiro. Confirme a cobertura ou envie o período complementar.",
+            HasCoverageConfirmation = confirmation is not null
         };
     }
 
@@ -518,4 +521,5 @@ public sealed record ExpectedSourceState(
     bool Covered,
     Guid? ImportedDocumentId,
     Guid? ImportBatchId,
-    string? CoverageNote);
+    string? CoverageNote,
+    bool HasCoverageConfirmation = false);

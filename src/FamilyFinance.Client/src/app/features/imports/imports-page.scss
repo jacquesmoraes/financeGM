@@ -2,6 +2,14 @@ a.list-item {
   text-decoration: none;
 }
 
+.history-meta {
+  overflow-wrap: anywhere;
+}
+
+.file-names {
+  font-size: 0.78rem;
+}
+
 .field {
   display: grid;
   gap: 0.3rem;
@@ -57,4 +65,28 @@ a.list-item {
 
 .form-actions .btn {
   min-width: 9.5rem;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.85rem;
+}
+
+.history-head h2 {
+  margin: 0;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+}
+
+.check input {
+  width: auto;
 }

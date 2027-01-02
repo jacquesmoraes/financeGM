@@ -28,6 +28,13 @@ public sealed class CategoriesController : ControllerBase
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<CategoryDto>> Update(Guid id, UpsertCategoryRequest request, CancellationToken cancellationToken)
         => Ok(await _categories.UpdateCategoryAsync(id, request, cancellationToken));
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        await _categories.DeleteCategoryAsync(id, cancellationToken);
+        return NoContent();
+    }
 }
 
 [ApiController]

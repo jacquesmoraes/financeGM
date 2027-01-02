@@ -1,4 +1,6 @@
 using FamilyFinance.Application.Abstractions;
+using FamilyFinance.Application.Common;
+using FamilyFinance.Application.Contracts;
 using FamilyFinance.Core.Cards;
 using FamilyFinance.Core.Categorization;
 using FamilyFinance.Core.Entities;
@@ -144,7 +146,12 @@ public sealed class CategorizationService
         if (DescriptionNormalizer.IsUsableLearningKey(learningKey))
         {
             var merchants = await _db.Merchants.ToListAsync(cancellationToken);
-            var merchant = merchants.FirstOrDefault(x => DescriptionNormalizer.StableKey(x.NormalizedName) == learningKey);
+            var (merchant, duplicates) = MerchantLearning.Resolve(merchants, learningKey);
+            foreach (var duplicate in duplicates)
+            {
+                _db.Merchants.Remove(duplicate);
+            }
+
             if (merchant is null)
             {
                 _db.Merchants.Add(new Merchant
@@ -202,6 +209,61 @@ public sealed class CategorizationService
                 existing.KindOverride = ResolvedKind(transaction.Kind);
                 existing.UpdatedAt = DateTimeOffset.UtcNow;
             }
+        }
+    }
+
+    public async Task<SimilarTransactionsDto> CountSimilarTransactionsAsync(
+        Transaction transaction,
+        CancellationToken cancellationToken)
+    {
+        var matches = await FindSimilarTransactionsAsync(transaction, transaction.CategoryId, cancellationToken);
+        var closedMonths = await ClosedMonthsAsync(cancellationToken);
+        return new SimilarTransactionsDto(
+            matches.Count(item => !closedMonths.Contains(item.CompetenceMonth)),
+            matches.Count(item => closedMonths.Contains(item.CompetenceMonth)));
+    }
+
+    public async Task<int> CountSimilarByDescriptionAsync(Transaction transaction, CancellationToken cancellationToken)
+        => (await FindSimilarByDescriptionAsync(transaction, cancellationToken)).Count;
+
+    public async Task<List<Transaction>> FindSimilarByDescriptionAsync(
+        Transaction transaction,
+        CancellationToken cancellationToken)
+    {
+        var learningKey = LearningKey(transaction);
+        if (!DescriptionNormalizer.IsUsableLearningKey(learningKey))
+        {
+            return [];
+        }
+
+        var candidates = await _db.Transactions
+            .Where(x => !x.IsReversed && x.Id != transaction.Id)
+            .ToListAsync(cancellationToken);
+        return candidates.Where(item => LearningKey(item) == learningKey).ToList();
+    }
+
+    public async Task ApplyCategoryToSimilarAsync(
+        Transaction transaction,
+        Guid? previousCategoryId,
+        Guid categoryId,
+        CancellationToken cancellationToken)
+    {
+        var closedMonths = await ClosedMonthsAsync(cancellationToken);
+        var matches = (await FindSimilarTransactionsAsync(transaction, previousCategoryId, cancellationToken))
+            .Where(item => !closedMonths.Contains(item.CompetenceMonth))
+            .ToList();
+        foreach (var match in matches)
+        {
+            match.CategoryId = categoryId;
+            match.CategoryConfidence = 1m;
+            match.CategorizationSource = CategorizationSource.Manual;
+            match.ReviewStatus = match.Kind == TransactionKind.Other ? ReviewStatus.Pending : ReviewStatus.Confirmed;
+            match.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        if (matches.Count > 0)
+        {
+            await SyncLinkedImportRecordsAsync(matches, cancellationToken);
         }
     }
 
@@ -503,6 +565,29 @@ public sealed class CategorizationService
             rule.AccountId,
             rule.CreditCardId,
             rule.KindOverride);
+
+    private async Task<List<Transaction>> FindSimilarTransactionsAsync(
+        Transaction transaction,
+        Guid? previousCategoryId,
+        CancellationToken cancellationToken)
+    {
+        var learningKey = LearningKey(transaction);
+        if (!DescriptionNormalizer.IsUsableLearningKey(learningKey))
+        {
+            return [];
+        }
+
+        var candidates = await _db.Transactions
+            .Where(x => !x.IsReversed && x.Id != transaction.Id)
+            .ToListAsync(cancellationToken);
+        return candidates
+            .Where(item => LearningKey(item) == learningKey)
+            .Where(item => item.CategoryId == previousCategoryId || item.CategoryId is null)
+            .ToList();
+    }
+
+    private static string LearningKey(Transaction transaction)
+        => DescriptionNormalizer.StableKey(InstallmentParser.Stem(transaction.NormalizedDescription));
 
     private async Task<HashSet<string>> ClosedMonthsAsync(CancellationToken cancellationToken)
         => (await _db.MonthlyCloses

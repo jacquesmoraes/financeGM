@@ -26,6 +26,7 @@ public sealed class ReportService
     private readonly InvestmentPortfolioService _investments;
     private readonly NetWorthService _netWorth;
     private readonly GoalService _goals;
+    private readonly ExpenseLabelService _labels;
 
     public ReportService(
         IAppDbContext db,
@@ -36,7 +37,8 @@ public sealed class ReportService
         BudgetService budget,
         InvestmentPortfolioService investments,
         NetWorthService netWorth,
-        GoalService goals)
+        GoalService goals,
+        ExpenseLabelService labels)
     {
         _db = db;
         _currentUser = currentUser;
@@ -47,6 +49,7 @@ public sealed class ReportService
         _investments = investments;
         _netWorth = netWorth;
         _goals = goals;
+        _labels = labels;
     }
 
     public Task<FinancialReportDto> GetMonthlyAsync(int? year, int? month, string? view, CancellationToken cancellationToken)
@@ -180,7 +183,7 @@ public sealed class ReportService
             : investments.Note);
         var netWorth = await _netWorth.GetReportSectionAsync(year, month, cancellationToken);
         notes.Add(netWorth.Available
-            ? "O patrimônio líquido do relatório usa o fim do período e soma bens, saldos bancários e investimentos por referência."
+            ? "O patrimônio líquido do relatório usa o fim do período e soma bens e investimentos por referência. Conta corrente e poupança não entram no total."
             : netWorth.Note);
         var goals = await _goals.GetReportSectionAsync(year, month, cancellationToken);
         notes.Add(goals.Available
@@ -249,6 +252,9 @@ public sealed class ReportService
         var cards = await _db.CreditCards.Where(x => cardIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
         var categories = await _db.Categories.Where(x => categoryIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
         var documents = await _db.ImportedDocuments.Where(x => documentIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.OriginalFileName, cancellationToken);
+        var labelsByTransaction = await _labels.MapByTransactionIdsAsync(
+            transactions.Select(x => x.Id).ToList(),
+            cancellationToken);
 
         return transactions.Select(item => new ReportTraceLineDto(
             item.Id,
@@ -268,7 +274,8 @@ public sealed class ReportService
             item.ImportedDocumentId,
             item.ImportedDocumentId is Guid documentId && documents.TryGetValue(documentId, out var fileName) ? fileName : null,
             item.ImportRecordId,
-            item.ImportBatchId)).ToList();
+            item.ImportBatchId,
+            ExpenseLabelService.LabelsFor(labelsByTransaction, item.Id))).ToList();
     }
 
     private static string ToCsv(IReadOnlyList<ReportTraceLineDto> lines)

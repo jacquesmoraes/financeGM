@@ -109,4 +109,6 @@ public interface IFileStorage
     Task<string> SaveAsync(Guid workspaceId, Guid batchId, Guid documentId, string extension, Stream content, CancellationToken cancellationToken);
 
     Task<Stream> OpenReadAsync(string storagePath, CancellationToken cancellationToken);
+
+    Task DeleteAsync(string storagePath, CancellationToken cancellationToken);
 }

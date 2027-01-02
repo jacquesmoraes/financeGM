@@ -35,4 +35,11 @@ public sealed class MonthlyCloseController : ControllerBase
         ConfirmCoverageRequest request,
         CancellationToken cancellationToken)
         => Ok(await _closes.ConfirmCoverageAsync(competenceMonth, request, cancellationToken));
+
+    [HttpPost("{competenceMonth}/revert-coverage")]
+    public async Task<ActionResult<MonthlyCloseDto>> RevertCoverage(
+        string competenceMonth,
+        RevertCoverageRequest request,
+        CancellationToken cancellationToken)
+        => Ok(await _closes.RevertCoverageAsync(competenceMonth, request, cancellationToken));
 }

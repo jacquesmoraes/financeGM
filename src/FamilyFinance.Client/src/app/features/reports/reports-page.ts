@@ -9,12 +9,13 @@ import { FinanceApiService } from '../../core/finance-api.service';
 import { FinancialReportDto } from '../../core/models';
 import { GeneratedReportFilter, sameGeneratedReport } from '../../core/period-guards';
 import { ThemeService } from '../../core/theme.service';
+import { ExpenseLabelRow } from '../../shared/expense-label-row';
 import { ChartPanel } from '../shared/chart-panel';
 import { chartPalette, monthLabel } from '../shared/chart-theme';
 
 @Component({
   selector: 'app-reports-page',
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, ReactiveFormsModule, RouterLink, ChartPanel],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, ReactiveFormsModule, RouterLink, ChartPanel, ExpenseLabelRow],
   templateUrl: './reports-page.html',
   styleUrl: './reports-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

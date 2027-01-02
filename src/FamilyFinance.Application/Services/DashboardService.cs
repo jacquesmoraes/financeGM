@@ -64,6 +64,7 @@ public sealed class DashboardService
         var contributions = await CalculateContributionsAsync(period, filter, useCompetence, accounts, cards, cancellationToken);
         var hasTransactions = currentItems.Count > 0;
         var balances = await ResolveBalancesAsync(period, filter, accounts, today, cancellationToken);
+        var checking = await ResolveCheckingAccountsAsync(period, history, filter, accounts, cashItems, historyItems, useCompetence, today, cancellationToken);
         var invoiceMonths = period.MonthsCovered().Select(month => $"{month.Year:D4}-{month.Month:D2}").ToList();
         var invoiceApplies = _invoices.InvoiceTotalApplies(filter) && useCompetence && period.CoversWholeMonths;
         var invoiceTotal = invoiceApplies
@@ -133,7 +134,9 @@ public sealed class DashboardService
             missingDocuments,
             invoiceApplies,
             true,
-            PeriodLabel(period, useCompetence, explicitDateRange));
+            PeriodLabel(period, useCompetence, explicitDateRange),
+            checking.Accounts,
+            checking.History);
     }
 
     public async Task<ExpensesAnalysisDto> GetExpensesAsync(string? competenceMonth, DashboardFilter filter, CancellationToken cancellationToken)
@@ -439,6 +442,149 @@ public sealed class DashboardService
         return false;
     }
 
+    private async Task<CheckingAccountsSnapshot> ResolveCheckingAccountsAsync(
+        PeriodRange period,
+        PeriodRange history,
+        DashboardFilter filter,
+        IReadOnlyList<FinancialAccount> accounts,
+        IReadOnlyList<MovementSlice> cashItems,
+        IReadOnlyList<MovementSlice> historyItems,
+        bool useCompetence,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        if (filter.CreditCardId is not null)
+        {
+            return CheckingAccountsSnapshot.Empty;
+        }
+
+        var eligible = EligibleCheckingAccounts(accounts, filter);
+        if (eligible.Count == 0)
+        {
+            return CheckingAccountsSnapshot.Empty;
+        }
+
+        var eligibleIds = eligible.Select(x => x.Id).ToList();
+        var confirmedBatchIds = await _db.ImportBatches
+            .Where(x => x.Status == ImportBatchStatus.Confirmed)
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
+        var documents = await _db.ImportedDocuments
+            .Where(x => confirmedBatchIds.Contains(x.ImportBatchId)
+                && x.AccountId != null
+                && eligibleIds.Contains(x.AccountId.Value)
+                && x.DocumentType == FinancialDocumentType.BankStatement
+                && (x.ClosingBalance != null || x.AvailableBalance != null))
+            .ToListAsync(cancellationToken);
+
+        var asOf = period.To < today ? period.To : today;
+        var accountRows = eligible
+            .OrderBy(x => x.Name)
+            .Select(account =>
+            {
+                var document = SelectStatement(documents, account.Id, period, asOf);
+                var slices = cashItems.Where(x => x.AccountId == account.Id).ToList();
+                return new CheckingAccountBalanceDto(
+                    account.Id,
+                    account.Name,
+                    document?.ClosingBalance ?? document?.AvailableBalance,
+                    document?.ClosingBalanceDate,
+                    document?.CoverageEndDate,
+                    FinancialTotals.AccountCashInflow(slices),
+                    FinancialTotals.AccountCashOutflow(slices),
+                    FinancialTotals.AccountCashMovement(slices));
+            })
+            .ToList();
+
+        var monthly = MonthlySeries(history, historyItems, useCompetence);
+        var historyPoints = history.MonthsCovered()
+            .Select(month =>
+            {
+                var monthStart = new DateOnly(month.Year, month.Month, 1);
+                var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+                var monthPeriod = new PeriodRange(monthStart, monthEnd < history.To ? monthEnd : history.To);
+                var monthAsOf = monthPeriod.To < today ? monthPeriod.To : today;
+                var closings = eligible
+                    .Select(account => SelectStatement(documents, account.Id, monthPeriod, monthAsOf))
+                    .Where(document => document is not null)
+                    .Select(document => document!.ClosingBalance ?? document.AvailableBalance)
+                    .Where(amount => amount is not null)
+                    .Select(amount => amount!.Value)
+                    .ToList();
+                var point = monthly.First(x => x.Year == month.Year && x.Month == month.Month);
+                return new CheckingBalanceHistoryPointDto(
+                    month.Year,
+                    month.Month,
+                    point.Income - point.Expenses,
+                    closings.Count == 0 ? null : closings.Sum());
+            })
+            .ToList();
+
+        return new CheckingAccountsSnapshot(accountRows, historyPoints);
+    }
+
+    private static List<FinancialAccount> EligibleCheckingAccounts(
+        IReadOnlyList<FinancialAccount> accounts,
+        DashboardFilter filter)
+    {
+        var eligible = accounts
+            .Where(x => x.IsActive && (x.Kind == AccountKind.Checking || x.Kind == AccountKind.Savings))
+            .ToList();
+        if (filter.AccountId is Guid accountId)
+        {
+            eligible = eligible.Where(x => x.Id == accountId).ToList();
+        }
+
+        if (filter.InstitutionId is Guid institutionId)
+        {
+            eligible = eligible.Where(x => x.InstitutionId == institutionId).ToList();
+        }
+
+        if (filter.HolderUserId is Guid holderId)
+        {
+            eligible = eligible.Where(x => x.Ownership == AccountOwnership.Joint || x.OwnerUserId == holderId).ToList();
+        }
+
+        return eligible;
+    }
+
+    private static ImportedDocument? SelectStatement(
+        IReadOnlyList<ImportedDocument> documents,
+        Guid accountId,
+        PeriodRange period,
+        DateOnly asOf)
+    {
+        var accountDocs = documents.Where(x => x.AccountId == accountId).ToList();
+        var covering = accountDocs
+            .Where(x => CoversPeriod(x, period))
+            .OrderByDescending(x => x.CoverageEndDate ?? x.ClosingBalanceDate)
+            .ThenByDescending(x => x.CreatedAt)
+            .FirstOrDefault();
+        if (covering is not null)
+        {
+            return covering;
+        }
+
+        return accountDocs
+            .Where(x => x.ClosingBalanceDate != null && x.ClosingBalanceDate <= asOf)
+            .OrderByDescending(x => x.CoverageEndDate ?? x.ClosingBalanceDate)
+            .ThenByDescending(x => x.ClosingBalanceDate)
+            .ThenByDescending(x => x.CreatedAt)
+            .FirstOrDefault();
+    }
+
+    private static bool CoversPeriod(ImportedDocument document, PeriodRange period)
+    {
+        if (document.CoverageEndDate is DateOnly end)
+        {
+            return end >= period.From && end <= period.To;
+        }
+
+        return document.ClosingBalanceDate is DateOnly closing
+            && closing >= period.From
+            && closing <= period.To;
+    }
+
     private async Task<BalanceSnapshot> ResolveBalancesAsync(
         PeriodRange period,
         DashboardFilter filter,
@@ -451,7 +597,9 @@ public sealed class DashboardService
             return BalanceSnapshot.Unavailable;
         }
 
-        var eligible = accounts.Where(x => x.IsActive).ToList();
+        var eligible = accounts
+            .Where(x => x.IsActive && (x.Kind == AccountKind.Checking || x.Kind == AccountKind.Savings))
+            .ToList();
         if (filter.AccountId is Guid accountId)
         {
             eligible = eligible.Where(x => x.Id == accountId).ToList();
@@ -579,6 +727,7 @@ public sealed class DashboardService
                 ? "Receitas, despesas, resultado, categorias e o gráfico mensal usam a competência gravada. A data original da compra permanece no lançamento."
                 : "Este recorte usa a data original do lançamento. Um intervalo de datas não inclui o mês inteiro da fatura.",
             "A movimentação de caixa soma entradas e saídas confirmadas nas contas, inclusive pagamento de fatura, e não substitui o resultado por competência.",
+            "O bloco de contas correntes mostra o saldo declarado de cada conta no período. Esse saldo não é o resultado do mês.",
             "O comprometimento futuro é a posição atual das parcelas projetadas dos cartões filtrados, independente do período escolhido."
         };
 
@@ -607,7 +756,7 @@ public sealed class DashboardService
         }
         else if (balances.ReferenceDate is DateOnly reference)
         {
-            notes.Add($"O saldo usa a data de referência {reference:dd/MM/yyyy}.");
+            notes.Add($"O saldo da conta corrente ou poupança usa a data de referência {reference:dd/MM/yyyy} e não entra no patrimônio.");
         }
 
         notes.Add("Aportes líquidos usam dinheiro novo destinado às contas de investimento menos os resgates externos. Aplicações, resgates para o saldo da corretora, rendimentos e transferências entre contas de investimento não entram como novo aporte.");
@@ -685,5 +834,12 @@ public sealed class DashboardService
         int AccountsWithAvailable)
     {
         public static BalanceSnapshot Unavailable { get; } = new(null, null, null, "Unavailable", 0, 0);
+    }
+
+    private sealed record CheckingAccountsSnapshot(
+        IReadOnlyList<CheckingAccountBalanceDto> Accounts,
+        IReadOnlyList<CheckingBalanceHistoryPointDto> History)
+    {
+        public static CheckingAccountsSnapshot Empty { get; } = new([], []);
     }
 }

@@ -15,19 +15,22 @@ public sealed class ReconciliationService
     private readonly IAuditService _audit;
     private readonly InvoiceService _invoices;
     private readonly ContributionReviewService _contributions;
+    private readonly ExpenseLabelService _labels;
 
     public ReconciliationService(
         IAppDbContext db,
         ICurrentUser currentUser,
         IAuditService audit,
         InvoiceService invoices,
-        ContributionReviewService contributions)
+        ContributionReviewService contributions,
+        ExpenseLabelService labels)
     {
         _db = db;
         _currentUser = currentUser;
         _audit = audit;
         _invoices = invoices;
         _contributions = contributions;
+        _labels = labels;
     }
 
     public async Task<IReadOnlyList<ReconciliationDto>> ListAsync(CancellationToken cancellationToken)
@@ -431,7 +434,8 @@ public sealed class ReconciliationService
         var institutions = await _db.Institutions.Where(x => institutionIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
         var accounts = accountEntities.ToDictionary(x => x.Id);
         var cards = cardEntities.ToDictionary(x => x.Id);
-        return items.Select(item => ToDto(item, transactions, accounts, cards, institutions)).Where(x => x is not null).Cast<ReconciliationDto>().ToList();
+        var labelsByTransaction = await _labels.MapByTransactionIdsAsync(ids, cancellationToken);
+        return items.Select(item => ToDto(item, transactions, accounts, cards, institutions, labelsByTransaction)).Where(x => x is not null).Cast<ReconciliationDto>().ToList();
     }
 
     private static ReconciliationDto? ToDto(
@@ -439,7 +443,8 @@ public sealed class ReconciliationService
         IReadOnlyDictionary<Guid, Transaction> transactions,
         IReadOnlyDictionary<Guid, FinancialAccount> accounts,
         IReadOnlyDictionary<Guid, CreditCard> cards,
-        IReadOnlyDictionary<Guid, string> institutions)
+        IReadOnlyDictionary<Guid, string> institutions,
+        IReadOnlyDictionary<Guid, IReadOnlyList<ExpenseLabelDto>> labelsByTransaction)
     {
         if (!transactions.TryGetValue(item.LeftTransactionId, out var left) || !transactions.TryGetValue(item.RightTransactionId, out var right))
         {
@@ -465,7 +470,9 @@ public sealed class ReconciliationService
             InstitutionName(left, accounts, cards, institutions),
             right.AccountId is Guid rightAccount && accounts.TryGetValue(rightAccount, out var rightAccountEntity) ? rightAccountEntity.Name : null,
             right.CreditCardId is Guid rightCard && cards.TryGetValue(rightCard, out var rightCardEntity) ? rightCardEntity.Name : null,
-            InstitutionName(right, accounts, cards, institutions));
+            InstitutionName(right, accounts, cards, institutions),
+            ExpenseLabelService.LabelsFor(labelsByTransaction, left.Id),
+            ExpenseLabelService.LabelsFor(labelsByTransaction, right.Id));
     }
 
     private static string? InstitutionName(

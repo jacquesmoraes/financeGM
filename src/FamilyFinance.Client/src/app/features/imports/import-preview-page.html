@@ -191,14 +191,14 @@
         }
 
         @if (document.records.length > 0) {
-          <div class="table-wrap">
-            <table>
+          <div class="ledger-wrap">
+            <table class="ledger preview">
               <thead>
                 <tr>
                   <th>Incluir</th>
                   <th>Data</th>
                   <th>Descrição</th>
-                  <th>Valor</th>
+                  <th class="value">Valor</th>
                   <th>Categoria</th>
                   <th>Status</th>
                 </tr>
@@ -209,13 +209,17 @@
                     <td>
                       <input
                         type="checkbox"
+                        [attr.aria-label]="'Incluir ' + record.originalDescription"
                         [checked]="record.includeOnConfirm"
                         [disabled]="busy() || !!omitRecordId() || batch.status !== 'Preview' || record.status === 'Invalid' || record.status === 'Skipped'"
                         (change)="toggle($event, record.id, record.includeOnConfirm)">
                     </td>
-                    <td>{{ record.transactionDate | date:'dd/MM/yyyy' }}</td>
-                    <td>{{ record.originalDescription }}</td>
+                    <td class="when">{{ record.transactionDate | date:'dd/MM/yyyy' }}</td>
                     <td>
+                      <strong>{{ record.originalDescription }}</strong>
+                      <app-expense-label-row [labels]="record.labels" />
+                    </td>
+                    <td class="value" [class.positive]="record.direction === 'Inflow'">
                       @if (canAdjustInternationalAmount(document, record, batch.status)) {
                         <input
                           class="amount-edit"
@@ -233,7 +237,7 @@
                     <td>
                       @if (batch.status === 'Preview' && record.status !== 'Invalid') {
                         <div class="category-cell">
-                          <select [disabled]="busy()" (change)="assignCategory(record.id, $any($event.target).value)">
+                          <select aria-label="Categoria" [disabled]="busy()" (change)="assignCategory(record.id, $any($event.target).value)">
                             <option value="" [selected]="!record.categoryId">{{ categoryRequired(record.kind) ? 'Pendente' : 'Sem categoria' }}</option>
                             @for (category of categories(); track category.id) {
                               <option [value]="category.id" [selected]="record.categoryId === category.id">{{ category.displayName }}</option>
@@ -257,7 +261,8 @@
                         <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="acknowledgeInvalid(record.id)">Ignorar após revisão</button>
                       }
                       @if (batch.status === 'Preview' && record.manualMatchCandidates?.length) {
-                        <div class="manual-match">
+                        <details class="manual-match" [open]="record.manualMatchDecision === 'None'">
+                          <summary>{{ record.manualMatchDecision === 'Accepted' ? 'Vínculo confirmado' : record.manualMatchDecision === 'Rejected' ? 'Vínculo recusado' : 'Revisar vínculo manual' }}</summary>
                           @if (record.manualMatchDecision === 'Accepted') {
                             <p class="muted">Vínculo confirmado com {{ matchedManualLabel(record) }}.</p>
                           } @else if (record.manualMatchDecision === 'Rejected') {
@@ -270,6 +275,7 @@
                               <div>
                                 <strong>{{ candidate.userNote }}</strong>
                                 <div class="muted">{{ candidate.transactionDate | date:'dd/MM/yyyy' }} · {{ candidate.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}@if (candidate.categoryName) { · {{ candidate.categoryName }}}</div>
+                                <app-expense-label-row [labels]="candidate.labels" />
                               </div>
                               @if (record.manualMatchDecision !== 'Accepted' || record.matchedManualTransactionId === candidate.id) {
                                 <button class="btn btn-primary" type="button" [disabled]="busy() || record.manualMatchDecision === 'Accepted' && record.matchedManualTransactionId === candidate.id" (click)="acceptManualMatch(record.id, candidate.id)">É este lançamento</button>
@@ -279,7 +285,7 @@
                           @if (record.manualMatchDecision !== 'Rejected') {
                             <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="rejectManualMatch(record.id)">É outro lançamento</button>
                           }
-                        </div>
+                        </details>
                       }
                     </td>
                   </tr>

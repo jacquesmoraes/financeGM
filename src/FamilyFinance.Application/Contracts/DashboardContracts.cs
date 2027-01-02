@@ -26,6 +26,22 @@ public sealed record PeriodComparisonDto(
 
 public sealed record MonthlyPointDto(int Year, int Month, decimal Income, decimal Expenses);
 
+public sealed record CheckingAccountBalanceDto(
+    Guid AccountId,
+    string AccountName,
+    decimal? ClosingBalance,
+    DateOnly? ClosingBalanceDate,
+    DateOnly? CoverageEndDate,
+    decimal PeriodInflow,
+    decimal PeriodOutflow,
+    decimal PeriodMovement);
+
+public sealed record CheckingBalanceHistoryPointDto(
+    int Year,
+    int Month,
+    decimal Result,
+    decimal? ClosingBalance);
+
 public sealed record CategorySliceDto(Guid? CategoryId, string Name, decimal Amount, decimal SharePercent);
 
 public sealed record DashboardDto(
@@ -66,7 +82,9 @@ public sealed record DashboardDto(
     int MissingDocumentCount,
     bool InvoiceTotalApplies,
     bool FutureCommitmentIsCurrent,
-    string PeriodLabel);
+    string PeriodLabel,
+    IReadOnlyList<CheckingAccountBalanceDto> CheckingAccounts,
+    IReadOnlyList<CheckingBalanceHistoryPointDto> CheckingBalanceHistory);
 
 public sealed record ExpensesAnalysisDto(
     string CompetenceMonth,

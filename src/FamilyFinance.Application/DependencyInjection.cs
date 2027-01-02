@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddScoped<DashboardService>();
         services.AddScoped<CategorizationService>();
         services.AddScoped<CategoryService>();
+        services.AddScoped<ExpenseLabelService>();
         services.AddScoped<ReconciliationService>();
         services.AddScoped<ContributionReviewService>();
         services.AddScoped<DocumentCoverageService>();

@@ -42,6 +42,8 @@ import {
   ReconciliationKind,
   RuleMatchType,
   CreateManualExpenseRequest,
+  ExpenseLabelDto,
+  SimilarTransactionsDto,
   TransactionDto,
   TransactionKind,
   TransactionTraceDto,
@@ -214,11 +216,11 @@ export class FinanceApiService {
   }
 
   cancelImport(batchId: string) {
-    return this.http.post<ImportPreviewDto>(`/api/imports/${batchId}/cancel`, {});
+    return this.http.post<void>(`/api/imports/${batchId}/cancel`, {});
   }
 
   reverseImport(batchId: string) {
-    return this.http.post<ImportPreviewDto>(`/api/imports/${batchId}/reverse`, {});
+    return this.http.post<void>(`/api/imports/${batchId}/reverse`, {});
   }
 
   transactions(filters?: {
@@ -320,8 +322,12 @@ export class FinanceApiService {
     return this.http.delete(`/api/transactions/${id}`);
   }
 
-  assignTransactionCategory(id: string, categoryId: string, createRule: boolean) {
-    return this.http.post<TransactionDto>(`/api/transactions/${id}/category`, { categoryId, createRule });
+  similarTransactions(id: string) {
+    return this.http.get<SimilarTransactionsDto>(`/api/transactions/${id}/similar`);
+  }
+
+  assignTransactionCategory(id: string, categoryId: string, createRule: boolean, applyToSimilar = false) {
+    return this.http.post<TransactionDto>(`/api/transactions/${id}/category`, { categoryId, createRule, applyToSimilar });
   }
 
   assignTransactionKind(id: string, kind: TransactionKind) {
@@ -332,12 +338,36 @@ export class FinanceApiService {
     return this.http.get<TransactionTraceDto>(`/api/transactions/${id}/trace`);
   }
 
+  expenseLabels() {
+    return this.http.get<ExpenseLabelDto[]>('/api/expense-labels').pipe(map((items) => sortByLabel(items, (item) => item.name)));
+  }
+
+  saveExpenseLabel(payload: { name: string; description: string }, id?: string) {
+    return id ? this.http.put<ExpenseLabelDto>(`/api/expense-labels/${id}`, payload) : this.http.post<ExpenseLabelDto>('/api/expense-labels', payload);
+  }
+
+  deleteExpenseLabel(id: string) {
+    return this.http.delete(`/api/expense-labels/${id}`);
+  }
+
+  similarLabelCount(id: string) {
+    return this.http.get<number>(`/api/transactions/${id}/similar-labels`);
+  }
+
+  assignTransactionLabels(id: string, labelIds: string[], applyToSimilar = false) {
+    return this.http.post<TransactionDto>(`/api/transactions/${id}/labels`, { labelIds, applyToSimilar });
+  }
+
   categories() {
     return this.http.get<CategoryDto[]>('/api/categories').pipe(map((items) => sortByLabel(items, (item) => item.displayName)));
   }
 
   saveCategory(payload: { name: string; parentId: string | null; isActive: boolean }, id?: string) {
     return id ? this.http.put<CategoryDto>(`/api/categories/${id}`, payload) : this.http.post<CategoryDto>('/api/categories', payload);
+  }
+
+  deleteCategory(id: string) {
+    return this.http.delete(`/api/categories/${id}`);
   }
 
   categorizationRules() {
@@ -417,6 +447,17 @@ export class FinanceApiService {
     },
   ) {
     return this.http.post<MonthlyCloseDto>(`/api/monthly-close/${competenceMonth}/confirm-coverage`, request);
+  }
+
+  revertCoverage(
+    competenceMonth: string,
+    request: {
+      accountId: string | null;
+      creditCardId: string | null;
+      documentType: string;
+    },
+  ) {
+    return this.http.post<MonthlyCloseDto>(`/api/monthly-close/${competenceMonth}/revert-coverage`, request);
   }
 
   budget(competenceMonth: string) {

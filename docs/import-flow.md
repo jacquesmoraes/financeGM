@@ -19,7 +19,7 @@ A importação é o principal módulo do sistema. A Fase 2 entrega upload, hash,
 13. Confirmação transacional.
 14. Persistência, competência do cartão, faturas, parcelas projetadas e atualização do fechamento mensal.
 
-O usuário pode cancelar a prévia. Uma importação confirmada pode ser revertida, mantendo auditoria.
+O usuário pode cancelar a prévia. O cancelamento apaga o lote, os registros extraídos e o arquivo original. Uma importação confirmada pode ser revertida: os lançamentos ficam estornados, a auditoria permanece e o lote some da lista. Cancelamento e reversão liberam o reenvio do mesmo arquivo.
 
 A consulta da prévia apenas lê o lote. A categorização ocorre no envio, na escolha de destino, no mapeamento de colunas e na atribuição manual de categoria.
 
@@ -41,7 +41,8 @@ A consulta da prévia apenas lê o lote. A categorização ocorre no envio, na e
 - Inconsistência relevante impede persistência silenciosa do item.
 - Mesma data, descrição e valor geram suspeita, nunca exclusão automática nem restrição única.
 - Duplicidade suspeita nasce desmarcada. O usuário inclui o item só se o lançamento for legítimo.
-- Documento com o mesmo hash fica bloqueado enquanto houver prévia ou importação confirmada. Cancelamento e reversão liberam o reenvio.
+- Documento com o mesmo hash fica bloqueado enquanto houver prévia ou importação confirmada. Cancelamento e reversão apagam o lote e liberam o reenvio.
+- A lista de importações mostra as prévias. As confirmadas ficam ocultas até o usuário pedir para mostrá-las.
 - Linhas inválidas de CSV, XLSX, OFX e PDF institucional aparecem na prévia com número da linha ou página, conteúdo e motivo.
 - Linha não interpretada impede a confirmação até ser revisada ou ignorada explicitamente.
 - Extrato exige conta; fatura exige cartão. Movimentação de investimento exige conta de investimento.

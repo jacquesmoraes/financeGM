@@ -2,8 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Pendências</h1>
-      <p class="muted">Aqui entram os lançamentos sem categoria ou com natureza ainda duvidosa. Receita, pagamento de fatura, transferência e investimento podem ficar sem categoria.</p>
-      <p class="muted">Marque Criar regra antes de escolher a categoria. Isso grava a parte estável da descrição, a natureza e a categoria, para as próximas importações parecidas já saírem da pendência.</p>
+      <p class="muted">A escolha da categoria salva o lançamento. Para aplicar a mesma classificação nas próximas importações, marque Criar regra antes de escolher.</p>
     </div>
   </header>
 
@@ -17,61 +16,42 @@
       <p class="muted">Quando faltar categoria ou a natureza ainda estiver duvidosa, o lançamento aparece nesta lista.</p>
     </article>
   } @else {
-    <article class="card table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Data</th>
-            <th>Descrição</th>
-            <th>Valor</th>
-            <th>Natureza</th>
-            <th>Categoria</th>
-            <th>Regra</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (item of transactions(); track item.id) {
-            <tr>
-              <td class="date">{{ item.transactionDate | date:'dd/MM/yyyy' }}</td>
-              <td class="description">
-                {{ item.originalDescription }}
-                <div class="muted">Documento: {{ kindLabel(item.originalKind) }}</div>
-              </td>
-              <td class="amount">{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
-              <td>
-                <select [ngModel]="kindOf(item)" [disabled]="saving()" (ngModelChange)="setKind(item.id, $event)">
-                  @for (kind of kinds; track kind.value) {
-                    <option [value]="kind.value">{{ kind.label }}</option>
+    <article class="card">
+      @for (item of transactions(); track item.id) {
+        <div class="review">
+          <div class="entry-row">
+            <div>
+              <strong>{{ item.originalDescription }}</strong>
+              <div class="entry-meta">{{ item.transactionDate | date:'dd/MM/yyyy' }} · {{ item.accountName || item.creditCardName }} @if (item.originalKind && item.originalKind !== kindOf(item)) { · Natureza original {{ kindLabel(item.originalKind) }} }</div>
+              <app-expense-label-row [labels]="item.labels" />
+            </div>
+            <span class="pill pill-warn">{{ item.kind === 'Other' ? 'Revisar natureza' : categoryRequired(item) && !item.categoryId ? 'Sem categoria' : 'Revisar lançamento' }}</span>
+            <strong class="money" [class.positive]="item.direction === 'Inflow'">{{ (item.direction === 'Outflow' ? -1 : 1) * item.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</strong>
+          </div>
+          <div class="review-actions">
+            <label>Natureza
+              <select [ngModel]="kindOf(item)" [disabled]="saving()" (ngModelChange)="setKind(item.id, $event)">
+                @for (kind of kinds; track kind.value) {
+                  <option [value]="kind.value">{{ kind.label }}</option>
+                }
+              </select>
+            </label>
+            <div class="category-cell">
+              <label>Categoria
+                <select [ngModel]="selected()[item.id] || item.categoryId || ''" [disabled]="saving()" (ngModelChange)="setCategory(item.id, $event)">
+                  <option value="">{{ categoryRequired(item) ? 'Selecione' : 'Sem categoria' }}</option>
+                  @for (category of categories(); track category.id) {
+                    <option [value]="category.id">{{ category.displayName }}</option>
                   }
                 </select>
-              </td>
-              <td>
-                <div class="category-cell">
-                  <select [ngModel]="selected()[item.id] || item.categoryId || ''" [disabled]="saving()" (ngModelChange)="setCategory(item.id, $event)">
-                    <option value="">{{ categoryRequired(item) ? 'Selecione' : 'Sem categoria' }}</option>
-                    @for (category of categories(); track category.id) {
-                      <option [value]="category.id">{{ category.displayName }}</option>
-                    }
-                  </select>
-                  <button class="btn-icon" type="button" [disabled]="saving()" aria-label="Nova categoria" (click)="openCategoryModal(item.id)">+</button>
-                </div>
-              </td>
-              <td>
-                <label class="rule-check">
-                  <input type="checkbox" [ngModel]="!!createRule()[item.id]" (ngModelChange)="setCreateRule(item.id, $event)">
-                  Criar regra
-                </label>
-              </td>
-              <td>
-                <div class="row-actions">
-                  <button class="btn btn-primary" type="button" [disabled]="saving()" (click)="confirm(item)">Confirmar</button>
-                </div>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+              </label>
+              <button class="btn-icon" type="button" [disabled]="saving()" aria-label="Nova categoria" (click)="openCategoryModal(item.id)">+</button>
+            </div>
+            <label class="rule-check"><input type="checkbox" [disabled]="saving()" [ngModel]="!!createRule()[item.id]" (ngModelChange)="setCreateRule(item.id, $event)">Criar regra</label>
+            <button class="btn btn-primary" type="button" [disabled]="saving()" (click)="confirm(item)">Confirmar</button>
+          </div>
+        </div>
+      }
     </article>
   }
 
@@ -80,4 +60,12 @@
     [categories]="categories()"
     (closed)="closeCategoryModal()"
     (created)="onCategoryCreated($event)" />
+
+  <app-similar-category-modal
+    [open]="!!similarPrompt()"
+    [openCount]="similarPrompt()?.similar?.openCount ?? 0"
+    [closedCount]="similarPrompt()?.similar?.closedCount ?? 0"
+    (onlyThis)="applySimilarChoice(false)"
+    (allSimilar)="applySimilarChoice(true)"
+    (cancelled)="cancelSimilarPrompt()" />
 </section>

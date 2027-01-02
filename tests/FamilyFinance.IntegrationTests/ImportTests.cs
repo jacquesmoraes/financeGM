@@ -5,7 +5,12 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FamilyFinance.Application.Contracts;
+using FamilyFinance.Core.Entities;
 using FamilyFinance.Core.Enums;
+using FamilyFinance.Core.Import;
+using FamilyFinance.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FamilyFinance.IntegrationTests;
 
@@ -81,9 +86,13 @@ public sealed class ImportTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(ReviewStatus.Pending, transactions.Single(x => x.OriginalDescription == "Padaria").ReviewStatus);
 
         var reverse = await client.PostAsync($"/api/imports/{preview.Id}/reverse", null);
-        Assert.Equal(HttpStatusCode.OK, reverse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, reverse.StatusCode);
         transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
         Assert.Empty(transactions!);
+        var listed = await client.GetFromJsonAsync<List<ImportBatchSummaryDto>>("/api/imports", JsonOptions);
+        Assert.DoesNotContain(listed!, batch => batch.Id == preview.Id);
+        var missing = await client.GetAsync($"/api/imports/{preview.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
     [Fact]
@@ -163,6 +172,72 @@ public sealed class ImportTests : IClassFixture<ApiFactory>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Assign_category_merges_legacy_merchant_names_that_share_a_learning_key()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        var firstCategoryId = categories!.First(x => x.Name == "Alimentação").Id;
+        var nextCategoryId = categories.First(x => x.Name != "Alimentação" && x.ParentId is not null).Id;
+
+        const string legacyName = "PIX AGENDADO - 15/01 LOJA DUPLICADA 010/999";
+        var learningKey = DescriptionNormalizer.StableKey(legacyName);
+        var preview = await UploadCsvAsync(client, account!.Id, "15/01/2026;Pix Agendado - 15/01 Loja Duplicada 010/999;-20,00");
+        (await client.PostAsync($"/api/imports/{preview.Id}/confirm", null)).EnsureSuccessStatusCode();
+        var imported = Assert.Single((await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions))!);
+        (await client.PostAsJsonAsync(
+            $"/api/transactions/{imported.Id}/category",
+            new AssignCategoryRequest(firstCategoryId, false),
+            JsonOptions)).EnsureSuccessStatusCode();
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FamilyFinanceDbContext>();
+            var learned = Assert.Single(
+                await db.Merchants.IgnoreQueryFilters().ToListAsync(),
+                item => DescriptionNormalizer.StableKey(item.NormalizedName) == learningKey);
+            db.Merchants.Add(new Merchant
+            {
+                Id = Guid.NewGuid(),
+                WorkspaceId = learned.WorkspaceId,
+                Name = "Pix Agendado - 15/01 Loja Duplicada 010/999",
+                NormalizedName = legacyName,
+                CategoryId = firstCategoryId,
+                Origin = MerchantOrigin.Manual,
+                CreatedAt = DateTimeOffset.UtcNow.AddDays(-2),
+                UpdatedAt = DateTimeOffset.UtcNow.AddDays(-2)
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var assigned = await client.PostAsJsonAsync(
+            $"/api/transactions/{imported.Id}/category",
+            new AssignCategoryRequest(nextCategoryId, false),
+            JsonOptions);
+        assigned.EnsureSuccessStatusCode();
+        var updated = await assigned.Content.ReadFromJsonAsync<TransactionDto>(JsonOptions);
+        Assert.Equal(nextCategoryId, updated!.CategoryId);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FamilyFinanceDbContext>();
+            var merchants = (await db.Merchants.IgnoreQueryFilters().ToListAsync())
+                .Where(item => DescriptionNormalizer.StableKey(item.NormalizedName) == learningKey)
+                .ToList();
+            var merchant = Assert.Single(merchants);
+            Assert.Equal(nextCategoryId, merchant.CategoryId);
+            Assert.Equal(learningKey, merchant.NormalizedName);
+        }
+    }
+
+    [Fact]
     public async Task Rule_with_kind_stops_same_pix_from_staying_pending()
     {
         var client = await AuthenticatedClientAsync();
@@ -208,6 +283,154 @@ public sealed class ImportTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(CategorizationSource.UserRule, record.CategorizationSource);
         Assert.False(record.NeedsCategoryReview);
         Assert.Equal(0, secondPreview.Summary.PendingReview);
+    }
+
+    [Fact]
+    public async Task Apply_to_similar_recategorizes_matching_open_transactions()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        var currentCategoryId = categories!.First(x => x.Name == "Alimentação").Id;
+        var nextCategoryId = categories.First(x => x.Name != "Alimentação" && x.ParentId is not null).Id;
+
+        var preview = await UploadCsvAsync(
+            client,
+            account!.Id,
+            """
+            15/01/2026;Pix - Enviado - 15/01 12:18 Loja Semelhante;-32,10
+            16/02/2026;Pix - Enviado - 16/02 09:10 Loja Semelhante;-18,40
+            17/02/2026;Outra Compra Distinta;-11,00
+            """);
+        var confirm = await client.PostAsync($"/api/imports/{preview.Id}/confirm", null);
+        Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
+
+        var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        var similar = transactions!.Where(item => item.OriginalDescription.Contains("Loja Semelhante")).OrderBy(item => item.TransactionDate).ToList();
+        var other = Assert.Single(transactions!, item => item.OriginalDescription == "Outra Compra Distinta");
+        Assert.Equal(2, similar.Count);
+
+        foreach (var item in similar)
+        {
+            var assigned = await client.PostAsJsonAsync(
+                $"/api/transactions/{item.Id}/category",
+                new AssignCategoryRequest(currentCategoryId),
+                JsonOptions);
+            assigned.EnsureSuccessStatusCode();
+        }
+
+        var otherAssigned = await client.PostAsJsonAsync(
+            $"/api/transactions/{other.Id}/category",
+            new AssignCategoryRequest(currentCategoryId),
+            JsonOptions);
+        otherAssigned.EnsureSuccessStatusCode();
+
+        var similarCount = await client.GetFromJsonAsync<SimilarTransactionsDto>(
+            $"/api/transactions/{similar[0].Id}/similar",
+            JsonOptions);
+        Assert.Equal(1, similarCount!.OpenCount);
+        Assert.Equal(0, similarCount.ClosedCount);
+
+        var withoutSimilar = await client.PostAsJsonAsync(
+            $"/api/transactions/{similar[0].Id}/category",
+            new AssignCategoryRequest(nextCategoryId),
+            JsonOptions);
+        withoutSimilar.EnsureSuccessStatusCode();
+
+        var afterSingle = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        Assert.Equal(nextCategoryId, afterSingle!.Single(item => item.Id == similar[0].Id).CategoryId);
+        Assert.Equal(currentCategoryId, afterSingle.Single(item => item.Id == similar[1].Id).CategoryId);
+
+        foreach (var item in similar)
+        {
+            var restored = await client.PostAsJsonAsync(
+                $"/api/transactions/{item.Id}/category",
+                new AssignCategoryRequest(currentCategoryId),
+                JsonOptions);
+            restored.EnsureSuccessStatusCode();
+        }
+
+        var applied = await client.PostAsJsonAsync(
+            $"/api/transactions/{similar[0].Id}/category",
+            new AssignCategoryRequest(nextCategoryId, false, true),
+            JsonOptions);
+        applied.EnsureSuccessStatusCode();
+
+        var afterSimilar = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        Assert.Equal(nextCategoryId, afterSimilar!.Single(item => item.Id == similar[0].Id).CategoryId);
+        Assert.Equal(nextCategoryId, afterSimilar.Single(item => item.Id == similar[1].Id).CategoryId);
+        Assert.Equal(currentCategoryId, afterSimilar.Single(item => item.Id == other.Id).CategoryId);
+    }
+
+    [Fact]
+    public async Task Apply_to_similar_skips_closed_months()
+    {
+        var client = await AuthenticatedClientAsync();
+        var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
+        var accountResponse = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
+            institutions!.First(x => x.Code == "BB").Id,
+            "Conta conjunta BB",
+            AccountKind.Checking,
+            AccountOwnership.Joint,
+            null), JsonOptions);
+        var account = await accountResponse.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
+        var categories = await client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
+        var currentCategoryId = categories!.First(x => x.Name == "Alimentação").Id;
+        var nextCategoryId = categories.First(x => x.Name != "Alimentação" && x.ParentId is not null).Id;
+
+        var preview = await UploadCsvAsync(
+            client,
+            account!.Id,
+            """
+            15/01/2026;Servico Semelhante Teste;-32,10
+            16/02/2026;Servico Semelhante Teste;-18,40
+            """);
+        (await client.PostAsync($"/api/imports/{preview.Id}/confirm", null)).EnsureSuccessStatusCode();
+
+        var transactions = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        var january = Assert.Single(transactions!, item => item.CompetenceMonth == "2026-01");
+        var february = Assert.Single(transactions!, item => item.CompetenceMonth == "2026-02");
+        foreach (var item in new[] { january, february })
+        {
+            (await client.PostAsJsonAsync(
+                $"/api/transactions/{item.Id}/kind",
+                new AssignKindRequest(TransactionKind.Expense),
+                JsonOptions)).EnsureSuccessStatusCode();
+            (await client.PostAsJsonAsync(
+                $"/api/transactions/{item.Id}/category",
+                new AssignCategoryRequest(currentCategoryId),
+                JsonOptions)).EnsureSuccessStatusCode();
+        }
+
+        (await client.PostAsJsonAsync("/api/monthly-close/2026-01/confirm-coverage", new ConfirmCoverageRequest(
+            account.Id,
+            null,
+            FinancialDocumentType.BankStatement,
+            CoverageConfirmationKind.PeriodConfirmed,
+            "Extrato sintético conferido para janeiro."), JsonOptions)).EnsureSuccessStatusCode();
+        (await client.PostAsync("/api/monthly-close/2026-01/close", null)).EnsureSuccessStatusCode();
+
+        var similarCount = await client.GetFromJsonAsync<SimilarTransactionsDto>(
+            $"/api/transactions/{february.Id}/similar",
+            JsonOptions);
+        Assert.Equal(0, similarCount!.OpenCount);
+        Assert.Equal(1, similarCount.ClosedCount);
+
+        (await client.PostAsJsonAsync(
+            $"/api/transactions/{february.Id}/category",
+            new AssignCategoryRequest(nextCategoryId, false, true),
+            JsonOptions)).EnsureSuccessStatusCode();
+
+        var after = await client.GetFromJsonAsync<List<TransactionDto>>("/api/transactions", JsonOptions);
+        Assert.Equal(currentCategoryId, after!.Single(item => item.Id == january.Id).CategoryId);
+        Assert.Equal(nextCategoryId, after.Single(item => item.Id == february.Id).CategoryId);
     }
 
     [Fact]

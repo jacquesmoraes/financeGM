@@ -10,31 +10,79 @@
     <p class="error">{{ error() }}</p>
   }
 
-  <div class="grid-2">
+  <div class="categories-layout">
     <article class="card stack">
       <h2>Categorias</h2>
       <div class="list">
         @for (category of categories(); track category.id) {
-          <div class="list-item">
-            <strong>{{ category.displayName }}</strong>
-            <span class="pill">{{ category.isActive ? 'Ativa' : 'Inativa' }}</span>
+          <div class="category-block">
+            <div class="list-item">
+              <strong>{{ category.displayName }}</strong>
+              <div class="actions">
+                <span class="pill">{{ category.isActive ? 'Ativa' : 'Inativa' }}</span>
+                <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="startEditCategory(category)">
+                  Editar
+                </button>
+              </div>
+            </div>
+            @if (editingCategoryId() === category.id) {
+              <form class="stack inline-edit" [formGroup]="categoryForm" (ngSubmit)="saveCategory()">
+                <h3>Editar categoria</h3>
+                <label>Nome
+                  <input formControlName="name">
+                </label>
+                @if (editingCategoryHasChildren()) {
+                  <p class="muted">Esta categoria tem subcategorias e permanece no primeiro nível.</p>
+                } @else {
+                  <label>Categoria pai
+                    <select formControlName="parentId">
+                      <option value="">Nenhuma</option>
+                      @for (parent of parentOptions(); track parent.id) {
+                        <option [value]="parent.id">{{ parent.name }}</option>
+                      }
+                    </select>
+                  </label>
+                }
+                <label class="check">
+                  <input type="checkbox" formControlName="isActive">
+                  Categoria ativa
+                </label>
+                @if (deleteBlockReason(category); as reason) {
+                  <p class="muted">{{ reason }}</p>
+                }
+                <div class="actions">
+                  <button class="btn btn-primary" type="submit" [disabled]="saving()">Salvar categoria</button>
+                  <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="cancelEditCategory()">Cancelar</button>
+                  <button
+                    class="btn btn-ghost"
+                    type="button"
+                    [disabled]="saving() || !!deleteBlockReason(category)"
+                    (click)="askDeleteCategory()">
+                    Excluir categoria
+                  </button>
+                </div>
+              </form>
+            }
           </div>
         }
       </div>
-      <form class="stack" [formGroup]="categoryForm" (ngSubmit)="saveCategory()">
-        <label>Nome
-          <input formControlName="name">
-        </label>
-        <label>Categoria pai
-          <select formControlName="parentId">
-            <option value="">Nenhuma</option>
-            @for (category of parentCategories(); track category.id) {
-              <option [value]="category.id">{{ category.name }}</option>
-            }
-          </select>
-        </label>
-        <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar categoria</button>
-      </form>
+      @if (!editingCategoryId()) {
+        <form class="stack" [formGroup]="categoryForm" (ngSubmit)="saveCategory()">
+          <h3>Nova categoria</h3>
+          <label>Nome
+            <input formControlName="name">
+          </label>
+          <label>Categoria pai
+            <select formControlName="parentId">
+              <option value="">Nenhuma</option>
+              @for (category of parentCategories(); track category.id) {
+                <option [value]="category.id">{{ category.name }}</option>
+              }
+            </select>
+          </label>
+          <button class="btn btn-primary" type="submit" [disabled]="saving()">Adicionar categoria</button>
+        </form>
+      }
     </article>
 
     <article class="card stack">
@@ -100,4 +148,61 @@
       </form>
     </article>
   </div>
+
+  <article class="card stack">
+    <h2>Etiquetas</h2>
+    <p class="muted">Use um nome curto na despesa. Ao clicar na etiqueta, aparece a descrição que você escreveu para lembrar do que se trata.</p>
+    @if (labels().length === 0) {
+      <p class="muted">Nenhuma etiqueta ainda. Você também pode criar na hora, em Movimentações.</p>
+    } @else {
+      <div class="list">
+        @for (label of labels(); track label.id) {
+          <div class="list-item">
+            <div>
+              <strong>{{ label.name }}</strong>
+              <div class="muted">{{ label.description }}</div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="startEditLabel(label)">Editar</button>
+              <button class="btn btn-ghost" type="button" [disabled]="saving() || label.canDelete === false" (click)="deleteLabel(label)">Excluir</button>
+            </div>
+          </div>
+        }
+      </div>
+    }
+    <form class="stack" [formGroup]="labelForm" (ngSubmit)="saveLabel()">
+      <h3>{{ editingLabelId() ? 'Editar etiqueta' : 'Nova etiqueta' }}</h3>
+      <label>Nome
+        <input formControlName="name" maxlength="40">
+      </label>
+      <label>Descrição
+        <textarea formControlName="description" maxlength="280" rows="3"></textarea>
+      </label>
+      <div class="actions">
+        @if (editingLabelId()) {
+          <button class="btn btn-ghost" type="button" (click)="cancelEditLabel()">Cancelar</button>
+        }
+        <button class="btn btn-primary" type="submit" [disabled]="saving()">{{ editingLabelId() ? 'Salvar etiqueta' : 'Adicionar etiqueta' }}</button>
+      </div>
+    </form>
+  </article>
+
+  @if (confirmingDelete() && editingCategory(); as category) {
+    <div class="modal-backdrop" (click)="cancelDeleteCategory()">
+      <div
+        class="modal card stack"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-category-title"
+        (click)="$event.stopPropagation()"
+        (keydown.escape)="cancelDeleteCategory()">
+        <h2 id="delete-category-title">Excluir categoria</h2>
+        <p class="muted">A categoria {{ category.displayName }} será removida. Só é possível excluir quando não houver despesas associadas.</p>
+        <div class="actions">
+          <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="cancelDeleteCategory()">Cancelar</button>
+          <button class="btn btn-primary" type="button" [disabled]="saving()" (click)="confirmDeleteCategory()">Excluir</button>
+        </div>
+      </div>
+    </div>
+  }
 </section>

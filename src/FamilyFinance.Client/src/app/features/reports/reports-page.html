@@ -205,15 +205,16 @@
           <p class="muted">Cada linha liga o relatório à categoria, ao lançamento e ao documento de origem.</p>
           <div class="list">
             @for (line of data.lines; track line.transactionId) {
-              <div class="list-item">
+              <div class="entry-row">
                 <div>
                   <strong>{{ line.originalDescription }}</strong>
                   <div class="muted">
                     {{ line.transactionDate | date:'dd/MM/yyyy' }} · {{ line.categoryName || 'Pendente' }} ·
                     {{ line.originalFileName || 'Sem documento' }}
                   </div>
+                  <app-expense-label-row [labels]="line.labels" />
                 </div>
-                <span>{{ line.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
+                <span class="money">{{ line.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</span>
               </div>
             }
           </div>

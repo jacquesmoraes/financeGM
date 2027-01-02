@@ -148,8 +148,8 @@ public sealed class DashboardTests : IClassFixture<ApiFactory>, IAsyncLifetime
     {
         var client = await AuthenticatedClientAsync();
         var account = await CreateAccountAsync(client);
-        await ImportOfxAsync(client, account.Id, "extrato-janeiro.ofx", BankOfx("20260131", "89.50", "80.00", "JAN1"));
-        await ImportOfxAsync(client, account.Id, "extrato-marco.ofx", BankOfx("20260331", "200.00", "190.00", "MAR1"));
+        await ImportOfxAsync(client, account.Id, "extrato-janeiro.ofx", BankOfx("20260131", "20260131", "20260131", "89.50", "80.00", "JAN1"));
+        await ImportOfxAsync(client, account.Id, "extrato-marco.ofx", BankOfx("20260331", "20260331", "20260331", "200.00", "190.00", "MAR1"));
 
         var january = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=1", JsonOptions);
         var march = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=3", JsonOptions);
@@ -161,6 +161,34 @@ public sealed class DashboardTests : IClassFixture<ApiFactory>, IAsyncLifetime
         Assert.Equal(200.00m, march!.DeclaredClosingBalance);
         Assert.Equal(new DateOnly(2026, 3, 31), march.BalanceReferenceDate);
         Assert.NotEqual(200.00m, january.DeclaredClosingBalance);
+        Assert.Single(january.CheckingAccounts);
+        Assert.Equal(89.50m, january.CheckingAccounts[0].ClosingBalance);
+        Assert.Equal(new DateOnly(2026, 1, 31), january.CheckingAccounts[0].ClosingBalanceDate);
+        Assert.Equal(200.00m, march.CheckingAccounts[0].ClosingBalance);
+    }
+
+    [Fact]
+    public async Task Checking_accounts_use_statement_coverage_when_balance_date_is_later()
+    {
+        var client = await AuthenticatedClientAsync();
+        var family = await CreateAccountAsync(client, "Conta conjunta BB");
+        var other = await CreateAccountAsync(client, "Conta corrente Inter");
+        await ImportOfxAsync(client, family.Id, "extrato-familia.ofx", BankOfx("20261231", "20261201", "20261231", "-80.00", "-80.00", "FAM1"));
+        await ImportOfxAsync(client, other.Id, "extrato-outra.ofx", BankOfx("20270101", "20261201", "20261231", "25.50", "25.50", "INT1"));
+
+        var december = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=12", JsonOptions);
+
+        Assert.Equal(-80.00m, december!.DeclaredClosingBalance);
+        Assert.Equal(new DateOnly(2026, 12, 31), december.BalanceReferenceDate);
+        Assert.Equal(2, december.CheckingAccounts.Count);
+        Assert.Contains(december.CheckingAccounts, x => x.AccountName == "Conta conjunta BB" && x.ClosingBalance == -80.00m);
+        Assert.Contains(december.CheckingAccounts, x => x.AccountName == "Conta corrente Inter" && x.ClosingBalance == 25.50m && x.ClosingBalanceDate == new DateOnly(2027, 1, 1));
+        Assert.Contains(december.CheckingBalanceHistory, x => x.Year == 2026 && x.Month == 12 && x.ClosingBalance == -54.50m);
+
+        await ImportOfxAsync(client, family.Id, "extrato-familia-nov.ofx", BankOfx("20261130", "20261030", "20261130", "-40.00", "-40.00", "FAM0"));
+        var november = await client.GetFromJsonAsync<DashboardDto>("/api/dashboard?year=2026&month=11", JsonOptions);
+        Assert.Contains(november!.CheckingAccounts, x => x.AccountName == "Conta conjunta BB" && x.ClosingBalance == -40.00m && x.ClosingBalanceDate == new DateOnly(2026, 11, 30));
+        Assert.DoesNotContain(november.CheckingAccounts, x => x.AccountName == "Conta conjunta BB" && x.ClosingBalance == -80.00m);
     }
 
     [Fact]
@@ -199,12 +227,12 @@ public sealed class DashboardTests : IClassFixture<ApiFactory>, IAsyncLifetime
         return client;
     }
 
-    private static async Task<AccountDto> CreateAccountAsync(HttpClient client)
+    private static async Task<AccountDto> CreateAccountAsync(HttpClient client, string name = "Conta conjunta BB")
     {
         var institutions = await client.GetFromJsonAsync<List<InstitutionDto>>("/api/institutions", JsonOptions);
         var response = await client.PostAsJsonAsync("/api/accounts", new UpsertAccountRequest(
             institutions!.First(x => x.Code == "BB").Id,
-            "Conta conjunta BB",
+            name,
             AccountKind.Checking,
             AccountOwnership.Joint,
             null), JsonOptions);
@@ -285,7 +313,7 @@ public sealed class DashboardTests : IClassFixture<ApiFactory>, IAsyncLifetime
         (await client.PostAsync($"/api/imports/{preview!.Id}/confirm", null)).EnsureSuccessStatusCode();
     }
 
-    private static string BankOfx(string asOf, string ledger, string available, string fitId) => $"""
+    private static string BankOfx(string asOf, string start, string end, string ledger, string available, string fitId) => $"""
         OFXHEADER:100
         <OFX>
         <BANKMSGSRSV1>
@@ -298,11 +326,11 @@ public sealed class DashboardTests : IClassFixture<ApiFactory>, IAsyncLifetime
         <ACCTTYPE>CHECKING
         </BANKACCTFROM>
         <BANKTRANLIST>
-        <DTSTART>{asOf}
-        <DTEND>{asOf}
+        <DTSTART>{start}
+        <DTEND>{end}
         <STMTTRN>
         <TRNTYPE>DEBIT
-        <DTPOSTED>{asOf}
+        <DTPOSTED>{end}
         <TRNAMT>-10.50
         <FITID>{fitId}
         <MEMO>Padaria

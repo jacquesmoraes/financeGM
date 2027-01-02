@@ -20,6 +20,12 @@ export class ImportsPage implements OnInit {
   private readonly router = inject(Router);
 
   readonly batches = signal<ImportBatchSummaryDto[]>([]);
+  readonly showConfirmed = signal(false);
+  readonly visibleBatches = computed(() =>
+    this.batches().filter((batch) => batch.status === 'Preview' || (this.showConfirmed() && batch.status === 'Confirmed')),
+  );
+  readonly previewCount = computed(() => this.batches().filter((batch) => batch.status === 'Preview').length);
+  readonly confirmedCount = computed(() => this.batches().filter((batch) => batch.status === 'Confirmed').length);
   readonly accounts = signal<AccountDto[]>([]);
   readonly cards = signal<CreditCardDto[]>([]);
   readonly selectedFiles = signal<File[]>([]);
@@ -81,11 +87,14 @@ export class ImportsPage implements OnInit {
   }
 
   statusLabel(status: ImportBatchSummaryDto['status']): string {
-    return {
-      Preview: 'Prévia',
-      Confirmed: 'Confirmada',
-      Cancelled: 'Cancelada',
-      Reversed: 'Revertida',
-    }[status];
+    return status === 'Confirmed' ? 'Confirmada' : 'Prévia';
+  }
+
+  fileLabel(batch: ImportBatchSummaryDto): string {
+    return (batch.fileNames ?? []).filter((name) => name.trim().length > 0).join(' · ');
+  }
+
+  checkboxChecked(event: Event): boolean {
+    return (event.target as HTMLInputElement).checked;
   }
 }
